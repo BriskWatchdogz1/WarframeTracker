@@ -22,8 +22,9 @@ Two traps, both of which cost the previous attempt time:
 
 Each line reads `filename!hash`. The hash changes whenever the data changes, so
 comparing it against the stored one is what makes an update cheap: when nothing
-changed, an update costs a single 490-byte fetch. A full download of the six
-manifests we use takes about 3.3 seconds.
+changed, an update costs a single 490-byte fetch. The manifests fetched are
+those listed in `sources.manifests`; a full download of the six in the table
+below takes about 3.3 seconds.
 
 The tool runs this update by itself, at most once in 24 hours and only
 when reference data is already there; the first download stays the Setup page's
@@ -44,6 +45,10 @@ as a run for the schedule.
 | `ExportRecipes_en.json` | 1263 KB | Recipes, 1866 entries — the only place set composition exists |
 | `ExportRelicArcane_en.json` | 3169 KB | Relics, 3261 entries, 3089 with drop tables |
 | `ExportSentinels_en.json` | 11 KB | Sentinels |
+
+`ExportCustoms`, `ExportGear`, `ExportUpgrades`, `ExportKeys` and
+`ExportFusionBundles` are read only so that their names can be recognised and
+dismissed; `ExportManifest.json` gives the icon paths.
 
 ### Structure notes
 
@@ -69,8 +74,8 @@ one has eight. This is the basis of the search-space reduction.
 economy. Strip the `StoreItems/` segment to join.
 
 **Ducats live in `primeSellingPrice`** on `ExportResources` entries. 406
-components carry it; values are 15, 25, 45, 65 or 100. Blueprints carry none —
-still an open question.
+components carry it; values are 15, 25, 45, 65 or 100. Blueprints carry their
+value on `ExportRecipes`; the loader reads both.
 
 ---
 
@@ -187,14 +192,20 @@ changed.
 
 | Endpoint | What it gives | How often |
 | --- | --- | --- |
-| `/items` | 3840 tradable things: slug, id, tags, ducats, `gameRef` | once, stored |
-| `/orders/item/{slug}/top` | five sell and five buy orders | per set, cached 6h |
+| `/items` | 3840 tradable things: slug, id, tags, ducats, `gameRef` | stored; again on a lookup that meets a part missing from it, at most once a click and only when the list is older than `sources.market_catalogue_max_age_hours` (24) |
+| `/orders/item/{slug}/top` | five sell and five buy orders | per part or set, cached 6h |
 
 **The join is exact.** Every item carries `gameRef`, which is the `/Lotus/...`
 identifier this database already uses as its primary key —
 `orthos_prime_set` → `/Lotus/Weapons/Tenno/Melee/Polearms/PrimePolearmWeapon`.
 No name matching, the same as the vault status. 1108 of the 3840 are things
 this tool tracks.
+
+**The list grows with the game.** A Prime that comes out after the list was
+stored has no slug until the list is fetched again, which is why a lookup that
+meets such a part asks for the list first. A part still missing from a
+recent list is not traded on warframe.market (Forma, quest blueprints), and the
+pages say so instead of offering a lookup.
 
 **Their rules** (docs.warframe.market/docs/rules/overview) are followed
 deliberately, not by accident:

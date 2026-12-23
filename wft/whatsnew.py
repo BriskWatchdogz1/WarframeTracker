@@ -81,6 +81,9 @@ def check_release(whatsnew_file: Path | str, patchnotes_file: Path | str) -> lis
 
     The newest entry of whatsnew.toml needs a date, and the newest heading of
     PATCHNOTES.md ("## 1.2 — 2026-10-21") must carry the same number and date.
+    Each entry of that newest section is one line, the bold headline only: an
+    explanation under it is what GUIDE.pdf is for (owner's rule; the 1.5.1
+    notes first went out with four-line entries).
     """
     problems = []
     try:
@@ -90,7 +93,8 @@ def check_release(whatsnew_file: Path | str, patchnotes_file: Path | str) -> lis
     if not top.date:
         problems.append(f"whatsnew.toml: version {top.version} has no date")
     heading = None
-    for line in Path(patchnotes_file).read_text(encoding="utf-8").splitlines():
+    lines = Path(patchnotes_file).read_text(encoding="utf-8").splitlines()
+    for index, line in enumerate(lines):
         if line.startswith("## "):
             heading = _HEADING.match(line)
             if heading is None:
@@ -99,6 +103,13 @@ def check_release(whatsnew_file: Path | str, patchnotes_file: Path | str) -> lis
             break
     if heading is None:
         return ["PATCHNOTES.md: no '## ' heading"]
+    for line in lines[index + 1:]:
+        if line.startswith("## "):
+            break
+        if line.startswith((" ", "\t")) and line.strip():
+            problems.append("PATCHNOTES.md: an entry of the newest section runs onto a "
+                            f"second line ({line.strip()[:40]!r}); one line per entry, "
+                            "the headline only")
     number, date = heading.group(1), heading.group(2) or ""
     if number != top.version:
         problems.append(f"version differs: whatsnew.toml says {top.version}, "

@@ -11,6 +11,7 @@ docs/GUIDE.md          export-ignore
 docs/guide/            export-ignore
 README.md              export-ignore
 CONTRIBUTING.md        export-ignore
+SECURITY.md            export-ignore
 PATCHNOTES.md          export-ignore
 packaging/make-release.sh export-ignore
 packaging/guide_shots.py export-ignore

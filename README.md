@@ -38,8 +38,10 @@ drawn over the reward screen, in the game.
 ## What it never does
 
 It never reads the game's memory and never sends input to the game. It reads
-the game's window (a screenshot when you press the key), the game's own log
-file `EE.log`, and the recordings you choose to import. The overlays only draw;
+the game's window (a screenshot when you press the key, and the header strip
+while the reward overlay is up), the game's own log file `EE.log`, and the
+recordings you choose to import. It also sees the hotkey and, while the reward
+overlay is up, left clicks in the game window. The overlays only draw;
 clicks go through them. What it fetches from the network, and how often, is
 listed in [docs/GUIDE.md](docs/GUIDE.md#what-the-tool-sends-over-the-network)
 and [docs/DATA-SOURCES.md](docs/DATA-SOURCES.md).

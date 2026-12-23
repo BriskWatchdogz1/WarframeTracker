@@ -15,15 +15,14 @@ These are not redundant with the manifests — each was verified against them:
   component (Dual Zoren Prime: 2x Blade, 2x Handle). Several have no recipe in
   the export at all.
 - `item-dependencies.json` — weapons built from other complete weapons
-  (Akbronco Prime needs 2x Bronco Prime). Partly derivable from recipes, kept
-  as the authority and as a cross-check.
+  (Akbronco Prime needs 2x Bronco Prime). Partly derivable from recipes; where
+  both sources describe the same edge, the larger count wins (`_consumers` in
+  `wft/data/db.py`).
 - `component-types.json` — the component names per category, used to split an
   OCR'd string like "Rhino Prime Systems" into item and component.
 - `necramech-exalted.json` — maps exalted weapons to their Necramech.
 
 **How they are used:** the manifests are the primary source; these files fill
-what the manifests cannot express and are cross-checked against them where both
-speak. A disagreement is reported rather than silently resolved — it usually
-means the game changed and one of the two needs updating.
+what the manifests cannot express.
 
 Inherited from an earlier attempt, where they were built up by hand over time.

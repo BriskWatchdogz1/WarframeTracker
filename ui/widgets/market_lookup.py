@@ -29,15 +29,14 @@ class MarketLookup:
             return "warframe.market has not been asked yet."
         return f"Prices from warframe.market, last checked {row['newest']} UTC."
 
-    def _unpriced(self, uniques: list[str]) -> list[str]:
-        """The rows a lookup would actually spend a request on.
-
-        The rule is `market.unpriced`, shared with the Trading lists so the
-        two buttons count the same way.
-        """
+    def _lookup_plan(self, uniques: list[str]):
+        """What a lookup would do for these rows: `market.lookup_plan` with the
+        configured age of the item list. The button, its count and the Trading
+        pages' line about parts without a price all read it."""
         from wft.market import client as market
 
-        return market.unpriced(self.conn, uniques)
+        return market.lookup_plan(self.conn, uniques,
+                                  market.catalogue_max_age(getattr(self, "cfg", None)))
 
     def _market_row(self, uniques: list[str], key: str) -> QWidget:
         """The lookup button and what it will cost, for one section.
@@ -51,7 +50,8 @@ class MarketLookup:
         """
         from wft.market import client as market
 
-        pending = self._unpriced(uniques)
+        plan = self._lookup_plan(uniques)
+        pending = plan.pending
         row = QHBoxLayout()
         button = QPushButton(
             f"Look up platinum prices ({len(pending)})" if pending
@@ -61,11 +61,18 @@ class MarketLookup:
         note.setWordWrap(True)  # 870px unwrapped: the page ran sideways at 20pt
         note.setStyleSheet(f"color: {theme.TEXT_DIM};")
         if pending:
-            button.setToolTip(
-                f"{len(pending)} request(s) at two a second — about "
-                f"{max(1, round(len(pending) * 0.5))} second(s). Prices "
-                f"fetched in the last {market.FRESH_HOURS} hours are not asked "
-                f"again.")
+            tip = (f"{len(pending)} request(s) at two a second — about "
+                   f"{max(1, round(len(pending) * 0.5))} second(s). Prices "
+                   f"fetched in the last {market.FRESH_HOURS} hours are not "
+                   f"asked again.")
+            if plan.catalogue:
+                # The parts the stored item list does not know: the list is
+                # asked for once first, and a part it still lacks then is not
+                # traded there and costs no request.
+                tip += (f" First fetches warframe.market's item list once: "
+                        f"{len(plan.unknown)} part(s) are not in the stored "
+                        f"one.")
+            button.setToolTip(tip)
         self._market_widgets[key] = (button, note)
         button.clicked.connect(lambda: self._fetch_prices(pending, key))
         row.addWidget(button)
@@ -99,11 +106,14 @@ class MarketLookup:
         button.clicked.disconnect()
         button.clicked.connect(self._stop_fetching)
         try:
-            if not self.conn.execute(
-                    "SELECT 1 FROM market_items LIMIT 1").fetchone():
+            # At most one item list per click: after it the list is recent, so
+            # the second plan asks for prices only. A part still missing from
+            # it is not traded there and is left out of the requests.
+            if self._lookup_plan(uniques).catalogue:
                 note.setText("Fetching the market's item list…")
                 QApplication.processEvents()
                 market.refresh_catalogue(self.conn)
+                uniques = self._lookup_plan(uniques).pending
             for done, unique in enumerate(uniques, start=1):
                 if self._stop_fetch:
                     break

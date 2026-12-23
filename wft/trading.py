@@ -262,7 +262,9 @@ def parts_to_price(conn: sqlite3.Connection, rows: list[Row]) -> list[str]:
     Pass the list before the price filter: the filter can only see prices that
     exist, so counting after it would never ask about the parts that have none.
     Missing and older than `FRESH_HOURS` are asked, one request per slug; the
-    rule is `market.unpriced`, the same the Ducats page counts with.
+    rule is `market.unpriced`, the same the Ducats page counts with. Parts the
+    stored item list does not know have no slug yet and are not in this list;
+    the button counts them through `market.lookup_plan`.
     """
     uniques = market.unpriced(conn, [r.part_unique for r in rows])
     return [market.slug_for(conn, u) for u in uniques]
@@ -325,9 +327,39 @@ def price_dates(rows: list[Row], tz: dt.tzinfo | None = None) -> str:
     return f"{days[0]:%Y-%m-%d} to {days[-1]:%Y-%m-%d}"
 
 
-def missing_prices(rows: list[Row]) -> int:
-    """How many rows have no stored price."""
-    return sum(1 for r in rows if r.sell_min is None)
+class PriceGaps(NamedTuple):
+    to_ask: int      # no price, and "Look up platinum prices" asks for one
+    untraded: int    # not on warframe.market, by a recent item list
+    no_seller: int   # asked within FRESH_HOURS, nobody was selling
+
+
+def price_gaps(rows: list[Row], plan: market.LookupPlan) -> PriceGaps:
+    """The rows without a price, by what the lookup would do about them.
+
+    `plan` is the button's own `market.lookup_plan` over a list holding these
+    rows, so a row counted as "asks for them" is one the button asks for.
+    """
+    states = [plan.states.get(r.part_unique) for r in rows if r.sell_min is None]
+    return PriceGaps(
+        sum(1 for s in states if s in (market.ASK, market.UNKNOWN)),
+        sum(1 for s in states if s == market.UNTRADED),
+        sum(1 for s in states if s == market.CURRENT))
+
+
+def price_hint(rows: list[Row], plan: market.LookupPlan) -> str:
+    """The line under Trade for about the parts without a price; "" if none."""
+    gaps, total = price_gaps(rows, plan), len(rows)
+    lines = []
+    if gaps.to_ask:
+        lines.append(f"{gaps.to_ask} of {total} parts have no price yet; "
+                     "Look up platinum prices asks for them.")
+    if gaps.untraded:
+        lines.append(f"{gaps.untraded} of {total} parts are not traded on "
+                     "warframe.market.")
+    if gaps.no_seller:
+        lines.append(f"{gaps.no_seller} of {total} parts had no seller on "
+                     "warframe.market at the last lookup.")
+    return " ".join(lines)
 
 
 def bracket_sentence(rows: list[Row], trade_for: str,

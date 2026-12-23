@@ -56,7 +56,7 @@ TESTS=(test_badges.py test_droptables.py test_inventory_fixtures.py
 EXCLUDED=(docs/GUIDE.md docs/guide docs/UI-LAYOUT.md tests
           packaging/make-release.sh packaging/guide_shots.py
           packaging/build_guide.py packaging/private_words.py .gitattributes
-          .gitignore README.md CONTRIBUTING.md PATCHNOTES.md)
+          .gitignore README.md CONTRIBUTING.md SECURITY.md PATCHNOTES.md)
 PRIVATE_WORDS=${WFT_PRIVATE_WORDS:-$HOME/.config/warframe-tracker/release-private-words.txt}
 
 # -- remembered test result ----------------------------------------------------

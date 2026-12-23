@@ -11,6 +11,7 @@ Run: python3 tests/test_trading.py
 """
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import pathlib
 import sqlite3
@@ -453,7 +454,19 @@ check(trading.terms("want", "platinum") == "I pay platinum."
       and trading.title("offer", "platinum") == "Prime parts I sell"
       and trading.title("want", "platinum", 4) == "Prime sets I still need 1-4 parts for",
       "terms or title of the other modes")
-check(trading.missing_prices(rows) == 1, "missing_prices counts rows without a price")
+hint_plan = market.LookupPlan({"P:Systems": market.ASK}, ["P:Systems"], False)
+check(trading.price_gaps(rows, hint_plan) == trading.PriceGaps(1, 0, 0)
+      and trading.price_hint(rows, hint_plan)
+      == "1 of 4 parts have no price yet; Look up platinum prices asks for them.",
+      "price_hint: a row the lookup asks for")
+check(trading.price_hint(rows, market.LookupPlan(
+          {"P:Systems": market.UNTRADED}, [], False))
+      == "1 of 4 parts are not traded on warframe.market.",
+      "price_hint: a row the market does not trade is no missing lookup")
+check(trading.price_hint(rows, market.LookupPlan(
+          {"P:Systems": market.CURRENT}, [], False))
+      == "1 of 4 parts had no seller on warframe.market at the last lookup.",
+      "price_hint: a row asked recently with nobody selling")
 
 # The price date: one day, a span, none; local time, not UTC.
 span = [hand("A Prime", "X", 1, 15, 8, at=day1), hand("B Prime", "Y", 1, 15, 8, at=day2),
@@ -720,6 +733,102 @@ backup.restore(mag, data)
 check(not dbq.is_kept(mag, "W:magnus"), "restoring an old backup keeps the marks")
 for c in (lex, mag, mst, two, root):
     c.close()
+
+# -- a part the stored item list does not know ---------------------------------
+# Kullervo Prime came out after the maintainer's item list was fetched: its
+# Chassis was in `parts` (inventory name Component, relic name Blueprint) and not
+# in `market_items`, so it had no slug, the hint said "asks for them" and the
+# button said the prices were current. The list is asked for again, once, when
+# a row has no slug and the list is older than the configured age.
+kul = dbq.connect(home / "kullervo.sqlite")
+KUL = "/Lotus/Powersuits/PaxDuviricus/KullervoPrime"
+COMP = "/Lotus/Types/Recipes/WarframeRecipes/KullervoPrimeChassisComponent"
+BP = "/Lotus/Types/Recipes/WarframeRecipes/KullervoPrimeChassisBlueprint"
+kul.execute("INSERT INTO items(unique_name, name, category, is_prime) "
+            "VALUES(?, 'Kullervo Prime', 'warframe', 1)", (KUL,))
+kul.execute("INSERT INTO parts(unique_name, name, item_unique, ducats, count_needed) "
+            "VALUES(?, 'Kullervo Prime Chassis', ?, 45, 1)", (COMP, KUL))
+kul.execute("INSERT INTO parts(unique_name, name, item_unique, ducats, count_needed, "
+            "alias_of) VALUES(?, 'Kullervo Prime Chassis Blueprint', ?, 45, 1, ?)",
+            (BP, KUL, COMP))
+kul.execute("INSERT INTO parts(unique_name, name, item_unique, ducats, count_needed) "
+            "VALUES('P:quest', 'Quest Blueprint', ?, NULL, 1)", (KUL,))
+kul.execute("INSERT INTO market_items(unique_name, slug, item_id) "
+            "VALUES('P:older', 'older_part', 'older')")      # a list from before
+kul.commit()
+plan = market.lookup_plan(kul, [COMP, "P:quest"])
+check(market.slug_for(kul, COMP) is None and market.catalogue_is_old(kul)
+      and plan.catalogue and plan.states[COMP] == market.UNKNOWN
+      and plan.pending == [COMP, "P:quest"] and plan.unknown == [COMP, "P:quest"],
+      f"kullervo: an unstamped list lacking the part gave {plan}")
+check(market.unpriced(kul, [COMP]) == [],
+      "kullervo: unpriced is the rows with a slug, not the unknown ones")
+chassis = [trading.Row("warframe", "Kullervo Prime", KUL, COMP, "Chassis", 2, 45,
+                       None, None, None, 2, 4, True)]
+check(trading.price_hint(chassis, plan)
+      == "1 of 1 parts have no price yet; Look up platinum prices asks for them.",
+      f"kullervo: the hint before the lookup says {trading.price_hint(chassis, plan)!r}")
+
+calls = []
+real_get = market._get
+
+
+def fake_items(path):
+    calls.append(path)
+    if path != "/items":
+        raise AssertionError(f"asked {path}")
+    return {"data": [
+        {"gameRef": BP, "slug": "kullervo_prime_chassis_blueprint", "id": "k1",
+         "tags": ["component", "prime", "warframe", "blueprint"], "ducats": 45},
+        {"gameRef": "/Lotus/Not/Tracked", "slug": "a_mod", "id": "m1", "tags": ["mod"]}]}
+
+
+market._get = fake_items
+try:
+    written = market.refresh_catalogue(kul)
+finally:
+    market._get = real_get
+stamp = kul.execute("SELECT value FROM meta WHERE key = ?",
+                    (market.CATALOGUE_STAMP,)).fetchone()
+check(calls == ["/items"] and written == 1 and stamp is not None,
+      f"kullervo: the refresh asked {calls}, wrote {written}, stamp {stamp}")
+check(market.slug_for(kul, COMP) == "kullervo_prime_chassis_blueprint",
+      "kullervo: the inventory's Component name does not reach the Blueprint's slug")
+plan = market.lookup_plan(kul, [COMP, "P:quest"])
+check(not market.catalogue_is_old(kul) and not plan.catalogue
+      and plan.states == {COMP: market.ASK, "P:quest": market.UNTRADED}
+      and plan.pending == [COMP],
+      f"kullervo: after a fresh list {plan}")
+quest = dataclasses.replace(chassis[0], part_unique="P:quest", part="Quest")
+check(trading.price_hint(chassis + [quest], plan)
+      == "1 of 2 parts have no price yet; Look up platinum prices asks for them. "
+         "1 of 2 parts are not traded on warframe.market.",
+      "kullervo: the hint after the list does not tell asked from untraded")
+# The list goes old again after the configured age, and only then.
+kul.execute("UPDATE meta SET value = datetime('now', '-25 hours') WHERE key = ?",
+            (market.CATALOGUE_STAMP,))
+check(market.catalogue_is_old(kul) and not market.catalogue_is_old(kul, 48)
+      and market.lookup_plan(kul, ["P:quest"], 48).states["P:quest"] == market.UNTRADED
+      and market.lookup_plan(kul, ["P:quest"]).states["P:quest"] == market.UNKNOWN,
+      "kullervo: the age of the item list is not read against the limit")
+
+
+class _Cfg:
+    def __init__(self, value):
+        self.value = value
+
+    def get(self, _key, default=None):
+        return default if self.value is None else self.value
+
+
+check(market.catalogue_max_age(_Cfg(None)) == market.CATALOGUE_MAX_AGE_HOURS
+      and market.catalogue_max_age(_Cfg(72)) == 72
+      and market.catalogue_max_age(_Cfg(0)) == market.CATALOGUE_MAX_AGE_HOURS
+      and market.catalogue_max_age(_Cfg("x")) == market.CATALOGUE_MAX_AGE_HOURS
+      and market.catalogue_max_age(_Cfg(True)) == market.CATALOGUE_MAX_AGE_HOURS
+      and market.catalogue_max_age(None) == market.CATALOGUE_MAX_AGE_HOURS,
+      "catalogue_max_age: a bad setting is not the default")
+kul.close()
 
 conn.close()
 sqlite3.connect(":memory:").close()

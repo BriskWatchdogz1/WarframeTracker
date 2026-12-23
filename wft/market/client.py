@@ -42,6 +42,7 @@ import sqlite3
 import time
 import urllib.error
 import urllib.request
+from typing import NamedTuple
 
 BASE = "https://api.warframe.market/v2"
 
@@ -61,6 +62,16 @@ TIMEOUT = 20
 #: How long a price is worth reusing. Prices move within a day and the section
 #: that shows them is opened far more often than that.
 FRESH_HOURS = 6
+
+#: The `meta` key with the time the item list was last stored (UTC).
+CATALOGUE_STAMP = "market_catalogue_at"
+
+#: How old the stored item list may be before a lookup that meets a part
+#: missing from it asks for the list again. The default of
+#: `sources.market_catalogue_max_age_hours`; the list only ever grows when the
+#: game does, so a day is plenty and still finds a new Prime the day after the
+#: market has listed it.
+CATALOGUE_MAX_AGE_HOURS = 24
 
 
 class MarketError(RuntimeError):
@@ -133,8 +144,37 @@ def refresh_catalogue(connection: sqlite3.Connection) -> int:
             (ref, row["slug"], row.get("id") or "",
              int("set" in (row.get("tags") or [])), row.get("ducats")))
         written += 1
+    connection.execute(
+        "INSERT OR REPLACE INTO meta(key, value) VALUES(?, datetime('now'))",
+        (CATALOGUE_STAMP,))
     connection.commit()
     return written
+
+
+def catalogue_is_old(connection: sqlite3.Connection,
+                     max_age_hours: float = CATALOGUE_MAX_AGE_HOURS) -> bool:
+    """Whether the stored item list may be asked for again.
+
+    Empty, or never stamped, or older than `max_age_hours`. A database whose
+    list was stored before the stamp existed counts as old: nothing says how
+    old it is, and the one that prompted the stamp was missing Kullervo Prime.
+    """
+    if connection.execute("SELECT 1 FROM market_items LIMIT 1").fetchone() is None:
+        return True
+    row = connection.execute(
+        "SELECT value > datetime('now', ?) FROM meta WHERE key = ?",
+        (f"-{float(max_age_hours)} hours", CATALOGUE_STAMP)).fetchone()
+    return row is None or not row[0]
+
+
+def catalogue_max_age(cfg) -> float:
+    """`sources.market_catalogue_max_age_hours`, or the default when it is not
+    a positive number."""
+    value = cfg.get("sources.market_catalogue_max_age_hours",
+                    CATALOGUE_MAX_AGE_HOURS) if cfg is not None else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        return CATALOGUE_MAX_AGE_HOURS
+    return value
 
 
 def slug_for(connection: sqlite3.Connection, unique_name: str) -> str | None:
@@ -186,8 +226,65 @@ def stored_price(connection: sqlite3.Connection, slug: str) -> sqlite3.Row | Non
         "SELECT * FROM market_prices WHERE slug = ?", (slug,)).fetchone()
 
 
+#: What a lookup would do about one row, as `lookup_plan` says it.
+ASK = "ask"              # traded, no price from the last FRESH_HOURS
+UNKNOWN = "unknown"      # not in the stored item list, and the list is old
+UNTRADED = "untraded"    # not in an item list recent enough to trust
+CURRENT = "current"      # traded, priced within FRESH_HOURS
+
+
+class LookupPlan(NamedTuple):
+    """What "Look up platinum prices" would do for a list of rows.
+
+    The button, its count and the trading pages' line about parts without a
+    price all read this, so the line can never promise a lookup the button
+    will not make. `states` is per row; `pending` is what the button hands to
+    the fetch, one row per slug (two names of one listing cost one request)
+    plus every unknown row.
+    """
+    states: dict
+    pending: list
+    catalogue: bool          # the item list is asked for first
+
+    @property
+    def unknown(self) -> list:
+        return [u for u in self.pending if self.states[u] == UNKNOWN]
+
+
+def lookup_plan(connection: sqlite3.Connection, uniques: list[str],
+                catalogue_max_age_hours: float = CATALOGUE_MAX_AGE_HOURS
+                ) -> LookupPlan:
+    """Sort rows into asked, unknown, untraded and current.
+
+    A row with no slug is unknown while the stored item list is old
+    (`catalogue_is_old`): the lookup fetches the list once, and a part the
+    game added after the last fetch gets its slug. Against a recent list the
+    same row is untraded - Forma, quest blueprints - and costs nothing.
+    """
+    old = None
+    states, pending, seen = {}, [], {}
+    for unique in uniques:
+        if unique in states:
+            continue
+        slug = slug_for(connection, unique)
+        if slug is None:
+            if old is None:
+                old = catalogue_is_old(connection, catalogue_max_age_hours)
+            states[unique] = UNKNOWN if old else UNTRADED
+            if old:
+                pending.append(unique)
+            continue
+        if slug not in seen:
+            seen[slug] = (ASK if cached_price(connection, slug) is None
+                          else CURRENT)
+            if seen[slug] == ASK:
+                pending.append(unique)
+        states[unique] = seen[slug]
+    return LookupPlan(states, pending, bool(old))
+
+
 def unpriced(connection: sqlite3.Connection, uniques: list[str]) -> list[str]:
-    """The rows a lookup would actually spend a request on.
+    """The rows with a slug a lookup would actually spend a request on.
 
     Everything already answered within `FRESH_HOURS` is skipped, and rows the
     market does not trade - Forma and quest blueprints - have no slug to ask
@@ -195,18 +292,12 @@ def unpriced(connection: sqlite3.Connection, uniques: list[str]) -> list[str]:
     questions the first time and none at all for the next six hours, which is
     the difference between a button that can be pressed and one a player learns to avoid.
 
-    One row per slug, so two names for the same listing cost one request. The
-    Ducats page and the Trading lists both count their button with this.
+    One row per slug, so two names for the same listing cost one request.
+    The rows of `lookup_plan` that already have a slug; the button adds the
+    unknown ones.
     """
-    wanted, seen = [], set()
-    for unique in uniques:
-        slug = slug_for(connection, unique)
-        if slug is None or slug in seen:
-            continue
-        seen.add(slug)
-        if cached_price(connection, slug) is None:
-            wanted.append(unique)
-    return wanted
+    plan = lookup_plan(connection, uniques)
+    return [u for u in plan.pending if plan.states[u] == ASK]
 
 
 def fetch_price(connection: sqlite3.Connection, slug: str) -> sqlite3.Row:

@@ -143,18 +143,25 @@ def prepare_reference(source: Path, target: Path) -> None:
             db.execute("INSERT INTO owned_items(item_unique, count, mastered, "
                        "source, updated_at) VALUES(?,?,?,'video',?)",
                        (item(name), count, int(mastered), DATA_STAMP))
+        # Two parts of the sample can share their first relic (Lith O8 for Loki
+        # Prime Neuroptics and Mesa Prime Systems in newer reference data), and
+        # a relic is one row per refinement. Each part takes the first relic
+        # whose name is not held yet.
+        held_relics: set = set()
         for name, count in RELICS.items():
             rows = db.execute(
-                "SELECT rl.unique_name FROM relic_rewards rr JOIN relics rl "
+                "SELECT rl.unique_name, rl.name FROM relic_rewards rr JOIN relics rl "
                 "ON rl.unique_name = rr.relic_unique WHERE rr.part_unique IN "
                 "(SELECT unique_name FROM parts WHERE unique_name = ? OR alias_of = ?) "
-                "ORDER BY rl.vaulted, rl.name, rl.unique_name LIMIT 1",
+                "ORDER BY rl.vaulted, rl.name, rl.unique_name",
                 (part(name), part(name))).fetchall()
-            if not rows:
+            free = [row for row in rows if row[1] not in held_relics]
+            if not free:
                 raise SystemExit(f"sample inventory: no relic drops {name!r}")
+            held_relics.add(free[0][1])
             db.execute("INSERT INTO owned_relics(relic_unique, count, source, "
                        "updated_at) VALUES(?,?,'video',?)",
-                       (rows[0][0], count, DATA_STAMP))
+                       (free[0][0], count, DATA_STAMP))
         db.execute("INSERT INTO imports(written_at, source, kind, scan_revision, "
                    "tiles, questions) VALUES(?, 'sample', 'scan', ?, 40, 2)",
                    (LAST_IMPORT, SCAN_REVISION))

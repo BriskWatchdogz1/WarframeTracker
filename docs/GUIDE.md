@@ -661,8 +661,8 @@ built item (Galariak Prime, Sagek Prime) is on neither list.
   keep box for it (see Collection).
 
 Under the title, a line says when your stock last changed and when you last
-imported your mastery from the profile page ("not recorded yet" until you do
-that once after this update). If either is old, import first; the list is only
+imported your mastery from the profile page ("not recorded yet" until you have
+done that once). If either is old, import first; the list is only
 as good as what the tool knows.
 
 **Filters.** On **I want**: **Sets missing at most** a number of parts (0 means
@@ -682,7 +682,9 @@ category buttons are not.
 asked the last time the tool looked, and how long ago. The tool only looks when
 you press **Look up platinum prices**, as on the Ducats page; the number on the
 button is how many parts it would ask about, counted before the price limit is
-applied.
+applied. A part that came out after the tool last fetched warframe.market's
+list of items (a new Prime, say) is counted too: the button then fetches that
+list first, once, and asks for the part's price after it.
 
 **The message.** Under the table, the preview shows the message exactly as it
 will be copied, and it is exactly what the table shows. The title, the line
@@ -694,7 +696,10 @@ price of the cheapest seller on warframe.market, as the tool last stored it,
 and the message names the day it was checked (or the first and last day, if
 the prices are from different days). A part without a stored price gets no
 platinum in its brackets; a line under **Trade for** says how many parts that
-is, and **Look up platinum prices** asks for them. Press **Copy message**, then
+is, and **Look up platinum prices** asks for them. The same line says how many
+parts are not traded on warframe.market at all, and how many had no seller
+when the tool last asked. The button does not count those: a part without
+a seller is asked about again 6 hours after the last lookup. Press **Copy message**, then
 paste it into the chat. The button reads **Copied** for a moment, and beside it
 the tool says how many characters it copied; it only copies text, the chat does
 its own formatting.
@@ -1061,7 +1066,8 @@ be fetched again. Your inventory and import history cannot.
 
 **It never reads the game's memory and never presses a key
 in the game.** It reads a picture of the game window and the game's own log
-file, nothing else. The result appears in the tool's own window. The one thing
+file, plus the hotkey and, while the reward overlay is up, left clicks in the
+game window. The result appears in the tool's own window. The one thing
 the tool draws over the game are the two pictures of the **Overlays** page, the
 recommendation over the reward screen and the palette grid: see-through
 pictures that let every click through. To end the reward drawing with the
@@ -1092,7 +1098,7 @@ reads no mouse events at all.
 | Setup **Download game data**, Settings **Update now**; once the data is there, also by itself at most once a day | `origin.warframe.com`, `content.warframe.com` (Digital Extremes' public data) and the drop-table page on `warframe-web-assets.nyc3.cdn.digitaloceanspaces.com` | item, recipe and relic data, and what is vaulted |
 | Opening Fissures, **Refresh the board**, and by itself while that page is open | `api.warframestat.us`; if that fails or is behind the game, the game's world state at `api.warframe.com/cdn/worldState.php` and node names from `raw.githubusercontent.com` | the open fissures |
 | Opening Rivens, once per program run | `www-static.warframe.com` | weekly riven trade data |
-| Ducats, I want, I offer: **Look up platinum prices** | `api.warframe.market` | platinum prices, kept for 6 hours |
+| Ducats, I want, I offer: **Look up platinum prices** | `api.warframe.market` | platinum prices, kept for 6 hours; first the market's list of items, if a part on the page is missing from it and the list is more than a day old |
 | Import, card **Item pictures**: by itself after an applied import and at most once a day, or the circular-arrow button | `content.warframe.com` | item icons |
 | Settings, group **Program updates**: by itself at most once a day, or the button **Check for updates** | `api.github.com` (the public repository's latest release) | the number of the newest release and its web page |
 | Import, card **Mastery from your Warframe profile**, only with an account id entered: by itself at most once a day, or the circular-arrow button | `api.warframe.com/cdn/getProfileViewingData.php` | which items you have ever levelled |
@@ -1139,5 +1145,6 @@ documents each with its terms. Details for installing and configuring are in
 
 Not affiliated with Digital Extremes. The pictures in this guide show game content by Digital Extremes, used under the Warframe Content Policy (<https://www.warframe.com/contentpolicy>): non-commercial and without logos. Warframe and all related content are
 trademarks of Digital Extremes Ltd. This tool reads the public export files,
-the game's own log file and the screen. It never reads the game's memory and
+the game's own log file and the screen, plus the hotkey and, while the reward
+overlay is up, left clicks in the game window. It never reads the game's memory and
 never sends input to it.

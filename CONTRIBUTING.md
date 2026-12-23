@@ -7,7 +7,8 @@ run the tests and which rules a change has to keep.
 
 - **No reading of the game's memory, no input to the game.** The tool reads a
   screenshot of the game's window, the game's log file `EE.log`, and recordings
-  or screenshots that the player makes and picks. Overlays draw only: clicks go
+  or screenshots that the player makes and picks. It also sees the hotkey and,
+  while the reward overlay is up, left clicks in the game window. Overlays draw only: clicks go
   through them, and they run in their own helper process on `xcb`
   (`ui/overlay/`), because the main window runs natively on Wayland.
 - **No pictures taken for the inventory.** The inventory import reads only

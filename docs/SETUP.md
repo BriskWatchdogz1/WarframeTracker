@@ -100,9 +100,9 @@ The first existing file of these is used:
 2. `config.toml` in the program folder
 
 Saving a setting in the app creates the first one with just that key and a short
-header. The app writes only a few keys: the Settings page the theme, text size,
-window class, hotkey and the notification switch, the Setup page the hotkey and the game log path, the
-calibration dialog the reward regions, and the Import page the account id. Everything else you edit by hand.
+header. Whatever you change on a page of the app is saved there: Settings,
+Setup, the calibration dialog, Import, Overlays and the Trading pages. Settings
+without a control in the app you edit by hand.
 
 Settings worth knowing:
 
@@ -197,8 +197,9 @@ row; the "Write this" column can be edited by double-clicking. Rows marked
 "gone?" were recorded before and are missing from this capture. They are
 proposed as 0 and left unticked, because a tab you did not capture looks the same
 as one you sold. Nothing is proposed as gone when too few tiles of a category were
-seen, or when more than 30% of a category is missing, since that means the
-capture did not cover it.
+seen. Built items and relics are also held back when more than 30% of their
+category is missing, since that means the capture did not cover it; parts have
+no such limit.
 
 **Take it back.** At the foot of the Import page, "What past imports wrote" lists
 past imports with what each changed (read as, was, now). "Take this import back"

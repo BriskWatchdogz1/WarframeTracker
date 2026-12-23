@@ -72,7 +72,7 @@ static header will anchor the correlation and report no movement.
 
 ### Item name
 
-- One line at y ≈ 0.74–0.81 **of the tile**, centred.
+- Position: see 3c.
 - Long names **wrap to two lines**, and the rank can end up alone on line two.
   Observed: `Excalibur Umbra` / `[30]`.
 - This is why names are read per tile rather than per screen. An earlier attempt clustered
@@ -89,8 +89,7 @@ static header will anchor the correlation and report no movement.
 | Background | ≈ (11–13, 25–31, 49–53) |
 
 Near-uniform dark blue behind bright blue text — a strong, stable contrast.
-Values depend on the UI theme, so the threshold colour belongs in `config.toml`,
-not in the code.
+Values depend on the UI theme.
 
 ## 3. Quantity versus rank — do not confuse them
 
@@ -119,28 +118,17 @@ A trap: above the grid sits a **category total** in the same style as a badge
 
 ## 3b. Reward screen
 
-Measured on three frames filmed off a YouTube recording — deliberately poor
-material, so anything working here works on a real 4K capture.
-
-**Tiles.** Four tiles, each ≈0.14–0.15 of the width, top edge at y ≈ 0.19–0.20,
-height to the divider ≈0.19. Evenly spaced within a frame — a true grid.
-
-The tile row sits at slightly different x offsets across the three frames, but
-that tracks the **aspect ratio of each capture** (1.715 / 1.625 / 1.646), not
-anything the game does: it is an artefact of the inconsistent video crop.
-Needs confirming on a real screenshot, where the aspect ratio is fixed.
+**Tiles and name region.** The geometry is in `wft/relic/regions.py`, measured
+on live captures.
 
 The bright frame and corner fold on some tiles is a **"this player chose it"**
 marker, unrelated to geometry. Do not use it as a position anchor.
 
-**Name region.** y ≈ 0.38–0.44 of the frame. Two-line names fill the block;
-one-line names are **bottom-anchored to the second line**, not centred, leaving
-the upper half empty. So always crop the full two-line height — cropping to fit
-one line would clip every two-line name.
+Player names are grouped by choice, not one per tile: up to four names can sit
+under a single tile when everyone picked the same reward.
 
-Player names start about 0.03 below and are cleanly separable. They are grouped
-by choice, not one per tile: up to four names can sit under a single tile when
-everyone picked the same reward.
+The timer, badge and colour notes below come from three frames filmed off a
+YouTube recording.
 
 **Timer.** Centred above the row, x ≈ 0.47–0.60, y ≈ 0.09–0.19. OCR read "14"
 and "10" correctly but failed on "8" despite a clean crop — the stylised font
@@ -202,24 +190,9 @@ the candidate list handles artwork noise without needing the geometry at all.
 
 ## 4. What is still unmeasured
 
-- **The reward screen at a real resolution — the single most useful thing still
-  missing.** Section 3b was measured on frames filmed off a recording at three
-  different aspect ratios, which put the tile row at y 0.19-0.38. A live capture
-  against the game showed that is wrong: the region that should hold a reward
-  name read "SELEC A INVEN", text from the sell screen that happens to sit
-  there. The row was then marked by hand on a 16:9 screenshot at roughly
-  y 0.30-0.51, x 0.22-0.73, and the defaults now follow that.
-
-  It is still an estimate — marked from memory, not from a reward screen. One
-  native 3840x2160 capture of an actual Void Fissure reward screen replaces the
-  guesswork entirely, and until then the recognition rate against real rewards
-  is unknown rather than merely imperfect.
-- **Reward screens with two or three players.** All available frames show four
-  tiles. Whether fewer rewards stay in place or re-centre is unknown, and it
-  decides whether one set of fractions covers every case.
-- **Blueprints** did not appear in the material. Whether they look different
-  from finished parts, and whether they stack, is unconfirmed.
-- **Theme variants.** Only the default theme was seen.
+- **Blueprints.** Whether they stack is unconfirmed.
+- **Theme variants.** The tile row is measured in the blue and the light
+  interface theme; other themes are not.
 
 ## 5. Fixtures
 

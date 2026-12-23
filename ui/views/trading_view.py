@@ -391,11 +391,12 @@ class TradingView(MarketLookup, QWidget):
     def _update_preview(self, *_args) -> None:
         """The message for the rows on screen; the setting does not refilter."""
         self.preview.setPlainText(self.message(self._rows))
-        missing = trading.missing_prices(self._rows)
+        # From the lookup button's own plan, so "asks for them" is never said
+        # beside a button that would not ask.
         self.price_hint.setText(
-            f"{missing} of {len(self._rows)} parts have no price yet; "
-            "Look up platinum prices asks for them."
-            if missing and self.trade_for() != "ducats" else "")
+            trading.price_hint(self._rows, self._lookup_plan(
+                [r.part_unique for r in self._rows]))
+            if self.trade_for() != "ducats" else "")
         for button in (self.copy_button, self.csv_button, self.html_button,
                        self.browser_button):
             button.setEnabled(bool(self._rows))

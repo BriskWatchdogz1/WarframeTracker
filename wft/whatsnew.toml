@@ -7,6 +7,13 @@
 # lines    1 to 6 very short lines
 
 [[release]]
+version = "1.5.2"
+date = "2026-12-23"
+lines = [
+    "Prices for new Primes: the market's item list is fetched again when needed",
+]
+
+[[release]]
 version = "1.5.1"
 date = "2026-10-31"
 lines = [
