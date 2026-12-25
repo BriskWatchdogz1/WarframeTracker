@@ -3,6 +3,14 @@
 The changes worth knowing about, newest first. How everything works now is in
 GUIDE.pdf.
 
+## 1.6 — 2026-12-25
+
+Replaces 1.5.2 (2026-12-23).
+
+- **Platinum prices on the reward screen, and in the overlay.**
+- **Prices are kept for 7 days, on every page.**
+- **A button asks the market again for all prices.**
+
 ## 1.5.2 — 2026-12-23
 
 Replaces 1.5.1 (2026-10-31).

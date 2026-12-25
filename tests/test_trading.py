@@ -168,12 +168,16 @@ def listing(unique, slug, sell=None, age_hours=None):
     conn.execute("INSERT INTO market_items(unique_name, slug, item_id) VALUES(?,?,?)",
                  (unique, slug, slug))
     if age_hours is not None:
-        conn.execute("INSERT INTO market_prices(slug, sell_min, fetched_at) "
-                     "VALUES(?,?,datetime('now', ?))", (slug, sell, f"-{age_hours} hours"))
+        then = f"-{age_hours} hours"
+        conn.execute("INSERT INTO market_prices(slug, sell_min, sell_median, "
+                     "fetched_at, sell_median_at) "
+                     "VALUES(?,?,?,datetime('now', ?),datetime('now', ?))",
+                     (slug, sell, sell, then, then))
 
 
 listing("P:ash-c", "ash_chassis", 5, 1)           # fresh
-listing("P:ivara-bp", "ivara_bp", 8, 72)          # stale
+listing("P:ivara-bp", "ivara_bp", 8,
+        market.PRICE_MAX_AGE_HOURS + 24)          # stale
 listing("P:volt-bp", "volt_bp", 30, 1)            # fresh, dear
 listing("P:volt-n", "volt_n")                     # known to the market, never asked
 listing("P:volt-c", "volt_c", None, 1)            # asked, nobody sells it
@@ -773,7 +777,7 @@ calls = []
 real_get = market._get
 
 
-def fake_items(path):
+def fake_items(path, **_kw):
     calls.append(path)
     if path != "/items":
         raise AssertionError(f"asked {path}")

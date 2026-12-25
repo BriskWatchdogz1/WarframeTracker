@@ -32,7 +32,9 @@ from ui import notify
 from ui.widgets.name_suggest import suggest_on_typing
 from ui.widgets.reward_card import RewardCard, badges_for, overlay_lines
 from wft.data.db import UNCOUNTED_CATEGORIES
+from wft.market import reward_prices
 from wft.relic.score import is_forma, looks_like_forma
+from ui.workers import reward_lookup
 from ui.workers.relic_trigger import TriggerResult, run_trigger
 from ui.workers.task import TaskWorker
 
@@ -127,7 +129,10 @@ def overlay_args(result: TriggerResult) -> dict | None:
         "tiles": [regions.tile(index, count).as_tuple() for index in range(count)],
         "best": best,
         "headline": None if best is not None else banner_text(verdict),
-        "lines": [overlay_lines(reward) for reward in verdict.rewards],
+        "lines": [overlay_lines(reward, result.prices)
+                  for reward in verdict.rewards],
+        "reserve": [reward_prices.reserve(reward, result.prices)
+                    for reward in verdict.rewards],
     }
 
 
@@ -194,6 +199,13 @@ class RelicPanel(QWidget):
         self.overlay = None
         self._overlay_token: int | None = None
         self._overlay_result: TriggerResult | None = None
+
+        #: The price lookup. `_press` counts what this page has shown, so
+        #: an answer to an earlier screen is told from one to this screen;
+        #: `_price_result` is the reading the running lookup belongs to.
+        self._press = 0
+        self._price_worker: TaskWorker | None = None
+        self._price_result: TriggerResult | None = None
 
         self._build_ui()
         self.set_idle()
@@ -867,6 +879,7 @@ class RelicPanel(QWidget):
         self.subtitle.setVisible(False)
 
     def show_failure(self, message: str):
+        self._drop_lookup()
         self._idle = False
         self.briefing.setVisible(False)
         hotkey = str(self.cfg.get("hotkey.key", "") or "").strip()
@@ -882,6 +895,7 @@ class RelicPanel(QWidget):
         self.log_line.emit(f"capture failed: {message}")
 
     def show_result(self, result: TriggerResult):
+        self._drop_lookup()
         self._idle = False
         #: The same screen read again: what was booked for it stays booked, and
         #: a later booking moves it.
@@ -918,7 +932,8 @@ class RelicPanel(QWidget):
             # confident pointer at an unreadable tile.
             is_best = verdict.best is not None and reward.position == verdict.best.position
             is_alt = verdict.alternative is not None and reward.position == verdict.alternative.position
-            card.set_reward(reward, is_best, is_alt)
+            card.set_reward(reward, is_best, is_alt,
+                            reward_prices.line(reward, result.prices))
             card.show_picture(self._picture_connection(), reward,
                               is_best or is_alt)
             card.setVisible(True)
@@ -1029,13 +1044,49 @@ class RelicPanel(QWidget):
         if result.error:
             self.show_failure(result.error)
         else:
+            result.prices = reward_prices.initial(result.verdict, self.cfg)
             self.show_result(result)
         self._offer_calibration()
         # The notification is the fallback of the overlay: sent unless the
         # helper really showed the overlay for this reading.
         if not self._show_overlay(result, carried):
             self._notify(result)
+        # Last: the recommendation is on screen before anything is asked.
+        self._ask_prices(result)
         self.result_ready.emit(result)
+
+    # -- platinum prices -----------------------------------------------------
+    def _drop_lookup(self) -> None:
+        """Something else is shown from now on: stop the running lookup, and
+        take no answer from it any more. What it still learns is stored."""
+        self._press += 1
+        if self._price_worker is not None:
+            self._price_worker.cancel()
+            self._price_worker = None
+        self._price_result = None
+
+    def _ask_prices(self, result: TriggerResult) -> None:
+        """Look up the prices of the reading just shown."""
+        if result.error or not result.prices:
+            return
+        self._price_result = result
+        self._price_worker = reward_lookup.start(
+            self.cfg, self._press, list(result.prices), self._price_answer,
+            self.log_line)
+
+    def _price_answer(self, answer) -> None:
+        """Put what the lookup knows by now under the cards, here and in the
+        overlay. The recommendation and everything else stay as they are."""
+        result = self._price_result
+        if (answer.press != self._press or result is None
+                or answer.prices == result.prices):
+            return
+        result.prices = answer.prices
+        for card, reward in zip(self.cards, result.verdict.rewards):
+            card.set_price(reward_prices.line(reward, result.prices))
+        if self.overlay is not None and self._overlay_result is result:
+            self.overlay.update_lines(self._overlay_token,
+                                      overlay_args(result)["lines"])
 
     def _show_overlay(self, result: TriggerResult, picked: int | None = None) -> bool:
         """Draw this reading over the game. True when that was asked of the

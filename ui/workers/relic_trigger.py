@@ -47,6 +47,10 @@ class TriggerResult:
     #: "the same screen read again" from a new one by this and the rewards
     #: (`ui.views.relic_panel.same_screen`); tests set it.
     read_at: float = field(default_factory=time.time)
+    #: The platinum prices of the rewards, by `part_unique`
+    #: (`wft.market.reward_prices.RewardPrice`), or None for no price lines. Set
+    #: by the Rewards page and replaced with every answer of its lookup.
+    prices: dict | None = None
 
 
 def run_trigger(cfg, report=lambda _msg: None) -> TriggerResult:

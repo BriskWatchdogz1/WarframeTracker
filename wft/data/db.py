@@ -94,7 +94,9 @@ def _ensure_schema(connection: sqlite3.Connection,
     # Columns added to tables that already existed. `CREATE TABLE IF NOT
     # EXISTS` does nothing for those, so each one is its own step.
     for table, column, definition in (
-            ("observations", "before_source", "TEXT"),):
+            ("observations", "before_source", "TEXT"),
+            ("market_prices", "sell_median", "INTEGER"),
+            ("market_prices", "sell_median_at", "TEXT")):
         try:
             existing = {row[1] for row in connection.execute(
                 f"PRAGMA table_info({table})")}
@@ -102,8 +104,9 @@ def _ensure_schema(connection: sqlite3.Connection,
                 connection.execute(
                     f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
                 connection.commit()
-        except sqlite3.Error:
-            pass
+        except sqlite3.Error as exc:
+            print(f"warning: could not add {table}.{column} to the database: "
+                  f"{exc}", file=sys.stderr)
 
     # Built weapons that older imports wrote into owned_parts. One
     # indexed query when there is nothing to move; it is the same for every

@@ -15,9 +15,10 @@ run the tests and which rules a change has to keep.
   recordings and screenshots the player made with their own tool (Spectacle or
   similar) and chose with "Choose recording..." or "Choose folder...".
 - **External services at a human pace.** A request goes out when a person asks
-  for it, or on a schedule no faster than the one already in the code (the
-  profile and missing pictures at most once in 24 hours, counted from the last
-  request, a failed one too). Never measure a rate limit, and never repeat a
+  for it (pressing the hotkey on a reward screen counts: it also looks up the
+  platinum prices of the rewards shown), or on a schedule no faster than the one
+  already in the code (the profile and missing pictures at most once in 24
+  hours, counted from the last request, a failed one too). Never measure a rate limit, and never repeat a
   request after a refusal (409, 403, 429): many profile requests in a short time
   have already locked an address out of the game's login. Tests never touch the
   network; they patch `urlopen` and the fetch functions.
@@ -48,6 +49,7 @@ python3 tests/test_profile_fetch.py
 python3 tests/test_ranking.py
 python3 tests/test_reference_update.py
 python3 tests/test_release_skip.py
+python3 tests/test_reward_prices.py
 python3 tests/test_riven.py
 python3 tests/test_trading.py
 python3 tests/test_update_check.py

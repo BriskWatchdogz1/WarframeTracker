@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout,
 )
 
+from wft.market import reward_prices
 from wft.relic.score import DUCAT_THRESHOLD, Reward, Tier, looks_like_forma
 
 def _badge_colour(key: str) -> str:
@@ -52,13 +53,16 @@ def ducat_line(reward: Reward) -> tuple[str, str] | None:
     return None
 
 
-def overlay_lines(reward: Reward) -> list[str]:
-    """Up to three short lines for the reward overlay, under the card.
+def overlay_lines(reward: Reward, prices: dict | None = None) -> list[str]:
+    """Up to four short lines for the reward overlay, under the card.
 
     Not a second formulation: the ducat line and the mastery line are the
-    card's own (`ducat_line`, `mastery_line`), the third is the card's badges
+    card's own (`ducat_line`, `mastery_line`), the next is the card's badges
     (`badges_for`) joined, without the ducat badge that the first line repeats.
     A reward that is no prime part gets its badge alone ("FORMA").
+
+    With `prices` the platinum line comes before them, first so that the prices
+    of all cards stand at one height.
     """
     ducats = ducat_line(reward)
     facts = []
@@ -70,7 +74,8 @@ def overlay_lines(reward: Reward) -> list[str]:
               and text != "NOT RECOGNISED"]
     if badges:
         lines.append("  ·  ".join(badges))
-    return lines[:3]
+    price = reward_prices.line(reward, prices)
+    return ([price] if price else []) + lines[:3]
 
 
 def details_for(reward: Reward) -> list[tuple[str, str]]:
@@ -239,6 +244,13 @@ class RewardCard(QFrame):
             layout.addWidget(label)
             self.detail_labels.append(label)
 
+        # What it sells for, set by `set_price` and again when the market has
+        # answered.
+        self.price_label = QLabel("")
+        self.price_label.setWordWrap(True)
+        self.price_label.setVisible(False)
+        layout.addWidget(self.price_label)
+
         layout.addStretch(1)
 
         self.badge_labels: list[QLabel] = []
@@ -279,6 +291,7 @@ class RewardCard(QFrame):
         self.name_label.setText("—")
         for label in self.detail_labels:
             label.setVisible(False)
+        self.set_price(None)
         self.took_button.setVisible(False)
         self.name_label.setStyleSheet(theme.text("display", theme.TEXT_FAINT, weight=600))
         for label in self.badge_labels:
@@ -326,7 +339,20 @@ class RewardCard(QFrame):
         self.picture.setPixmap(pixmap)
         self.picture.setVisible(True)
 
-    def set_reward(self, reward: Reward, is_best: bool, is_alternative: bool):
+    def set_price(self, text: str | None) -> None:
+        """The platinum line (`reward_prices.line`), or None for none.
+
+        One look on every card, the recommended one included: the price is no
+        part of the recommendation. Styled here and not when the card is built,
+        so it follows a change of theme.
+        """
+        self.price_label.setText(text or "")
+        self.price_label.setStyleSheet(
+            f"font-size: 1.250em; font-weight: 700; color: {theme.TEXT};")
+        self.price_label.setVisible(bool(text))
+
+    def set_reward(self, reward: Reward, is_best: bool, is_alternative: bool,
+                   price: str | None = None):
         self.number_label.setText(str(reward.position))
         name = reward.name or reward.raw_text or "?"
         self.name_label.setText(name)
@@ -349,6 +375,8 @@ class RewardCard(QFrame):
                 label.setVisible(True)
             else:
                 label.setVisible(False)
+
+        self.set_price(price)
 
         badges = badges_for(reward)
         for index, label in enumerate(self.badge_labels):

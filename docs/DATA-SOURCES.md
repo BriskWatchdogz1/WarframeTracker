@@ -192,8 +192,20 @@ changed.
 
 | Endpoint | What it gives | How often |
 | --- | --- | --- |
-| `/items` | 3840 tradable things: slug, id, tags, ducats, `gameRef` | stored; again on a lookup that meets a part missing from it, at most once a click and only when the list is older than `sources.market_catalogue_max_age_hours` (24) |
-| `/orders/item/{slug}/top` | five sell and five buy orders | per part or set, cached 6h |
+| `/items` | 3840 tradable things: slug, id, tags, ducats, `gameRef` | stored; again on a lookup that meets a part missing from it, at most once a click or key press and only when the list is older than `sources.market_catalogue_max_age_hours` (24) |
+| `/orders/item/{slug}/top` | up to five sell and five buy orders of online users | per part or set, stored; again when the price is no longer current (7 days), or on **Refresh all prices** |
+
+No request sends a `Platform` or `Crossplay` header. The API documentation names PC
+and crossplay off as the defaults, so the orders should be those (not compared with
+an answer to a request that has the headers).
+
+**When a request is sent.** Never by opening a page. There are two triggers:
+
+* the buttons **Look up platinum prices** and **Refresh all prices** on the pages
+  Ducats, I want and I offer, for the rows of that list;
+* the hotkey on a reward screen (and **Trigger test capture**, which does the same),
+  for the up to four rewards shown. It can be switched off:
+  `sources.market_reward_prices`, or the box under Settings, Rewards.
 
 **The join is exact.** Every item carries `gameRef`, which is the `/Lotus/...`
 identifier this database already uses as its primary key —
@@ -203,9 +215,11 @@ this tool tracks.
 
 **The list grows with the game.** A Prime that comes out after the list was
 stored has no slug until the list is fetched again, which is why a lookup that
-meets such a part asks for the list first. A part still missing from a
-recent list is not traded on warframe.market (Forma, quest blueprints), and the
-pages say so instead of offering a lookup.
+meets such a part asks for the list too, a button before the prices and the
+reward screen after them. A part still missing from a recent list is not
+traded on warframe.market (Forma, quest blueprints), and the pages say so
+instead of offering a lookup. A list of which nothing matches the
+game data is an error and is not stored.
 
 **Their rules** (docs.warframe.market/docs/rules/overview) are followed
 deliberately, not by accident:
@@ -214,17 +228,42 @@ deliberately, not by accident:
   can be placed rather than blocked, and explicitly forbid browser strings;
 * no mirroring of their site — this shows a price beside a set a player owns
   and offers no browsing, search or order placement;
-* requests only for rows on screen, only on a button, cached six hours;
+* requests only for what is on screen, only after a click or the hotkey, and
+  each price kept for 7 days;
 * nothing that places, edits or answers an order.
 
-**Rate limit: three requests a second published, two used.** Staying below the
-limit is deliberate: probing a rate limit on a Warframe service has led to an
-account being locked out of the game. A request is never
-sent by opening a page.
+**Rate limit: three requests a second published, two used,** by all threads of
+the program together. Staying below the limit is deliberate: probing a
+rate limit on a Warframe service has led to an account being locked out of the
+game.
 
-`sell_min` is what the cheapest seller asks; `buy_max` is what somebody already
-offers. Both are shown, because a sale lands between them and picking one would
-be a recommendation this tool should not make.
+**After a refusal nothing is repeated.** The answers 401, 403, 409, 429 and 509
+end the running lookup. For `sources.market_pause_hours` the reward screen then asks
+nothing and **Refresh all prices** is off; **Look up platinum prices** stays
+available, because pressing it is a decision. The time is kept in `meta`
+(`market_refused_at`), so a restart does not end the pause. Any other 4xx is
+about one listing: the reward screen leaves that listing alone for the same time,
+or until the program is closed. When it could not fetch the item list, it does not
+try the list again for as long either (`market_catalogue_failed_at`).
+
+**What is stored** (`market_prices`, one row per slug): `sell_min` is what the
+cheapest seller asks, `buy_max` is what somebody already offers. The Ducats page
+shows both, because a sale lands between them; the Trading pages show `sell_min`.
+`sell_median` is the median of the sell orders in the same answer, a half rounded
+up, and is what the reward screen shows, so that one seller far below the rest does
+not set the number. `sell_median_at` is the time of the answer the median came
+from: release 1.5.2 and older renew a price without it, so a row whose
+`sell_median_at` differs from `fetched_at` does not count as current (unless
+nobody was selling).
+
+| Key in `[sources]` | Default | What it sets |
+| --- | --- | --- |
+| `market_price_max_age_hours` | 168 (7 days) | how long a price is current, on every page and the reward screen |
+| `market_refresh_min_age_hours` | 1 | how old a price has to be before **Refresh all prices** asks again; at most the value above |
+| `market_catalogue_max_age_hours` | 24 | how old the item list may be before it is asked for again |
+| `market_reward_prices` | true | whether the hotkey looks up prices |
+| `market_reward_timeout_seconds` | 5 | timeout of a request of that lookup, for connecting and for each read; the buttons use 20 |
+| `market_pause_hours` | 6 | the pause after a refusal |
 
 ---
 

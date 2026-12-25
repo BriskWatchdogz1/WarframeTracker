@@ -104,8 +104,11 @@ def prepare_reference(source: Path, target: Path) -> None:
         # holds, so they say what that is; a newcomer has none until the first
         # import.
         db.execute("DELETE FROM thumbnails")
-        # Prices looked up for that inventory say what it is.
+        # Prices looked up for that inventory say what it is, and a refusal on
+        # the build machine would grey out "Refresh all prices" in the pictures.
         db.execute("DELETE FROM market_prices")
+        db.execute("DELETE FROM meta WHERE key IN ('market_refused_at', "
+                   "'market_catalogue_failed_at')")
         # The remembered grid and the scan revision belong to the build machine's
         # screen; a newcomer starts without them.
         db.execute("DELETE FROM meta WHERE key IN ('tile_grid', 'scan_revision')")
@@ -183,6 +186,9 @@ def prepare_reference(source: Path, target: Path) -> None:
 #: as blueprints ("Ember Prime Systems Blueprint"), and so does the sample.
 REWARD_NAMES = ["Ember Prime Systems Blueprint", "Frost Prime Neuroptics Blueprint",
                 "Mesa Prime Chassis Blueprint", "Volt Prime Blueprint"]
+
+#: The platinum prices under them, card by card. Made up: the sample asks nobody.
+REWARD_PLATINUM = [28, 6, 15, 9]
 
 
 # -- outer stage: prepare, then render inside the namespace ---------------------
@@ -578,6 +584,7 @@ class Shots:
     def rewards_pages(self) -> None:
         """Rewards: not ready, ready, with a result; the calibration dialog."""
         from ui.workers import relic_trigger as RT
+        from wft.market import reward_prices
         from wft.relic import last_screen
 
         last_screen.forget()
@@ -603,6 +610,13 @@ class Shots:
         result = RT.run_trigger(cfg)
         if result.error:
             raise SystemExit(f"the painted reward screen was not read: {result.error}")
+        # What the page holds after the last answer of its price lookup. That
+        # lookup starts with the page's own trigger, which is not used here.
+        result.prices = reward_prices.initial(result.verdict, cfg)
+        for reward, platinum in zip(result.verdict.rewards, REWARD_PLATINUM):
+            if reward.part_unique in result.prices:
+                result.prices[reward.part_unique] = reward_prices.RewardPrice(
+                    reward_prices.PRICED, platinum)
         panel.show_result(result)
         self.wait_for_fades(panel)
         recognised = last_screen.current().reading

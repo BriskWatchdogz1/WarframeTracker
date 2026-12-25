@@ -253,7 +253,8 @@ class SettingsView(QWidget):
         self._tab("Game data", [self._data_group(), self._updates_group()])
         self._tab("Capture", [self._capture_group(), self._pictures_group()])
         self.rewards_layout = self._tab(
-            "Rewards", [self._relic_status_group(), self._ranking_group()])
+            "Rewards", [self._relic_status_group(), self._prices_group(),
+                        self._ranking_group()])
         self._tab("Fissures", [self._fissures_group()])
         self._tab("Reset", [self._reset_group()])
 
@@ -1063,6 +1064,30 @@ class SettingsView(QWidget):
                    "rewards that add nothing to a set (duplicates, pieces of a "
                    "mastered set); above it for every reward."),
     }
+
+    def _prices_group(self) -> QGroupBox:
+        """Whether the hotkey also looks up platinum prices.
+
+        Saved the moment it is clicked and read at every press, so it is in
+        force from the next one.
+        """
+        from wft.market import reward_prices
+
+        group = QGroupBox("Platinum prices")
+        layout = QVBoxLayout(group)
+        self.reward_prices_box = QCheckBox(
+            "Look up platinum prices for the reward screen")
+        self.reward_prices_box.setChecked(reward_prices.enabled(self.cfg))
+        self.reward_prices_box.toggled.connect(self._save_reward_prices)
+        layout.addWidget(self.reward_prices_box)
+        return group
+
+    def _save_reward_prices(self, enabled: bool):
+        try:
+            settings_io.save_value(self.cfg, "sources", "market_reward_prices",
+                                   enabled)
+        except OSError as exc:
+            QMessageBox.warning(self, "Could not save", str(exc))
 
     def _ranking_group(self) -> QGroupBox:
         """In what order the reward screen's options are weighed.

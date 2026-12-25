@@ -16,8 +16,9 @@ drawn over the reward screen, in the game.
 
 ## What it does
 
-- **Rewards**: which reward to take, and between runs the relics worth opening
-  and the sets closest to finished.
+- **Rewards**: which reward to take, with the platinum price sellers ask for
+  each on warframe.market, and between runs the relics worth opening and the
+  sets closest to finished.
 - **Fissures**: the open Void Fissures with the time left, and which of your
   relics suits each one, sorted by the chance of a part you still need.
 - **Plan**: what to do next, sorted so that the top of the list finishes a set.

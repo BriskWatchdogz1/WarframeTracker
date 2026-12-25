@@ -1197,6 +1197,15 @@ def _sweep_frames(candidates, cells, grid, frame_files, scrolls, still_frames,
             shift = _name_shift(image, centre_x, int(top), screen_pitch,
                                 half) or 0
             y0, y1 = int(top) + shift, int(top + screen_pitch) + shift
+            # A shift that pushes a box mostly off the frame is not believed.
+            # Above a tile cut by the top of a picture is the rest of the row
+            # before it, and the search took that text for the name: Xaku
+            # Prime in the cut top row of a crop moved up 51 pixels, kept 187
+            # of its 444, was skipped below, and "Xaku" was accepted for it.
+            # Unshifted the box ends on the gap the frame shows and holds the
+            # name.
+            if shift and min(height, y1) - max(0, y0) < screen_pitch * 0.5:
+                y0, y1 = y0 - shift, y1 - shift
             # Clamped sideways, not skipped. Frames are written cropped to the
             # tile area - 2611 pixels wide on real captures, not 3840 -
             # and the padded box for the rightmost column runs 13 pixels past
@@ -3055,6 +3064,9 @@ def scan(video_path: str, connection: sqlite3.Connection,
                 found = pm.measure_pitch(sample.image)
                 if found:
                     pitches.append(found)
+            # The tile width so far decides how much of the frame is shelf:
+            # all of a picture cut down to the shelf, not 68 % of it.
+            column_pitch = pitches[-1][1] if pitches else None
             # How sharp this frame is, for choosing which one to read a tile
             # from. A frame caught mid-scroll is smeared, and the tile sitting
             # most centrally in it is still smeared.
@@ -3067,7 +3079,8 @@ def scan(video_path: str, connection: sqlite3.Connection,
             frame_source[sample.index] = sample.source
             refs.append(ocrpool.FrameRef(
                 sample.index, sample.scroll,
-                ocrpool.write_frame(sample.image, workdir, sample.index)))
+                ocrpool.write_frame(sample.image, workdir, sample.index,
+                                    column_pitch)))
             if progress:
                 now = time.perf_counter()
                 span, advanced = now - last_time, sample.index - last_index

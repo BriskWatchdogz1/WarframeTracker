@@ -208,10 +208,10 @@ CREATE TABLE IF NOT EXISTS textures (
 -- involved. That is the same reason the vault status joins the way it does:
 -- a name is a label and an identifier is a fact.
 --
--- Prices are cached with the hour they were fetched because they are the one
--- fact here that goes stale in a day, and because the public API allows three
--- requests a second and this tool has no business spending them twice on the
--- same question.
+-- Prices are cached with the time they were fetched because they are the one
+-- fact here that goes stale (sources.market_price_max_age_hours says when),
+-- and because the public API allows three requests a second and this tool has
+-- no business spending them twice on the same question.
 CREATE TABLE IF NOT EXISTS market_items (
     unique_name TEXT PRIMARY KEY,       -- the game's identifier, = gameRef
     slug        TEXT NOT NULL,          -- warframe.market's own name
@@ -225,7 +225,9 @@ CREATE TABLE IF NOT EXISTS market_prices (
     sell_min    INTEGER,                -- cheapest standing sell order
     buy_max     INTEGER,                -- best standing buy order
     sell_count  INTEGER,
-    fetched_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    fetched_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    sell_median INTEGER,                -- median of the sell orders in the answer
+    sell_median_at TEXT                 -- fetched_at of the answer it came from
 );
 
 -- Digital Extremes' weekly riven trade data, one snapshot per week.

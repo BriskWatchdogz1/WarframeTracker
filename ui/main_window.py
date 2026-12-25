@@ -543,4 +543,11 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt override
         self._geometry_timer.stop()
         self._save_geometry()
+        # A price lookup started by a button runs in this thread, inside the
+        # event that closes the window: the program would live on without one
+        # until every row had been asked for.
+        for page in self._pages.values():
+            stop = getattr(page, "stop_fetching", None)
+            if callable(stop):
+                stop()
         super().closeEvent(event)

@@ -6,9 +6,10 @@ The catalogue — every tradable thing and its market name — is one request fo
 about four thousand entries, and it changes when Digital Extremes ships an
 update. It is fetched rarely and stored.
 
-Prices are per item and go stale in a day. They are fetched only for the sets
-the player is actually looking at, which on a typical shelf is a handful, and
-never without being asked.
+Prices are per item and count as current for a configured time, seven days by
+default (`sources.market_price_max_age_hours`), on every page alike. They
+are fetched only for the rows the player is actually looking at, and never
+without being asked.
 
 The join is on `gameRef`, which is the `/Lotus/...` identifier this database
 already uses as its primary key. The market publishes it, so nothing here
@@ -16,10 +17,10 @@ matches on names — the same reason the vault status joins the way it does. A
 name is a label; an identifier is a fact.
 
 **On rate limits.** The public limit is three requests a second. This module
-sends at most two, and never fetches anything it was not asked for. That is
-not politeness for its own sake: measuring a rate limit on a Warframe service
-can get a player locked out of the game, and being wrong here costs them
-something the tool cannot give back.
+sends at most two, from all threads together, and never fetches anything it was
+not asked for. That is not politeness for its own sake: measuring a rate
+limit on a Warframe service can get a player locked out of the game, and being
+wrong here costs them something the tool cannot give back.
 
 **On their rules** (docs.warframe.market/docs/rules/overview), which this
 follows deliberately rather than by accident:
@@ -31,14 +32,19 @@ follows deliberately rather than by accident:
   already owns and offers no browsing, no search and no order placement. It
   answers "what is the pile on my shelf worth", which is a question their site
   cannot answer because it does not know the player's shelf.
-* *Be careful with requests.* Cached for hours, fetched only on a button, and
-  only for the rows on screen.
+* *Be careful with requests.* Cached for days, fetched only when the player
+  presses something, and only for the rows on screen.
 * *No trade bots.* Nothing here places, edits or answers an order.
 """
 from __future__ import annotations
 
+import contextlib
+import http.client
 import json
+import math
 import sqlite3
+import statistics
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -57,11 +63,41 @@ from wft import USER_AGENT  # noqa: E402,F401
 #: account.
 MIN_INTERVAL = 0.5
 
+#: Seconds one request may take when nobody is waiting on a countdown.
 TIMEOUT = 20
 
-#: How long a price is worth reusing. Prices move within a day and the section
-#: that shows them is opened far more often than that.
-FRESH_HOURS = 6
+#: How long a price counts as current, in hours: seven days. The default of
+#: `sources.market_price_max_age_hours`. Only "Refresh all prices" asks for a
+#: current price again.
+PRICE_MAX_AGE_HOURS = 168
+
+#: How old a price has to be, in hours, before "Refresh all prices" asks for it
+#: again although it still counts as current. The default of
+#: `sources.market_refresh_min_age_hours`. Never 0: pressing the button twice in
+#: a row must not send the same requests twice.
+REFRESH_MIN_AGE_HOURS = 1
+
+#: Seconds one request of the reward screen's lookup may take. The default of
+#: `sources.market_reward_timeout_seconds`; the choice there lasts about 15.
+REWARD_TIMEOUT = 5
+
+#: Hours the reward screen and "Refresh all prices" ask nothing after a refusal,
+#: and the reward screen does not ask for the item list after that failed. The
+#: default of `sources.market_pause_hours`.
+PAUSE_HOURS = 6
+
+#: The longest age or pause a setting can name, ten years. Beyond the range of
+#: its dates SQLite answers NULL, and then nothing would ever be current.
+MAX_HOURS = 87600
+
+#: The answers that mean "stop asking", not "try this one again": a login asked
+#: for, forbidden, conflict, and the two rate limits the documentation names.
+REFUSED_CODES = (401, 403, 409, 429, 509)
+
+#: The `meta` keys with the time of the last refusal and of the last failed
+#: item list (UTC).
+REFUSED_STAMP = "market_refused_at"
+CATALOGUE_FAILED_STAMP = "market_catalogue_failed_at"
 
 #: The `meta` key with the time the item list was last stored (UTC).
 CATALOGUE_STAMP = "market_catalogue_at"
@@ -75,37 +111,96 @@ CATALOGUE_MAX_AGE_HOURS = 24
 
 
 class MarketError(RuntimeError):
-    """The market could not be asked, or did not answer usefully."""
+    """The market could not be asked, or did not answer usefully.
+
+    `code` is the HTTP status when there was one, else None.
+    """
+
+    def __init__(self, message: str = "", code: int | None = None):
+        super().__init__(message)
+        self.code = code
 
 
-_last_request = 0.0
+class MarketRefused(MarketError):
+    """The market answered with one of `REFUSED_CODES`: stop asking."""
 
 
-def _get(path: str) -> dict:
-    """One GET against the API, no faster than `MIN_INTERVAL`."""
-    global _last_request
+#: The throttle, shared by every thread that asks: the time (monotonic) from
+#: which the next request may start. The lock guards that number only. It is
+#: never held while sleeping or while a request runs, because the interface
+#: thread takes it too and would freeze for as long.
+_slot_lock = threading.Lock()
+_next_slot = 0.0
 
-    wait = MIN_INTERVAL - (time.monotonic() - _last_request)
+#: When this process was last refused (`clock`), or None. Kept beside the
+#: stamp in the database, so a refusal counts even when that write failed.
+_refused_at: float | None = None
+
+
+def clock() -> float:
+    """Seconds that also pass while the computer sleeps. `time.monotonic` stands
+    still then on Linux, and a pause of hours would last for days."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
+def wait_for_turn() -> None:
+    """Sleep until the next request may start, without reserving it.
+
+    For the interface thread, which looks for a click on Stop between this wait
+    and the request. `_get` still waits itself when another thread was faster.
+    """
+    with _slot_lock:
+        wait = _next_slot - time.monotonic()
     if wait > 0:
         time.sleep(wait)
+
+
+def _wait_for_slot() -> None:
+    """Return when this thread may send, having reserved the interval after it."""
+    global _next_slot
+
+    while True:
+        with _slot_lock:
+            now = time.monotonic()
+            if now >= _next_slot:
+                _next_slot = now + MIN_INTERVAL
+                return
+            wait = _next_slot - now
+        time.sleep(wait)
+
+
+def _get(path: str, timeout: float = TIMEOUT) -> dict:
+    """One GET against the API, no faster than `MIN_INTERVAL`, from any thread."""
+    global _next_slot
+
+    _wait_for_slot()
     request = urllib.request.Request(
         f"{BASE}{path}", headers={"User-Agent": USER_AGENT,
                                   "Accept": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             body = response.read()
     except urllib.error.HTTPError as exc:
-        # 429 and 509 are the two the documentation names. Said in the words
-        # the caller has to act on rather than as a status code.
+        # 429 and 509 are the two the documentation names. For how long nothing
+        # is asked now is a setting, so the caller says that.
         if exc.code in (429, 509):
-            raise MarketError(
-                "warframe.market is rate-limiting this connection. Wait a "
-                "minute before trying again.") from exc
-        raise MarketError(f"warframe.market answered {exc.code}") from exc
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise MarketRefused(
+                f"warframe.market is rate-limiting this connection ({exc.code}).",
+                exc.code) from exc
+        if exc.code in REFUSED_CODES:
+            raise MarketRefused(
+                f"warframe.market refused the request ({exc.code}).",
+                exc.code) from exc
+        raise MarketError(f"warframe.market answered {exc.code}",
+                          exc.code) from exc
+    except (urllib.error.URLError, TimeoutError, OSError,
+            http.client.HTTPException) as exc:
         raise MarketError(f"could not reach warframe.market: {exc}") from exc
     finally:
-        _last_request = time.monotonic()
+        # The interval counts from the end of a request as well as from its
+        # start, so a slow answer is not followed at once by the next question.
+        with _slot_lock:
+            _next_slot = max(_next_slot, time.monotonic() + MIN_INTERVAL)
 
     try:
         payload = json.loads(body.decode("utf-8"))
@@ -117,14 +212,89 @@ def _get(path: str) -> dict:
     return payload
 
 
-def refresh_catalogue(connection: sqlite3.Connection) -> int:
+def _stamp(connection: sqlite3.Connection, key: str) -> None:
+    """Store the present time under a `meta` key, and commit.
+
+    A note for later, so a database that cannot take it (locked, read-only) is
+    no error here: the caller is already dealing with a worse one. The rollback
+    ends the transaction the failed write opened, which would otherwise keep a
+    lock on the database for as long as the connection lives.
+    """
+    try:
+        connection.execute(
+            "INSERT OR REPLACE INTO meta(key, value) VALUES(?, datetime('now'))",
+            (key,))
+        connection.commit()
+    except sqlite3.Error:
+        with contextlib.suppress(sqlite3.Error):
+            connection.rollback()
+
+
+def _stamp_is_young(connection: sqlite3.Connection, key: str,
+                    hours: float) -> bool:
+    """Whether the time under a `meta` key is less than `hours` ago. A time in
+    the future, written while the system clock was ahead, is not."""
+    row = connection.execute(
+        "SELECT value > datetime('now', ?) AND value <= datetime('now') "
+        "FROM meta WHERE key = ?",
+        (f"-{float(hours)} hours", key)).fetchone()
+    return row is not None and bool(row[0])
+
+
+def _ask(connection: sqlite3.Connection, path: str, timeout: float) -> dict:
+    """`_get`, remembering a refusal before passing it on.
+
+    The memory of this process first, the database second: a locked database
+    must neither hide the refusal nor lose it.
+    """
+    global _refused_at
+
+    try:
+        return _get(path, timeout=timeout)
+    except MarketRefused:
+        _refused_at = clock()
+        _stamp(connection, REFUSED_STAMP)
+        raise
+
+
+def paused(connection: sqlite3.Connection, hours: float = PAUSE_HOURS) -> bool:
+    """Whether the market refused a request less than `hours` ago.
+
+    Read by the lookup that starts by itself from the hotkey, and by "Refresh
+    all prices", which asks for prices the player already has. "Look up platinum
+    prices" does not read it: pressing that is a decision about the prices that
+    are missing. A refusal that comes after the press ends both (`last_refusal`).
+    """
+    if _refused_at is not None and clock() - _refused_at < hours * 3600:
+        return True
+    return _stamp_is_young(connection, REFUSED_STAMP, hours)
+
+
+def last_refusal() -> float | None:
+    """When any thread of this process was last refused (`clock`), or None. A
+    run of requests that sees this change has to end."""
+    return _refused_at
+
+
+def catalogue_failed(connection: sqlite3.Connection,
+                     hours: float = PAUSE_HOURS) -> bool:
+    """Whether fetching the item list failed less than `hours` ago."""
+    return _stamp_is_young(connection, CATALOGUE_FAILED_STAMP, hours)
+
+
+def refresh_catalogue(connection: sqlite3.Connection,
+                      timeout: float = TIMEOUT) -> int:
     """Fetch the item list and store what joins to this database.
 
     Everything the market knows, filtered down to what is already here. The
     rest is mods, rivens and arcanes, which this tool does not track and would
     only be rows nothing ever reads.
+
+    A list of which nothing joins is an error like an empty one: stored as a
+    success it would be asked for again at once, because the table stays empty.
+    Any error leaves the stored list as it was, and no transaction open.
     """
-    payload = _get("/items")
+    payload = _ask(connection, "/items", timeout)
     rows = payload.get("data") or []
     if not rows:
         raise MarketError("the item list came back empty")
@@ -132,22 +302,27 @@ def refresh_catalogue(connection: sqlite3.Connection) -> int:
     known = {row[0] for row in connection.execute(
         "SELECT unique_name FROM items UNION SELECT unique_name FROM parts")}
     written = 0
-    for row in rows:
-        ref = row.get("gameRef")
-        if not ref or ref not in known:
-            continue
+    with connection:                     # commits, or rolls back on any error
+        for row in rows:
+            ref = row.get("gameRef")
+            if not ref or ref not in known:
+                continue
+            connection.execute(
+                "INSERT INTO market_items(unique_name, slug, item_id, is_set, "
+                "ducats) VALUES(?,?,?,?,?) ON CONFLICT(unique_name) DO UPDATE SET "
+                "slug=excluded.slug, item_id=excluded.item_id, "
+                "is_set=excluded.is_set, ducats=excluded.ducats",
+                (ref, row["slug"], row.get("id") or "",
+                 int("set" in (row.get("tags") or [])), row.get("ducats")))
+            written += 1
+        if not written:
+            raise MarketError("nothing in warframe.market's item list matches "
+                              "the stored game data")
+        # Not `_stamp`: this one belongs to the rows above, and a failure to
+        # write it is a failure of the whole refresh.
         connection.execute(
-            "INSERT INTO market_items(unique_name, slug, item_id, is_set, ducats) "
-            "VALUES(?,?,?,?,?) ON CONFLICT(unique_name) DO UPDATE SET "
-            "slug=excluded.slug, item_id=excluded.item_id, "
-            "is_set=excluded.is_set, ducats=excluded.ducats",
-            (ref, row["slug"], row.get("id") or "",
-             int("set" in (row.get("tags") or [])), row.get("ducats")))
-        written += 1
-    connection.execute(
-        "INSERT OR REPLACE INTO meta(key, value) VALUES(?, datetime('now'))",
-        (CATALOGUE_STAMP,))
-    connection.commit()
+            "INSERT OR REPLACE INTO meta(key, value) VALUES(?, datetime('now'))",
+            (CATALOGUE_STAMP,))
     return written
 
 
@@ -161,20 +336,57 @@ def catalogue_is_old(connection: sqlite3.Connection,
     """
     if connection.execute("SELECT 1 FROM market_items LIMIT 1").fetchone() is None:
         return True
-    row = connection.execute(
-        "SELECT value > datetime('now', ?) FROM meta WHERE key = ?",
-        (f"-{float(max_age_hours)} hours", CATALOGUE_STAMP)).fetchone()
-    return row is None or not row[0]
+    return not _stamp_is_young(connection, CATALOGUE_STAMP, max_age_hours)
+
+
+def _positive(cfg, key: str, default: float, limit: float) -> float:
+    """A setting that has to be a positive number: `default` when it is not
+    one (or `cfg` is None), at most `limit`."""
+    value = cfg.get(key, default) if cfg is not None else default
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    if isinstance(value, float) and not math.isfinite(value):
+        return default
+    return min(value, limit) if value > 0 else default
 
 
 def catalogue_max_age(cfg) -> float:
-    """`sources.market_catalogue_max_age_hours`, or the default when it is not
-    a positive number."""
-    value = cfg.get("sources.market_catalogue_max_age_hours",
-                    CATALOGUE_MAX_AGE_HOURS) if cfg is not None else None
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
-        return CATALOGUE_MAX_AGE_HOURS
-    return value
+    """`sources.market_catalogue_max_age_hours`: how old the item list may be."""
+    return _positive(cfg, "sources.market_catalogue_max_age_hours",
+                     CATALOGUE_MAX_AGE_HOURS, MAX_HOURS)
+
+
+def price_max_age(cfg) -> float:
+    """`sources.market_price_max_age_hours`: how long a price is current."""
+    return _positive(cfg, "sources.market_price_max_age_hours",
+                     PRICE_MAX_AGE_HOURS, MAX_HOURS)
+
+
+def refresh_min_age(cfg) -> float:
+    """`sources.market_refresh_min_age_hours`: how old a price has to be for
+    "Refresh all prices". Never above `price_max_age`, or the button that asks
+    for more would ask for less than the other one."""
+    return min(_positive(cfg, "sources.market_refresh_min_age_hours",
+                         REFRESH_MIN_AGE_HOURS, MAX_HOURS), price_max_age(cfg))
+
+
+def pause_hours(cfg) -> float:
+    """`sources.market_pause_hours`: how long `paused` and `catalogue_failed`
+    look back."""
+    return _positive(cfg, "sources.market_pause_hours", PAUSE_HOURS, MAX_HOURS)
+
+
+def reward_timeout(cfg) -> float:
+    """`sources.market_reward_timeout_seconds`, never above `TIMEOUT`."""
+    return _positive(cfg, "sources.market_reward_timeout_seconds",
+                     REWARD_TIMEOUT, TIMEOUT)
+
+
+def hours_words(hours: float) -> str:
+    """"7 days" for whole days from two up, else "30 hours"."""
+    if hours >= 48 and hours % 24 == 0:
+        return f"{hours / 24:.0f} days"
+    return "1 hour" if hours == 1 else f"{hours:g} hours"
 
 
 def slug_for(connection: sqlite3.Connection, unique_name: str) -> str | None:
@@ -206,13 +418,46 @@ def slug_for(connection: sqlite3.Connection, unique_name: str) -> str | None:
     return None
 
 
-def cached_price(connection: sqlite3.Connection, slug: str,
-                 max_age_hours: int = FRESH_HOURS) -> sqlite3.Row | None:
-    """The stored price for a slug, if it is recent enough to quote."""
+def _recent_price(connection: sqlite3.Connection, slug: str,
+                  max_age_hours: float) -> sqlite3.Row | None:
+    """The stored price for a slug, if it was fetched recently enough."""
     return connection.execute(
         "SELECT * FROM market_prices WHERE slug = ? "
         "AND fetched_at > datetime('now', ?)",
-        (slug, f"-{max_age_hours} hours")).fetchone()
+        (slug, f"-{float(max_age_hours)} hours")).fetchone()
+
+
+def _has_its_median(price: sqlite3.Row) -> bool:
+    """Whether a stored price is complete: nobody sells, or the median is of the
+    same answer. Read here and not in SQL, because an old database that takes no
+    write never got the column."""
+    if price["sell_min"] is None:
+        return True
+    return ("sell_median_at" in price.keys()
+            and price["sell_median_at"] == price["fetched_at"])
+
+
+def cached_price(connection: sqlite3.Connection, slug: str,
+                 max_age_hours: float = PRICE_MAX_AGE_HOURS
+                 ) -> sqlite3.Row | None:
+    """The stored price for a slug, if it is recent enough to quote.
+
+    A price with a seller also needs the median of the same answer. Release
+    1.5.2 and older share this database and know nothing of the median: they
+    renew `sell_min` and `fetched_at` and leave the median of an earlier day
+    beside them, so its own time has to match. A row from before the column
+    existed fails the same test and is asked for once more.
+    """
+    price = _recent_price(connection, slug, max_age_hours)
+    return price if price is not None and _has_its_median(price) else None
+
+
+def is_from_older_version(connection: sqlite3.Connection, slug: str,
+                          max_age_hours: float = PRICE_MAX_AGE_HOURS) -> bool:
+    """Whether the stored price is recent enough, and not current all the same
+    because release 1.5.2 or older wrote it (see `cached_price`)."""
+    price = _recent_price(connection, slug, max_age_hours)
+    return price is not None and not _has_its_median(price)
 
 
 def stored_price(connection: sqlite3.Connection, slug: str) -> sqlite3.Row | None:
@@ -227,17 +472,18 @@ def stored_price(connection: sqlite3.Connection, slug: str) -> sqlite3.Row | Non
 
 
 #: What a lookup would do about one row, as `lookup_plan` says it.
-ASK = "ask"              # traded, no price from the last FRESH_HOURS
+ASK = "ask"              # traded, no current price (`cached_price`)
 UNKNOWN = "unknown"      # not in the stored item list, and the list is old
 UNTRADED = "untraded"    # not in an item list recent enough to trust
-CURRENT = "current"      # traded, priced within FRESH_HOURS
+CURRENT = "current"      # traded, with a current price
 
 
 class LookupPlan(NamedTuple):
-    """What "Look up platinum prices" would do for a list of rows.
+    """What "Look up platinum prices" would do for a list of rows, and with a
+    shorter price age what "Refresh all prices" would.
 
-    The button, its count and the trading pages' line about parts without a
-    price all read this, so the line can never promise a lookup the button
+    The buttons, their counts and the trading pages' line about parts without
+    a price all read this, so the line can never promise a lookup the button
     will not make. `states` is per row; `pending` is what the button hands to
     the fetch, one row per slug (two names of one listing cost one request)
     plus every unknown row.
@@ -252,7 +498,8 @@ class LookupPlan(NamedTuple):
 
 
 def lookup_plan(connection: sqlite3.Connection, uniques: list[str],
-                catalogue_max_age_hours: float = CATALOGUE_MAX_AGE_HOURS
+                catalogue_max_age_hours: float = CATALOGUE_MAX_AGE_HOURS,
+                price_max_age_hours: float = PRICE_MAX_AGE_HOURS
                 ) -> LookupPlan:
     """Sort rows into asked, unknown, untraded and current.
 
@@ -260,14 +507,29 @@ def lookup_plan(connection: sqlite3.Connection, uniques: list[str],
     (`catalogue_is_old`): the lookup fetches the list once, and a part the
     game added after the last fetch gets its slug. Against a recent list the
     same row is untraded - Forma, quest blueprints - and costs nothing.
+
+    A reward the tool never counts (`db.is_uncounted`: Kuva, a Riven Sliver)
+    is untraded against a list of any age: it is on every other reward screen,
+    and new things the market lists later are not of that kind. Only an empty
+    list says nothing about it, because a Requiem mod is of that kind and is
+    traded.
     """
-    old = None
+    from wft.data import db as dbq
+
+    old = listed = None
     states, pending, seen = {}, [], {}
     for unique in uniques:
         if unique in states:
             continue
         slug = slug_for(connection, unique)
         if slug is None:
+            if dbq.is_uncounted(connection, unique):
+                if listed is None:
+                    listed = connection.execute(
+                        "SELECT 1 FROM market_items LIMIT 1").fetchone() is not None
+                if listed:
+                    states[unique] = UNTRADED
+                    continue
             if old is None:
                 old = catalogue_is_old(connection, catalogue_max_age_hours)
             states[unique] = UNKNOWN if old else UNTRADED
@@ -275,7 +537,8 @@ def lookup_plan(connection: sqlite3.Connection, uniques: list[str],
                 pending.append(unique)
             continue
         if slug not in seen:
-            seen[slug] = (ASK if cached_price(connection, slug) is None
+            seen[slug] = (ASK if cached_price(connection, slug,
+                                              price_max_age_hours) is None
                           else CURRENT)
             if seen[slug] == ASK:
                 pending.append(unique)
@@ -286,49 +549,64 @@ def lookup_plan(connection: sqlite3.Connection, uniques: list[str],
 def unpriced(connection: sqlite3.Connection, uniques: list[str]) -> list[str]:
     """The rows with a slug a lookup would actually spend a request on.
 
-    Everything already answered within `FRESH_HOURS` is skipped, and rows the
-    market does not trade - Forma and quest blueprints - have no slug to ask
-    about. On a typical shelf that turns forty-eight parts into forty-six
-    questions the first time and none at all for the next six hours, which is
-    the difference between a button that can be pressed and one a player learns to avoid.
+    Everything with a price from the last `PRICE_MAX_AGE_HOURS` is skipped, and
+    rows the market does not trade - Forma and quest blueprints - have no slug
+    to ask about. On a typical shelf that turns forty-eight parts into forty-six
+    questions the first time and none at all for the next seven days, which is
+    the difference between a button that can be pressed and one a player learns
+    to avoid.
 
     One row per slug, so two names for the same listing cost one request.
-    The rows of `lookup_plan` that already have a slug; the button adds the
-    unknown ones.
+    The rows of `lookup_plan`, with its default ages, that already have a slug;
+    the button adds the unknown ones and reads the configured ages.
     """
     plan = lookup_plan(connection, uniques)
     return [u for u in plan.pending if plan.states[u] == ASK]
 
 
-def fetch_price(connection: sqlite3.Connection, slug: str) -> sqlite3.Row:
+def _median(prices: list[int]) -> int | None:
+    """The median in whole platinum, a half rounded up; None without prices."""
+    return int(statistics.median(prices) + 0.5) if prices else None
+
+
+def fetch_price(connection: sqlite3.Connection, slug: str,
+                timeout: float = TIMEOUT) -> sqlite3.Row:
     """The top orders for one slug, stored and returned.
 
     `sell_min` is what the cheapest seller is asking, which is the price to
     undercut or match. `buy_max` is what somebody is already offering, which
     is what a sale is worth right now without waiting. They are different
     questions and the answer to "what is this worth" is usually between them.
+    `sell_median` is the middle of the asking prices in the same answer, up to
+    five, so one seller far below the rest does not set it; `sell_median_at`
+    is the time of that answer (see `cached_price`).
     """
-    payload = _get(f"/orders/item/{slug}/top")
+    payload = _ask(connection, f"/orders/item/{slug}/top", timeout)
     data = payload.get("data") or {}
     sells = [o["platinum"] for o in data.get("sell", [])
              if o.get("platinum") is not None]
     buys = [o["platinum"] for o in data.get("buy", [])
             if o.get("platinum") is not None]
-    connection.execute(
-        "INSERT INTO market_prices(slug, sell_min, buy_max, sell_count, "
-        "fetched_at) VALUES(?,?,?,?,datetime('now')) "
-        "ON CONFLICT(slug) DO UPDATE SET sell_min=excluded.sell_min, "
-        "buy_max=excluded.buy_max, sell_count=excluded.sell_count, "
-        "fetched_at=excluded.fetched_at",
-        (slug, min(sells) if sells else None, max(buys) if buys else None,
-         len(sells)))
-    connection.commit()
+    with connection:                     # no transaction left open on an error
+        connection.execute(
+            "INSERT INTO market_prices(slug, sell_min, buy_max, sell_count, "
+            "sell_median, sell_median_at, fetched_at) "
+            "VALUES(?,?,?,?,?,datetime('now'),datetime('now')) "
+            "ON CONFLICT(slug) DO UPDATE SET sell_min=excluded.sell_min, "
+            "buy_max=excluded.buy_max, sell_count=excluded.sell_count, "
+            "sell_median=excluded.sell_median, "
+            "sell_median_at=excluded.sell_median_at, "
+            "fetched_at=excluded.fetched_at",
+            (slug, min(sells) if sells else None, max(buys) if buys else None,
+             len(sells), _median(sells)))
     return connection.execute(
         "SELECT * FROM market_prices WHERE slug = ?", (slug,)).fetchone()
 
 
 def price_for(connection: sqlite3.Connection, unique_name: str,
-              fetch: bool = False) -> sqlite3.Row | None:
+              fetch: bool = False,
+              max_age_hours: float = PRICE_MAX_AGE_HOURS,
+              timeout: float = TIMEOUT) -> sqlite3.Row | None:
     """The price for one tracked thing, from the cache or from the market.
 
     `fetch` is off by default on purpose. Every screen that shows a price
@@ -338,7 +616,7 @@ def price_for(connection: sqlite3.Connection, unique_name: str,
     slug = slug_for(connection, unique_name)
     if slug is None:
         return None
-    cached = cached_price(connection, slug)
+    cached = cached_price(connection, slug, max_age_hours)
     if cached is not None or not fetch:
         return cached
-    return fetch_price(connection, slug)
+    return fetch_price(connection, slug, timeout)

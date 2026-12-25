@@ -37,7 +37,7 @@ from PySide6.QtWidgets import (  # noqa: E402
 LEAVE_ALONE = ("update now", "force re-download", "remove everything",
                "forget all", "fetch", "restore", "trigger", "save capture",
                "discard", "take this import back", "refresh the board",
-               "look up platinum prices",
+               "look up platinum prices", "refresh all prices",
                # Setup: the download reaches DE's server; choosing or testing a
                # key waits on the real keyboard; "use this file" writes the
                # configuration. Each is driven by its own check below.
@@ -77,6 +77,30 @@ def _offline() -> None:
         raise market_mod.MarketError("offline in tests")
 
     market_mod._get = unreachable
+
+    # The reward screen's price lookup starts by itself after every reading.
+    # It would end at the stub above, but on a thread of its own, whose
+    # answers land in whatever check runs by then. So it is written down here
+    # and not started; `replaced` is the real one.
+    from ui.workers import reward_lookup as reward_lookup_mod
+
+    class Lookup:
+        """What the Rewards page keeps of a running lookup."""
+
+        def __init__(self, press, uniques, on_answer):
+            self.press, self.uniques, self.on_answer = press, uniques, on_answer
+            self.cancelled = False
+
+        def cancel(self):
+            self.cancelled = True
+
+    def no_lookup(_cfg, press, uniques, on_answer, _on_log):
+        no_lookup.started.append(Lookup(press, uniques, on_answer))
+        return no_lookup.started[-1]
+
+    no_lookup.started = []
+    no_lookup.replaced = reward_lookup_mod.start
+    reward_lookup_mod.start = no_lookup
 
     # And DE's weekly riven file. The riven page fetches once per program run
     # when the current week is missing, and every fresh test database is
@@ -2701,7 +2725,8 @@ def _check_settings_tabs_and_quick_missions(app, cfg, problems: list) -> None:
         page = SettingsView(cfg)
         want = {"Appearance": ["Appearance"], "Game data": ["Reference data"],
                 "Capture": ["Capture", "Reward pictures"],
-                "Rewards": ["Rewards page", "Order of the recommendation"],
+                "Rewards": ["Rewards page", "Platinum prices",
+                            "Order of the recommendation"],
                 "Fissures": ["Quick missions"],
                 "Reset": ["Reset"]}
         names = [page.tabs.tabText(i) for i in range(page.tabs.count())]
@@ -2719,7 +2744,7 @@ def _check_settings_tabs_and_quick_missions(app, cfg, problems: list) -> None:
                      "force_btn", "auto_box", "log_view", "window_class_edit",
                      "hotkey_edit", "regions_status", "notify_box", "keep_box",
                      "keep_dir_edit", "keep_days_spin", "log_folder_btn",
-                     "quick_reset_btn", "whatsnew_button"):
+                     "reward_prices_box", "quick_reset_btn", "whatsnew_button"):
             widget = getattr(page, attr, None)
             if widget is None:
                 problems.append(f"settings tabs: {attr} is gone")
@@ -7903,15 +7928,24 @@ def _check_1080p_folder_import_reads_as_well_as_4k(cfg, problems: list) -> None:
 
         # A top row cut by the edge of the picture used to end the scan, at
         # both sizes (this fixture's top row is cut). The tiles named are held
-        # to a floor only at full size: at half size the answer moves with one
-        # pixel of height (1 tile at 1282x857, 6 at 1282x856, measured), which
-        # was seen with this cropped fixture and not looked into further.
+        # to a floor only at full size: at half size the answer still moves with
+        # one pixel of height (with tesseract 5.5.5 7 tiles at 1282x857, 8 at
+        # 1282x856 with "Yareli" accepted for the wrapped Yareli Prime Helmet,
+        # measured).
         #
-        # The floor is 5 since tesseract 5.5.5. With 5.5.3 and 5.5.4 it
-        # named 6, the extra one being Xaku Prime in the cut top row; 5.5.5
-        # reads the same page into other word boxes, the column grid fitted to
-        # them moves, the box for that tile ends 187 px into the picture, under
-        # the half pitch a clipped box needs, and the page's "Xaku" stands.
+        # At full size all 8, and nothing wrong accepted, with tesseract 5.5.4
+        # and 5.5.5 alike. Before, the frame was cut to 68 % of its width
+        # as if it were a game window, which left the fifth column (Xaku
+        # Blueprint, Zenith) unread, and the box of the cut tile Xaku Prime was
+        # shifted off the picture and skipped, so "Xaku" was accepted for it.
+        from wft.inventory import ocrpool
+        if (ocrpool.grid_limit(3840, 405) != int(3840 * ocrpool.GRID_WIDTH_FRACTION)
+                or ocrpool.grid_limit(2564, 405) != 2564
+                or ocrpool.grid_limit(2564, None) != int(2564 * ocrpool.GRID_WIDTH_FRACTION)
+                or ocrpool.grid_limit(2564, 810) != int(2564 * ocrpool.GRID_WIDTH_FRACTION)):
+            problems.append("1080p: the shelf width is wrong - a 4K window keeps 68 %, "
+                            "a crop of the shelf with 405 px columns all of it, an "
+                            "unknown or implausible pitch 68 %")
         for size in ((2564, 1713), (1282, 856)):
             picture = cv2.imread(str(fixtures / "crop_c.png"))
             if size[0] != 2564:
@@ -7922,17 +7956,18 @@ def _check_1080p_folder_import_reads_as_well_as_4k(cfg, problems: list) -> None:
                 problems.append(f"1080p: crop_c at {size[0]}px wide ended the "
                                 f"scan with KeyError {exc}")
                 continue
-            tracked, hits, _counted, _wrong = judge(result, [expected["crop_c.png"]])
-            if size[0] == 2564 and hits < 5:
+            tracked, hits, _counted, wrong = judge(result, [expected["crop_c.png"]])
+            if size[0] == 2564 and (hits < tracked or wrong):
                 problems.append(f"1080p: crop_c at {size[0]}px wide named "
-                                f"{hits} of {tracked} tracked tiles (measured 5 "
-                                f"with tesseract 5.5.5, 6 with 5.5.4)")
+                                f"{hits} of {tracked} tracked tiles, {wrong} wrong "
+                                f"row(s) accepted without review (measured 8 of 8, 0)")
     finally:
         connection.close()
         shutil.rmtree(work, ignore_errors=True)
     print("1080p folder import: 27 of 27 tracked tiles named and 27 counts right "
           "at 3840x2160 and at 1920x1080 (3 frames in one folder), the tile grid "
-          "measured at both, a cut top row no longer ends the scan")
+          "measured at both, a cut top row no longer ends the scan, a crop "
+          "of the shelf read across its whole width")
 
 
 def _check_a_redirected_config_home_is_the_only_one(problems: list) -> None:
@@ -9002,7 +9037,9 @@ def _check_the_reward_overlay(app, problems: list) -> None:
         names_bottom = 0.575           # the 4th row of player names, lowest of the corpus
         endless_top = 0.706            # the "Endless Bonus" line
         info_font = 0.0155             # the font of the lines, as a share of the height
-        four_names = ["45 ducats", "not mastered yet", "MISSING  ·  COMPLETES SET"]
+        # All lines a card can get, the first with its longest words.
+        all_lines = ["platinum: market unreachable", "45 ducats",
+                     "not mastered yet", "MISSING  ·  COMPLETES SET"]
         layouts = {n: [(x / 3840, 0.2065, _TILE_W, 0.219) for x in _MEASURED_LEFT_EDGES[n]]
                    for n in (2, 3, 4)}
 
@@ -9010,7 +9047,7 @@ def _check_the_reward_overlay(app, problems: list) -> None:
             width, height = size
             for count, tiles in layouts.items():
                 tag = f"lines {width}x{height} {count} cards"
-                cards = [four_names, four_names[:2], ["FORMA"], four_names][:count]
+                cards = [all_lines, all_lines[:2], ["FORMA"], all_lines][:count]
                 blocks = drawing.info_blocks(width, height, tiles, cards)
                 image = _reward_overlay_pixels(size, 0, tiles=tiles, lines=cards)
                 for index, ((tx, _ty, tw, _th), block) in enumerate(zip(tiles, blocks)):
@@ -9031,7 +9068,7 @@ def _check_the_reward_overlay(app, problems: list) -> None:
                             or box.right() > (tx + tw) * width + 0.5:
                         problems.append(f"{tag}: card {index} the box is {box.width():.1f} wide, "
                                         f"the card {tw * width:.1f}")
-                    if block["lines"] != cards[index][:3]:
+                    if block["lines"] != cards[index][:4]:
                         problems.append(f"{tag}: card {index} lost lines: {block['lines']!r}")
                     if abs(block["pixels"] - info_font * height) > 1.0:
                         problems.append(f"{tag}: card {index} the font is {block['pixels']:.1f} px, "
@@ -9059,6 +9096,28 @@ def _check_the_reward_overlay(app, problems: list) -> None:
                     beside = image.pixelColor(int(box.right()) + 3, int(box.top() + box.height() / 2))
                     if beside.alpha() and index == count - 1:
                         problems.append(f"{tag}: card {index} something is drawn beside the box")
+
+        # A price in the place of "waiting" does not make the box jump, on a card with
+        # one short line beside it; a longer text may still widen it.
+        from wft.market import reward_prices as RP
+
+        priced = S.Reward(position=1, raw_text="x", part_unique="/P", name="P", item_name="I")
+        for size in ((1920, 1080), (3840, 2160)):
+            for fact in ("RIVEN", "OWNED ×1"):
+                def box_width(price, keep=True):
+                    prices = {"/P": price}
+                    return drawing.info_blocks(
+                        *size, layouts[4][:1], [[RP.line(priced, prices), fact]],
+                        [RP.reserve(priced, prices)] if keep else None)[0]["box"].width()
+
+                number = RP.RewardPrice(RP.PRICED, 45)
+                first, then, bare, long = (
+                    box_width(RP.RewardPrice(RP.WAITING)), box_width(number),
+                    box_width(number, keep=False), box_width(RP.RewardPrice(RP.UNREACHABLE)))
+                if not (first == then > bare and long > first):
+                    problems.append(f"lines {size[0]}x{size[1]} {fact}: the box is {first:.1f} wide "
+                                    f"while waiting, {then:.1f} with a price ({bare:.1f} without the "
+                                    f"reserve), {long:.1f} with the longest text")
 
         # The frame's inner edge is the card's edge, at the left, right and top, 2, 3, 4 cards.
         for size in ((1920, 1080), (3840, 2160)):
@@ -9108,7 +9167,7 @@ def _check_the_reward_overlay(app, problems: list) -> None:
         def seen(look):
             """(frame pixel, set of opaque colours in card 0's lines) of a drawing."""
             image = _reward_overlay_pixels(size, 1, look=look)
-            block = drawing.info_blocks(*size, _OVERLAY_TILES, [four_names] * 4)[0]
+            block = drawing.info_blocks(*size, _OVERLAY_TILES, [all_lines] * 4)[0]
             found = {image.pixelColor(x, y).name()
                      for x in range(int(block["box"].left()), int(block["box"].right()))
                      for y in range(int(block["box"].top()), int(block["box"].bottom()))
@@ -11986,6 +12045,363 @@ def _check_a_click_after_the_screen_closed_is_no_pick(app, problems: list) -> No
         patches.restore()
 
 
+def _check_the_reward_prices(app, problems: list) -> None:
+    """Platinum prices on the reward screen, from the hotkey to card and overlay.
+
+    What is shown when, what an answer changes and what it must not.
+
+    What the lookup asks, stores and says is `tests/test_reward_prices.py`; here
+    it is the wiring. The lookup itself is a recorder, except in one run over
+    the real worker thread with a stand-in for the request.
+    """
+    import datetime
+    import threading
+    import time
+
+    from ui import notify, settings_io
+    from ui.overlay import drawing, helper, rewards as R
+    from ui.views.ducat_view import DucatView
+    from ui.views.relic_panel import RelicPanel
+    from ui.views.settings_view import SettingsView
+    from ui.widgets.reward_card import RewardCard
+    from ui.workers import reward_lookup
+    from ui.workers.relic_trigger import TriggerResult
+    from wft import config as config_mod
+    from wft.capture import window as cap
+    from wft.data import db as dbq
+    from wft.market import client as market
+    from wft.market.reward_prices import (NO_SELLER, PRICED, PriceAnswer,
+                                          RewardPrice)
+
+    patches = _Patches()
+    patches.env("XDG_CONFIG_HOME", tempfile.mkdtemp(prefix="wft-prices-cfg-"))
+    home = pathlib.Path(tempfile.mkdtemp(prefix="wft-prices-"))
+    cfg = config_mod.load()
+    cfg.override("paths.data_dir", str(home))
+    cfg.override("overlay.rewards", True)
+    cfg.override("overlay.click_to_pick", True)
+    real_start = reward_lookup.start.replaced     # see `_offline`
+    widgets: list = []
+
+    def expect(ok, text):
+        if not ok:
+            problems.append(f"reward prices: {text}")
+
+    class Lookup:
+        """One call of `reward_lookup.start`, and what was on screen then."""
+
+        def __init__(self, press, uniques, on_answer):
+            self.press, self.uniques, self.on_answer = press, uniques, on_answer
+            self.banner = ("" if panel.verdict_banner.isHidden()
+                           else panel.verdict_banner.text())
+            self.cards, self.overlay = card_lines(), overlay_lines_sent()
+            self.cancelled = False
+
+        def cancel(self):
+            self.cancelled = True
+
+        def answer(self, *prices):
+            """An answer with these prices, one per part asked for."""
+            self.on_answer(PriceAnswer(self.press, dict(zip(self.uniques, prices))))
+
+    lookups: list = []
+
+    def start(_cfg, press, uniques, on_answer, _on_log):
+        lookups.append(Lookup(press, uniques, on_answer))
+        return lookups[-1]
+
+    def card_lines():
+        """The price line of each card on the page, None where there is none."""
+        return [None if card.price_label.isHidden() else card.price_label.text()
+                for card in panel.cards if not card.isHidden()]
+
+    def overlay_lines_sent():
+        """The price line of each card in the last command with lines."""
+        cards = next((c["lines"] for c in reversed(fake.sent) if "lines" in c), [])
+        return [card[0] if card and card[0].startswith("platinum") else None
+                for card in cards]
+
+    def marks():
+        """The recommendation as the page shows it: words, frames, best card."""
+        best = panel._last_result.verdict.best
+        return (panel.verdict_banner.text(), best and best.position,
+                [card.styleSheet() for card in panel.cards])
+
+    def read(result=None, confirm=True):
+        """One finished reading; the two parts, Forma and an unreadable card."""
+        if result is None:
+            result = _trigger_result(["Gauss Prime Blueprint",
+                                      "Lavos Prime Chassis Blueprint",
+                                      "Forma Blueprint", "zzz"], 2)
+        result.placement = cap.Placement(7, 0, 0, 3840, 2160)
+        # Older than the reading before it by more than one screen lasts, or
+        # the page takes it for the same screen read again.
+        clock[0] += 100.0
+        result.read_at = clock[0]
+        fake.sent.clear()
+        settled.clear()
+        panel._triggered_at = time.time()
+        panel._on_finished(result)
+        if confirm and fake.sent and fake.sent[-1]["cmd"] == "reward_show":
+            shown(fake.sent[-1]["token"])
+        return result
+
+    def shown(token):
+        fake.reward_state.emit({"type": "reward", "shown": True,
+                                "reason": "show", "token": token})
+
+    waiting = ["platinum: waiting", "platinum: waiting",
+               "platinum: not tradable", None]
+    answered = ["platinum: 45", "platinum: no seller",
+                "platinum: not tradable", None]
+    prices = (RewardPrice(PRICED, 45), RewardPrice(NO_SELLER))
+    try:
+        notify.set_sender(lambda _summary, _body="": None)
+        _trading_fixture(home)
+        patches.set(reward_lookup, "start", start)
+        clock = [1000.0]
+        settled: list = []
+        fake = _FakeOverlayClient()
+        overlay = R.RewardOverlay(cfg, fake, clock=lambda: clock[0])
+        overlay.settling.connect(lambda _token, index: settled.append(index))
+        panel = RelicPanel(cfg)
+        widgets.append(panel)
+        panel.set_overlay(overlay)
+        panel.resize(1500, 800)
+        panel.show()
+
+        # -- the recommendation first, the question to the market after it ----------
+        read()
+        first = lookups[-1] if lookups else None
+        if first is None:
+            problems.append("reward prices: a reading started no lookup")
+            return
+        expect(len(lookups) == 1 and first.uniques == ["/Test/0", "/Test/1"],
+               f"{len(lookups)} lookup(s), the first for {first.uniques}")
+        expect(first.banner.startswith("TAKE "),
+               f"the lookup started before the banner stood: {first.banner!r}")
+        expect(first.cards == waiting, f"the cards said {first.cards} meanwhile")
+        expect(first.overlay == waiting, f"the overlay said {first.overlay} meanwhile")
+        expect(fake.sent[0].get("reserve") == ["platinum: waiting"] * 3 + [None],
+               f"the overlay keeps room for {fake.sent[0].get('reserve')}")
+
+        # -- an answer: the lines and nothing else, with a card already clicked -----
+        tx, ty, tw, th = overlay._tiles[1]
+        overlay.on_click(int((tx + tw / 2) * 3840), int((ty + th / 2) * 2160))
+        expect(overlay.picked == 1, "the click before the answer did not tick card 2")
+        before, facts = marks(), [card[1:] for card in fake.sent[0]["lines"][:2]]
+        fake.sent.clear()
+        first.answer(*prices)
+        expect(card_lines() == answered, f"after the answer the cards say {card_lines()}")
+        expect([c["cmd"] for c in fake.sent] == ["reward_lines"],
+               f"the answer sent {[c['cmd'] for c in fake.sent]}")
+        expect(overlay_lines_sent() == answered,
+               f"after the answer the overlay says {overlay_lines_sent()}")
+        expect(fake.sent and fake.sent[0].get("token") == overlay._token
+               and [card[1:] for card in fake.sent[0]["lines"][:2]] == facts,
+               f"the other lines changed with the price: {fake.sent}")
+        expect(marks() == before, "the answer changed the recommendation")
+        expect(not settled and overlay.active and overlay.picked == 1,
+               f"the answer booked {settled} or took the tick ({overlay.picked})")
+        first.answer(*prices)
+        expect(len(fake.sent) == 1, "an answer with nothing new was sent again")
+
+        # -- an answer to an earlier screen ------------------------------------------
+        read(_trigger_result(["Rhino Prime Blueprint", "Ash Prime Systems",
+                              "Forma Blueprint", "zzz"], 2))
+        second = lookups[-1]
+        expect(first.cancelled and second.press != first.press,
+               "the next reading left the earlier lookup running")
+        fake.sent.clear()
+        first.answer(*prices)
+        expect(card_lines() == waiting and not fake.sent,
+               f"an old answer reached the next screen: {card_lines()}, {fake.sent}")
+        panel.show_failure("boom")
+        words = panel.verdict_banner.text()
+        for old in (first, second):
+            old.answer(*prices)
+        expect(second.cancelled and not fake.sent
+               and panel.verdict_banner.text() == words
+               and all(card.price_label.text() in ("", *waiting) for card in panel.cards),
+               "an old answer changed the page after a failed reading")
+
+        # -- RESCAN: nothing was read, so nothing is asked ---------------------------
+        asked = len(lookups)
+        read(TriggerResult(None, "Game window not found", 0))
+        expect(panel.verdict_banner.text().startswith("RESCAN"),
+               f"a failed reading shows {panel.verdict_banner.text()!r}")
+        read(TriggerResult(None, None, 0))
+        expect(len(lookups) == asked and card_lines() == []
+               and "reward_show" not in [c["cmd"] for c in fake.sent],
+               f"a reading without a verdict asked or showed something: "
+               f"{len(lookups) - asked} lookup(s), {fake.sent}")
+
+        # -- lines that come before the helper confirmed -----------------------------
+        read(confirm=False)
+        token = fake.sent[-1]["token"]
+        lookups[-1].answer(*prices)
+        expect(card_lines() == answered and [c["cmd"] for c in fake.sent] == ["reward_show"],
+               f"before the confirmation {[c['cmd'] for c in fake.sent]} went out")
+        shown(token)
+        expect([c["cmd"] for c in fake.sent] == ["reward_show", "reward_lines"]
+               and overlay_lines_sent() == answered,
+               f"after the confirmation {[c['cmd'] for c in fake.sent]} went out, "
+               f"with {overlay_lines_sent()}")
+        # Another overlay's token, a replaced one's waiting lines, and an ended one.
+        fake.sent.clear()
+        expect(not overlay.update_lines(token - 1, [["x"]]) and not fake.sent,
+               "the overlay took lines for another token")
+        args = {"tiles": _OVERLAY_TILES, "best": 1, "headline": None, "lines": [["a"]] * 4}
+        where = cap.Placement(7, 0, 0, 1920, 1080)
+        token = overlay.show(args, where, None)
+        expect(overlay.update_lines(token, [["late"]]), "waiting lines were refused")
+        token = overlay.show(args, where, None)
+        shown(token)
+        expect("reward_lines" not in [c["cmd"] for c in fake.sent],
+               "lines for a replaced overlay reached the next one")
+        overlay.hide()
+        fake.sent.clear()
+        expect(not overlay.update_lines(token, [["x"]]) and not fake.sent,
+               "an ended overlay took lines")
+
+        # -- the helper's side ---------------------------------------------------------
+        messages: list = []
+        palette = helper.PaletteWindow()
+        widgets.append(palette)
+        controller = helper.Controller(palette, messages.append)
+        window = controller.rewards
+        widgets.append(window)
+        controller.handle(R.show_command({"x": 0, "y": 0, "w": 800, "h": 450},
+                                         _OVERLAY_TILES, 2, None, [["a"]] * 4, 5, picked=1,
+                                         reserve=["long enough", "x", None, None]))
+        messages.clear()
+        controller.handle({"cmd": "reward_lines", "token": 4, "lines": [["b"]] * 4})
+        expect(window.lines == [["a"]] * 4 and not messages,
+               f"the helper took another token's lines: {window.lines}, {messages}")
+        controller.handle({"cmd": "reward_lines", "token": 5, "lines": [list("bcdef")] * 4})
+        expect(window.lines == [list("bcde")] * 4 and window.best == 2 and window.picked == 1
+               and [m.get("reason") for m in messages] == ["lines"],
+               f"reward_lines gave {window.lines}, best {window.best}, "
+               f"picked {window.picked}, {messages}")
+        expect(window.reserve == ["long enough", "x", None, None],
+               f"after reward_lines the room kept is {window.reserve}")
+        # And the window paints it: the edge of a box as wide as the reserve is drawn.
+        controller.handle({"cmd": "reward_lines", "token": 5, "lines": [["a"]] * 4})
+        wide, narrow = (drawing.info_blocks(800, 450, _OVERLAY_TILES, [["a"]] * 4, room)[0]["box"]
+                        for room in (window.reserve, None))
+        edge = window.grab().toImage().pixelColor(int(wide.left()) + 3, int(wide.center().y()))
+        expect(wide.left() + 6 < narrow.left() and edge.alpha() > 0,
+               f"the helper's box: {wide.width():.0f} px kept, {narrow.width():.0f} px needed, "
+               f"alpha {edge.alpha()} at the edge of the wide one")
+        controller.handle({"cmd": "reward_lines", "token": 5, "lines": [list("bcde")] * 4})
+        controller.handle({"cmd": "reward_hide"})
+        messages.clear()
+        controller.handle({"cmd": "reward_lines", "token": 5, "lines": [["g"]] * 4})
+        expect(window.lines == [list("bcde")] * 4 and not messages and not window.isVisible(),
+               "a hidden overlay took lines")
+
+        # -- the switch, and the same recommendation with and without prices ----------
+        read()
+        with_prices = marks()
+        page = SettingsView(cfg)
+        widgets.append(page)
+        expect(page.reward_prices_box.isChecked(), "the checkbox is off by default")
+        page.reward_prices_box.setChecked(False)
+        target = settings_io.target_config_path()
+        written = target.read_text() if target.is_file() else ""
+        expect("market_reward_prices = false" in written
+               and cfg.get("sources.market_reward_prices") is False,
+               f"switching off was not stored: {written!r}")
+        asked = len(lookups)
+        read()
+        expect(len(lookups) == asked, "switched off, a reading still started a lookup")
+        expect(card_lines() == [None] * 4 and overlay_lines_sent() == [None] * 4,
+               f"switched off, the lines are {card_lines()} and {overlay_lines_sent()}")
+        expect(marks() == with_prices, "the recommendation differs with and without prices")
+        page.reward_prices_box.setChecked(True)
+        read()
+        expect("market_reward_prices = true" in target.read_text()
+               and len(lookups) == asked + 1 and card_lines() == waiting,
+               "switching on again did not apply to the next reading")
+
+        # -- once through the real worker: the answers arrive in this thread ----------
+        connection = dbq.connect(cfg.db_path)
+        try:
+            for index in range(2):
+                connection.execute("INSERT INTO market_items(unique_name, slug, item_id) "
+                                   "VALUES(?,?,?)", (f"/Test/{index}", f"slug_{index}", "x"))
+            connection.commit()
+        finally:
+            connection.close()
+        senders: set = set()
+        painters: set = set()
+        set_price = RewardCard.set_price
+
+        def get(path, **_kw):
+            senders.add(threading.current_thread())
+            return {"data": {"sell": [{"platinum": 45}] if "slug_0" in path else []}}
+
+        def watched(card, text):
+            painters.add(threading.current_thread())
+            set_price(card, text)
+
+        patches.set(market, "_get", get)
+        patches.set(market, "_refused_at", None)
+        patches.set(RewardCard, "set_price", watched)
+        patches.set(reward_lookup, "start", real_start)
+        read()
+        expect(_wait(app, lambda: card_lines() == answered),
+               f"the real lookup left {card_lines()}")
+        expect(overlay_lines_sent() == answered,
+               f"the real lookup left the overlay at {overlay_lines_sent()}")
+        expect(senders and threading.main_thread() not in senders,
+               "the market was asked on the interface thread")
+        expect(painters == {threading.main_thread()},
+               "an answer reached the cards on another thread")
+        expect(_wait(app, lambda: not reward_lookup._in_flight),
+               "the worker of an answered lookup is still kept")
+        overlay.hide()
+
+        # -- the note on the Ducats page: the date of its own rows ---------------------
+        connection = dbq.connect(cfg.db_path)
+        try:
+            connection.execute(
+                "UPDATE market_prices SET fetched_at = datetime('now', '-3 days'), "
+                "sell_median_at = datetime('now', '-3 days') WHERE slug LIKE 'volt%'")
+            fresh = connection.execute(
+                "SELECT COUNT(*) FROM market_prices WHERE slug LIKE 'slug_%' "
+                "AND fetched_at > datetime('now', '-1 hours')").fetchone()[0]
+        finally:
+            connection.commit()
+            connection.close()
+        expect(fresh == 2, f"{fresh} prices of the reward screen are stored, not 2")
+        ducats = DucatView(cfg)
+        widgets.append(ducats)
+        ducats.refresh()
+        now = datetime.datetime.now(datetime.timezone.utc)
+        day = (now - datetime.timedelta(days=3)).astimezone().date()
+        notes = {key: row.note.text() for key, row in ducats._market_widgets.items()}
+        expect(notes.get("spares")
+               == f"Prices from warframe.market, checked {day:%Y-%m-%d}. "
+                  "1 price(s) here are older than 7 days.",
+               f"the Ducats page says {notes}")
+    except Exception as exc:  # noqa: BLE001
+        import traceback
+
+        problems.append(f"reward prices: raised {type(exc).__name__}: {exc}\n"
+                        + traceback.format_exc(limit=3))
+    finally:
+        reward_lookup.wait_for_lookups(cfg)
+        patches.restore()
+        notify.set_sender(lambda _summary, _body="": None)
+        for widget in widgets:
+            widget.close()
+            widget.deleteLater()
+        _settle(app)
+    print("reward prices     : waiting lines after the verdict, one answer = one "
+          "reward_lines, old answers dropped, switch, worker thread, Ducats note")
+
+
 def _check_the_overlay_says_why_it_ended(app, problems: list) -> None:
     """Each end of a reward overlay is one line in the log, with the time."""
     from ui import app as app_mod
@@ -12103,12 +12519,14 @@ def _trading_fixture(home) -> None:
     """A small Prime shelf in `home`, the shapes the two pages must tell apart.
 
     Ash Prime: open, 2 short (Blueprint, Systems), 2 Chassis held so 1 is spare
-    (price 5, 3 days old). Zed Prime: open, 1 short (Barrel, vaulted). Frost
-    Prime: 3 short, and a spare Zed Receiver in a second category. Mesa Prime: mastered, 1 short. Volt Prime: mastered, every
-    piece spare, with a dear price, a missing one, a never-asked one and a
+    (price 5, a day too old to be current). Zed Prime: open, 1 short (Barrel,
+    vaulted). Frost Prime: 3 short, and a spare Zed Receiver in a second
+    category. Mesa Prime: mastered, 1 short. Volt Prime: mastered, every piece
+    spare, with a dear price, a missing one, a never-asked one and a
     cheap fresh one. Cedo: not Prime, spare barrels that must never show.
     """
     from wft.data import db as dbq
+    from wft.market import client as market
 
     conn = dbq.connect(home / "warframe.sqlite")
     schema = pathlib.Path(dbq.__file__).resolve().parent / "schema.sql"
@@ -12166,11 +12584,14 @@ def _trading_fixture(home) -> None:
         conn.execute("INSERT INTO market_items(unique_name, slug, item_id) "
                      "VALUES(?,?,?)", (unique, slug, slug))
         if age_hours is not None:
-            conn.execute("INSERT INTO market_prices(slug, sell_min, fetched_at) "
-                         "VALUES(?,?,datetime('now', ?))",
-                         (slug, sell, f"-{age_hours} hours"))
+            then = f"-{age_hours} hours"
+            conn.execute("INSERT INTO market_prices(slug, sell_min, sell_median, "
+                         "fetched_at, sell_median_at) "
+                         "VALUES(?,?,?,datetime('now', ?),datetime('now', ?))",
+                         (slug, sell, sell, then, then))
 
-    listing("P:ash-c", "ash_chassis", 5, 72)      # cheap, three days old
+    listing("P:ash-c", "ash_chassis", 5,          # cheap, a day too old
+            market.PRICE_MAX_AGE_HOURS + 24)
     listing("P:volt-bp", "volt_bp", 30, 1)        # fresh, dear
     listing("P:volt-n", "volt_n")                 # never asked
     listing("P:volt-c", "volt_c", None, 1)        # asked, nobody sells it
@@ -12356,7 +12777,8 @@ def _check_the_trading_pages(app, problems: list) -> None:
         table = _trading_table(offer)
         cells = {table.item(r, 1).text() + " " + table.item(r, 2).text():
                  table.item(r, 5).text() for r in range(table.rowCount())}
-        expect(cells.get("Ash Prime Chassis") == "5p · 3 d ago"
+        days_old = (market.PRICE_MAX_AGE_HOURS + 24) // 24
+        expect(cells.get("Ash Prime Chassis") == f"5p · {days_old} d ago"
                and cells.get("Volt Prime Neuroptics") == "—"
                and cells.get("Volt Prime Blueprint") == "30p · today",
                f"the Platinum column reads {cells}")
@@ -12371,7 +12793,7 @@ def _check_the_trading_pages(app, problems: list) -> None:
         # (Zed, Mesa) are counted too: the lookup asks for the list first.
         full_plan = market.lookup_plan(conn, [r.part_unique for r in full])
         counted = len(full_plan.pending)
-        button, _note = offer._market_widgets["list"]
+        button = offer._market_widgets["list"].button
         expect(button.text() == f"Look up platinum prices ({counted})"
                and full_plan.catalogue and full_plan.unknown
                and counted == len(trading.parts_to_price(conn, full))
@@ -12381,9 +12803,10 @@ def _check_the_trading_pages(app, problems: list) -> None:
                    conn, [r.part_unique for r in limited]).pending),
                "the lookup count should come from the list before the price limit")
         asked = []
-        offer._fetch_prices = lambda uniques, key: asked.append((list(uniques), key))
+        offer._fetch_prices = (
+            lambda uniques, key, max_age: asked.append((list(uniques), key, max_age)))
         button.click()
-        expect(asked == [(full_plan.pending, "list")],
+        expect(asked == [(full_plan.pending, "list", market.PRICE_MAX_AGE_HOURS)],
                f"the lookup button asked for {asked}")
         del offer._fetch_prices
         offer.limit_spin.setValue(0)
@@ -12772,7 +13195,7 @@ def _check_the_trading_pages(app, problems: list) -> None:
                f"hint {offer.price_hint.text()!r}")
         paths = []
 
-        def fake_get(path):
+        def fake_get(path, **_kw):
             paths.append(path)
             if path == "/items":
                 return {"data": [{"gameRef": "P:zed-r", "slug": "zed_prime_receiver",
@@ -12781,7 +13204,7 @@ def _check_the_trading_pages(app, problems: list) -> None:
 
         saved_get, market._get = market._get, fake_get
         try:
-            offer._market_widgets["list"][0].click()
+            offer._market_widgets["list"].button.click()
         finally:
             market._get = saved_get
         asked_slugs = sorted(path for path in paths if path != "/items")
@@ -12791,7 +13214,7 @@ def _check_the_trading_pages(app, problems: list) -> None:
                f"the lookup with a part missing from the item list asked {paths}")
         after = market.lookup_plan(
             conn, [r.part_unique for r in offer.rows_before_price_filter()])
-        button = offer._market_widgets["list"][0]
+        button = offer._market_widgets["list"].button
         zed = next(r for r in offer._rows if r.part_unique == "P:zed-r")
         expect(not market.catalogue_is_old(conn) and not after.pending
                and not after.catalogue and zed.sell_min == 9
@@ -12811,6 +13234,263 @@ def _check_the_trading_pages(app, problems: list) -> None:
     finally:
         dbq.set_part_count, dbq.trade_spare, Box.question = originals
         patches.restore()
+
+
+def _check_refresh_all_prices(app, problems: list) -> None:
+    """"Refresh all prices" in its four sections: the count, the requests of a
+    click, Stop, the item list, and the pause after a refusal."""
+    from PySide6.QtCore import QTimer
+
+    from ui.views.ducat_view import DucatView
+    from ui.views.trading_view import TradingView
+    from wft import config as config_mod, trading
+    from wft.data import db as dbq
+    from wft.market import client as market
+
+    patches = _Patches()
+    patches.env("XDG_CONFIG_HOME", tempfile.mkdtemp(prefix="wft-refresh-cfg-"))
+    home = pathlib.Path(tempfile.mkdtemp(prefix="wft-refresh-"))
+    _trading_fixture(home)
+    cfg = config_mod.load()
+    cfg.override("paths.data_dir", str(home))
+    conn = dbq.connect(cfg.db_path)
+    failed = len(problems)
+    pages: list = []
+
+    def expect(ok, text):
+        if not ok:
+            problems.append(f"refresh all prices: {text}")
+
+    #: Hours since the price was checked, by slug; None: never asked.
+    ages = {"ash_bp": 50, "ash_systems": 0.2, "ash_chassis": 200, "volt_bp": 2,
+            "volt_n": None, "volt_c": 0.2, "volt_s": 30, "volt_set": 50}
+    spare = {"ash_chassis", "volt_bp", "volt_n", "volt_s"}      # not volt_c
+
+    def reset():
+        """The ages above, an item list of now and no refusal."""
+        conn.execute("DELETE FROM market_prices")
+        for slug, hours in ages.items():
+            if hours is not None:
+                then = f"-{hours} hours"
+                conn.execute(
+                    "INSERT INTO market_prices(slug, sell_min, sell_median, fetched_at, "
+                    "sell_median_at) VALUES(?, 7, 7, datetime('now', ?), datetime('now', ?))",
+                    (slug, then, then))
+        conn.execute("DELETE FROM meta WHERE key = ?", (market.REFUSED_STAMP,))
+        conn.commit()
+        market._refused_at = None
+        market._stamp(conn, market.CATALOGUE_STAMP)
+        paths.clear()
+
+    paths: list = []
+    on_request: list = []        # called with the path, before the answer
+
+    def get(path, **_kw):
+        paths.append(path)
+        for hook in on_request:
+            hook(path)
+        if path == "/items":
+            return {"data": [{"gameRef": "P:zed-r", "slug": "zed_receiver"}]}
+        return {"data": {"sell": [{"platinum": 9}], "buy": []}}
+
+    def asked():
+        return [path.removeprefix("/orders/item/").removesuffix("/top") for path in paths]
+
+    try:
+        patches.set(market, "_get", get)
+        patches.set(market, "_refused_at", None)
+        for unique, slug in (("P:ash-s", "ash_systems"), ("W:volt", "volt_set")):
+            conn.execute("INSERT INTO market_items(unique_name, slug, item_id) "
+                         "VALUES(?,?,?)", (unique, slug, slug))
+        ducats, want, offer = (DucatView(cfg), TradingView(cfg, "want"),
+                               TradingView(cfg, "offer"))
+        pages += [ducats, want, offer]
+        for page in pages:
+            page.resize(1200, 800)
+            page.show()
+
+        # -- each section: count, requests, a second click -------------------------
+        # `young` was checked less than an hour ago: not asked for, but in the note.
+        for label, page, key, slugs, young, missing in (
+                ("Ducats, parts", ducats, "spares", spare, {"volt_c"}, 2),
+                ("Ducats, sets", ducats, "sets", {"volt_set"}, set(), 0),
+                ("I want", want, "list", {"ash_bp"}, {"ash_systems"}, 0),
+                ("I offer", offer, "list", spare, {"volt_c"}, 2)):
+            reset()
+            page.refresh()
+            _settle(app)
+            row = page._market_widgets.get(key)
+            if row is None:
+                problems.append(f"refresh all prices: {label} has no lookup buttons")
+                continue
+            count = len(slugs)
+            expect(row.again.text() == f"Refresh all prices ({count})"
+                   and row.again.isEnabled() and row.again.isVisibleTo(page),
+                   f"{label}: the button says {row.again.text()!r}, not {count}, or is "
+                   f"off or hidden")
+            expect(row.button.text() == (f"Look up platinum prices ({missing})" if missing
+                                         else "Platinum prices are current")
+                   and row.button.isEnabled() == bool(missing),
+                   f"{label}: the other button says {row.button.text()!r}")
+            tip = row.again.toolTip()
+            expect(tip.startswith(f"{count} request(s) at two a second")
+                   and "current for 7 days" in tip and "less than 1 hour" in tip,
+                   f"{label}: the tooltip says {tip!r}")
+            before = row.note.text()
+            meanwhile, widths = [], []
+            on_request.append(lambda _path, page=page: meanwhile.append(
+                [(b.text(), b.isEnabled()) for r in page._market_widgets.values()
+                 for b in (r.button, r.again)]))
+            wide = row.again.sizeHint().width()
+            on_request.append(lambda _path, stop=row.again: widths.append(
+                stop.sizeHint().expandedTo(stop.minimumSize()).width()))
+            row.again.click()
+            on_request.clear()
+            expect(sorted(asked()) == sorted(slugs),
+                   f"{label}: a click asked for {asked()}, not {sorted(slugs)}")
+            expect(meanwhile and all([text for text, on in state if on] == ["Stop"]
+                                     for state in meanwhile),
+                   f"{label}: while it ran the buttons were {meanwhile[:1]}")
+            expect(set(widths) == {wide}, f"{label}: Stop is {widths[:1]} px wide, the "
+                                          f"button it replaces {wide}")
+            row = page._market_widgets[key]
+            paths.clear()
+            row.again.click()
+            expect(not paths and not row.again.isEnabled()
+                   and row.again.text() == "Refresh all prices (0)"
+                   and row.again.toolTip()
+                   == "Every price here was checked less than 1 hour ago.",
+                   f"{label}: right after it the button says {row.again.text()!r}, "
+                   f"{row.again.toolTip()!r}, and a click asked {asked()}")
+            stamps = [market.stored_price(conn, slug)["fetched_at"] for slug in slugs | young]
+            expect(row.note.text() != before
+                   and row.note.text() == "Prices from warframe.market, checked "
+                                          f"{trading.date_span(stamps)}.",
+                   f"{label}: the note went from {before!r} to {row.note.text()!r}")
+
+        # -- the row breaks into lines instead of pushing the page sideways ----------
+        holder = offer._market_row([r.part_unique for r in offer._rows], "probe")
+        widgets = offer._market_widgets["probe"]
+        least = holder.minimumSizeHint().width()
+        expect(least < widgets.button.sizeHint().width() + widgets.again.sizeHint().width(),
+               f"the row needs {least} px, both buttons side by side")
+        holder.show()
+        heights = []
+        for width in (least, 2000):
+            holder.resize(width, holder.heightForWidth(width))
+            _settle(app)
+            places = [widget.geometry() for widget in widgets]
+            heights.append(holder.height())
+            expect(all(holder.rect().contains(place) for place in places)
+                   and not any(a.intersects(b) for i, a in enumerate(places)
+                               for b in places[i + 1:])
+                   and places[1].height() >= widgets.note.heightForWidth(places[1].width())
+                   and all(widget.width() >= widget.sizeHint().width()
+                           for widget in (widgets.button, widgets.again)),
+                   f"at {width} px the buttons and the note lie at {places}")
+        expect(heights[0] > heights[1],
+               f"the row is {heights} high at {least} and 2000 px")
+        holder.deleteLater()
+
+        # -- Stop leaves the rest unasked --------------------------------------------
+        reset()
+        offer.refresh()
+        # The click comes as an event, as from a person: the loop finds it before
+        # the next request, not after it.
+        on_request.append(lambda _path: QTimer.singleShot(
+            0, offer._market_widgets["list"].again.click))
+        offer._market_widgets["list"].again.click()
+        on_request.clear()
+        row = offer._market_widgets["list"]
+        expect(not row.again.isEnabled(), "after Stop a second click starts the next run")
+        expect(len(paths) == 1 and _wait(app, row.again.isEnabled)
+               and row.again.text() == f"Refresh all prices ({len(spare) - 1})",
+               f"after Stop: asked {asked()}, the button says {row.again.text()!r}")
+
+        # -- the pause after a refusal ---------------------------------------------------
+        paused = ("Refreshing is paused: warframe.market refused a request less than "
+                  "6 hours ago.")
+        reset()
+        market._stamp(conn, market.REFUSED_STAMP)
+        offer.refresh()
+        row = offer._market_widgets["list"]
+        row.again.click()
+        expect(not row.again.isEnabled() and row.again.toolTip() == paused and not paths
+               and row.button.isEnabled(),
+               f"paused: enabled {row.again.isEnabled()}, {row.again.toolTip()!r}, "
+               f"asked {asked()}, the other button enabled {row.button.isEnabled()}")
+        conn.execute("UPDATE meta SET value = datetime('now', '-7 hours') WHERE key = ?",
+                     (market.REFUSED_STAMP,))
+        conn.commit()
+        offer.refresh()
+        row = offer._market_widgets["list"]
+        expect(row.again.isEnabled(), "the pause does not end after its hours")
+        # The reward screen was refused after this page was built.
+        market._stamp(conn, market.REFUSED_STAMP)
+        row.again.click()
+        row = offer._market_widgets["list"]
+        expect(not paths and row.note.text() == paused and not row.again.isEnabled(),
+               f"refused since: asked {asked()}, the note says {row.note.text()!r}")
+
+        # A refusal in the middle ends it, and so does one the reward screen gets.
+        def refuse(path):
+            if len(paths) == 2:
+                raise market.MarketRefused("refused", 429)
+
+        for hook, words in ((refuse, "refused No refresh for 6 hours."),
+                            (lambda _path: market._stamp(conn, market.REFUSED_STAMP), paused)):
+            reset()
+            offer.refresh()
+            on_request.append(hook)
+            offer._market_widgets["list"].again.click()
+            on_request.clear()
+            row = offer._market_widgets["list"]
+            expect(len(paths) == (2 if hook is refuse else 1)
+                   and row.note.text() == words and not row.again.isEnabled()
+                   and row.again.toolTip() == paused,
+                   f"refused meanwhile: asked {asked()}, the note says {row.note.text()!r}, "
+                   f"the button {row.again.toolTip()!r}")
+
+        # -- the item list: once per click, and counted ------------------------------------
+        reset()
+        conn.execute("DELETE FROM meta WHERE key = ?", (market.CATALOGUE_STAMP,))
+        conn.commit()
+        offer.refresh()
+        row = offer._market_widgets["list"]
+        plan = offer._lookup_plan([r.part_unique for r in offer.rows_before_price_filter()],
+                                  market.refresh_min_age(cfg))
+        expect(plan.catalogue and "P:zed-r" in plan.unknown
+               and row.again.text() == f"Refresh all prices ({len(plan.pending)})"
+               and "item list once" in row.again.toolTip(),
+               f"an old item list: {row.again.text()!r}, {row.again.toolTip()!r}")
+        row.again.click()
+        expect(paths[:1] == ["/items"] and paths.count("/items") == 1
+               and sorted(asked()[1:]) == sorted(spare | {"zed_receiver"}),
+               f"an old item list: a click asked {paths}")
+
+        # -- nothing traded ------------------------------------------------------------------
+        reset()
+        conn.execute("DELETE FROM market_items WHERE slug LIKE 'ash%'")
+        conn.commit()
+        want.refresh()
+        row = want._market_widgets["list"]
+        expect(not row.again.isEnabled()
+               and row.again.toolTip() == "Nothing here is traded on warframe.market.",
+               f"nothing traded: {row.again.toolTip()!r}")
+    except Exception as exc:  # noqa: BLE001
+        import traceback
+
+        problems.append(f"refresh all prices: raised {type(exc).__name__}: {exc}\n"
+                        + traceback.format_exc(limit=3))
+    finally:
+        patches.restore()
+        for page in pages:
+            page.close()
+            page.deleteLater()
+        conn.close()
+        _settle(app)
+    print("refresh all prices : four sections, count = requests, Stop, pause, item "
+          f"list ({len(problems) - failed} problem(s))")
 
 
 def _check_the_status_line_says_when_to_import_again(app, problems: list) -> None:
@@ -14455,10 +15135,12 @@ def main() -> int:
     _timed(_check_an_old_calibration_is_seen_and_can_be_removed, app, problems)
     _timed(_check_the_overlay_says_why_it_ended, app, problems)
     _timed(_check_a_click_after_the_screen_closed_is_no_pick, app, problems)
+    _timed(_check_the_reward_prices, app, problems)
     _timed(_check_the_log_files, app, problems)
     _timed(_check_versions_and_the_whats_new_window, app, problems)
     _timed(_check_the_ducat_page_can_be_reordered, config_mod.load(), problems)
     _timed(_check_the_trading_pages, app, problems)
+    _timed(_check_refresh_all_prices, app, problems)
     _timed(_check_add_and_correct_is_one_field, app, problems)
     _timed(_check_the_status_line_says_when_to_import_again, app, problems)
 

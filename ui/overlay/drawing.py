@@ -192,6 +192,9 @@ NAMES_GAP = 0.002
 #: Distance between two info lines, and their font size (pixels).
 INFO_STEP = 0.019
 INFO_FONT = 0.0155
+#: Most lines a card gets. Four end at about 0.665 of the height, above the
+#: game's "Endless Bonus" line at 0.706.
+MAX_LINES = 4
 #: The padding of the dark box behind the lines, as a share of the font, and its look.
 BOX_PAD_X = 0.5
 BOX_PAD_Y = 0.32
@@ -282,7 +285,8 @@ def frame_rect(rect: QRectF, height: float) -> QRectF:
     return rect.adjusted(-half, -half, half, half)
 
 
-def info_blocks(width: float, height: float, tiles: list, lines: list) -> list:
+def info_blocks(width: float, height: float, tiles: list, lines: list,
+                reserve: list | None = None) -> list:
     """Where the info lines of every card stand, in pixels of a window `width` by
     `height` (origin at the window's top left).
 
@@ -294,11 +298,16 @@ def info_blocks(width: float, height: float, tiles: list, lines: list) -> list:
     The box top is just under the lowest the fourth row of player names reaches;
     every card gets all its lines at the full size. The box is not wider
     than its card and may cover the game's Steel Path box.
+
+    `reserve` holds one text or None per card. A card with lines gets a box at
+    least as wide as its text needs, so a line that is replaced by a shorter one
+    does not make the box jump. The text is measured, never drawn.
     """
     out: list = []
     box_top = (NAMES_END + NAMES_GAP) * height
     for index, (tx, _ty, tw, _th) in enumerate(tiles):
-        card_lines = [str(line) for line in (lines[index] if index < len(lines) else [])[:3] if line]
+        card_lines = [str(line) for line in
+                      (lines[index] if index < len(lines) else [])[:MAX_LINES] if line]
         if not card_lines:
             out.append(None)
             continue
@@ -306,8 +315,9 @@ def info_blocks(width: float, height: float, tiles: list, lines: list) -> list:
         centre = (tx + tw / 2) * width
         pixels = INFO_FONT * height
         metrics = QFontMetricsF(_font(pixels))
+        kept = (reserve or [])[index:index + 1]
         text_w = max(min(metrics.horizontalAdvance(t), card_w * 0.98 - 2 * BOX_PAD_X * pixels)
-                     for t in card_lines)
+                     for t in card_lines + [str(text) for text in kept if text])
         box_w = min(text_w + 2 * BOX_PAD_X * pixels, card_w)
         step = INFO_STEP * height
         box_h = (2 * BOX_PAD_Y * pixels + (len(card_lines) - 1) * step
@@ -322,14 +332,15 @@ def info_blocks(width: float, height: float, tiles: list, lines: list) -> list:
 
 def draw_rewards(painter: QPainter, area: QRect, tiles: list, best: int | None,
                  headline: str | None, lines: list, picked: int | None = None,
-                 look: dict | None = None) -> None:
+                 look: dict | None = None, reserve: list | None = None) -> None:
     """Paint the reward overlay into `area`, which is the game window.
 
     `tiles` are the cards as fractions of the window (x, y, w, h), left to right;
     `best` the index of the recommended card or None; `headline` the words for
     "nothing to take" (shown only when `best` is None); `lines` the info lines
     under each card; `picked` the card the player chose, which gets a tick;
-    `look` the colours (`merge_look`).
+    `look` the colours (`merge_look`); `reserve` the texts the boxes keep room for
+    (`info_blocks`).
     Nothing is drawn over the cards' middles or the countdown: the frame lies
     outside the card's edge, "TAKE THIS" stands in the gap above the card, the
     info lines in a dark box under the player names.
@@ -338,7 +349,7 @@ def draw_rewards(painter: QPainter, area: QRect, tiles: list, best: int | None,
     look = merge_look(look)
     width, height = float(area.width()), float(area.height())
     left, top = float(area.x()), float(area.y())
-    blocks = info_blocks(width, height, tiles, lines)
+    blocks = info_blocks(width, height, tiles, lines, reserve)
 
     for index, (tx, ty, tw, th) in enumerate(tiles):
         rect = QRectF(left + tx * width, top + ty * height, tw * width, th * height)

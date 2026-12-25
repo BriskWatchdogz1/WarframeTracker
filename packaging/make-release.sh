@@ -50,7 +50,7 @@
 set -euo pipefail
 
 TESTS=(test_badges.py test_droptables.py test_inventory_fixtures.py
-       test_ranking.py test_riven.py test_release_skip.py test_trading.py test_profile_fetch.py test_picture_fetch.py
+       test_ranking.py test_riven.py test_release_skip.py test_trading.py test_reward_prices.py test_profile_fetch.py test_picture_fetch.py
        test_reference_update.py test_update_check.py test_ui_smoke.py)
 # Must match the export-ignore lines in .gitattributes.
 EXCLUDED=(docs/GUIDE.md docs/guide docs/UI-LAYOUT.md tests

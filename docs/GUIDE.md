@@ -300,6 +300,7 @@ card per reward with the reasons. The words on the cards mean:
 | `BUILT` | You have already built the item. |
 | `not mastered yet` / `already mastered` | Whether levelling this item still gives mastery points. |
 | `45 ducats` | What the part is worth at the ducat kiosk. |
+| `platinum: 15` | What sellers on warframe.market, a trading site, ask for it (see below). |
 | `your relics give ~30%` | The chance that opening the relics you hold gives you this part. |
 | `SCARCE`, `NO OTHER SOURCE` | The part is hard or impossible to get another way, for example because its relics are vaulted (they no longer drop). |
 
@@ -308,11 +309,38 @@ card per reward with the reasons. The words on the cards mean:
 If the banner says **RESCAN**, the tool could not read the screen. Press the
 hotkey again while the reward screen is still up.
 
+**The platinum price.** The recommendation comes first. The tool then asks
+warframe.market for the prices it does not have yet, one after the other, and
+fills them in as the answers arrive, usually within a few seconds. The price is
+there for you to weigh; it never changes which card the tool recommends. The
+number is the middle one (the median) of up to 5 offers from sellers who are
+online, so one very cheap offer does not set it. Instead of a number the line
+can say:
+
+| On the card | Meaning |
+| --- | --- |
+| `platinum: waiting` | The answer has not come yet. |
+| `platinum: no seller` | The part is traded there, but nobody was selling it when the tool last asked. |
+| `platinum: not tradable` | warframe.market does not trade it, for example Forma. |
+| `platinum: market unreachable` | The tool asked and got no usable answer, for example because there is no connection. See below for when pressing again helps. |
+| `platinum: lookups paused` | warframe.market refused a request a short while ago, so the tool asks nothing for now (see **Platinum prices**). |
+
+After **market unreachable** you can press the hotkey again while the screen is up,
+and the tool asks once more. It does not when the site answered with an error for
+just that part, or when the site's list of items could not be fetched: the reward
+screen then leaves that alone for 6 hours. **Look up platinum prices** on Ducats,
+I want or I offer still asks, if the part is on that list.
+
+A card whose name was not recognised has no price line. To switch the prices
+off, open Settings, tab **Rewards**, group **Platinum prices**, and clear **Look up
+platinum prices for the reward screen**. It counts from the next press of the
+hotkey.
+
 The recommendation is also drawn over the game itself (see **Reward overlay**
 below). When that is switched off, or the tool cannot draw it, it appears as a
 desktop notification instead (for example `TAKE 2 — Gauss Prime Blueprint`,
-with the card's badges below it), so you can see it without switching
-windows. While the overlay is shown, the notification is not sent. A reading that failed or found
+with the card's badges below it, without prices), so you can see it without
+switching windows. While the overlay is shown, the notification is not sent. A reading that failed or found
 no name shows **Could not read the reward screen** instead. To turn this off,
 clear **Show the recommendation as a desktop notification** under Settings,
 Capture.
@@ -604,9 +632,11 @@ rows.
   spare. The tick is saved in the backup.
 - **Ducats.** What you can hand in at the ducat kiosk without costing a set a
   piece: spare parts, complete sets of items you have already mastered, and
-  items you built more than once. The button **Look up
-  platinum prices** asks warframe.market (a trading site) and only runs when
-  you press it.
+  items you built more than once. The column **Platinum** shows what the
+  cheapest seller on warframe.market asks, and in brackets the highest offer of
+  a buyer, for example `12p   (bid 8p)`. The spare parts and the mastered sets
+  each have two buttons under their table that fetch the prices of that table
+  (see **Platinum prices** below).
 - **I want** and **I offer** (the group **Trading**). A message for the
   trading chat: the Prime sets you are missing parts of, and the Prime
   parts no set of yours needs (see below).
@@ -621,7 +651,8 @@ rows.
   the hotkey, whether the recommendation also appears as a desktop
   notification, whether the tool keeps a picture of every reward screen, see
   below), **Rewards** (status of the Rewards page, a test capture, the log
-  files, the order of the recommendation), **Fissures** (which missions count
+  files, whether the reward screen shows platinum prices, the order of the
+  recommendation), **Fissures** (which missions count
   as quick) and **Reset** (the two buttons that start over). The version line
   and **What's new** stay at the bottom on every tab.
 
@@ -678,13 +709,11 @@ return: **Parts (same ducat value)**, **Platinum** or **Parts or platinum**.
 The number of parts, the limit and **Trade for** are remembered; the ticks and
 category buttons are not.
 
-**Prices.** The price column shows what the cheapest seller on warframe.market
-asked the last time the tool looked, and how long ago. The tool only looks when
-you press **Look up platinum prices**, as on the Ducats page; the number on the
-button is how many parts it would ask about, counted before the price limit is
-applied. A part that came out after the tool last fetched warframe.market's
-list of items (a new Prime, say) is counted too: the button then fetches that
-list first, once, and asks for the part's price after it.
+**Prices.** The column **Platinum** shows what the cheapest seller on
+warframe.market asked the last time the tool looked, and how long ago, for
+example `12p · 3 d ago`. An old price stays on the list with its age. The two buttons
+above the table fetch prices, as on the Ducats page (see **Platinum prices**
+below); the numbers on them are counted before the price limit is applied.
 
 **The message.** Under the table, the preview shows the message exactly as it
 will be copied, and it is exactly what the table shows. The title, the line
@@ -698,8 +727,9 @@ the prices are from different days). A part without a stored price gets no
 platinum in its brackets; a line under **Trade for** says how many parts that
 is, and **Look up platinum prices** asks for them. The same line says how many
 parts are not traded on warframe.market at all, and how many had no seller
-when the tool last asked. The button does not count those: a part without
-a seller is asked about again 6 hours after the last lookup. Press **Copy message**, then
+when the tool last asked. **Look up platinum prices** does not count those: it
+asks about a part without a seller again 7 days after the last lookup, and
+**Refresh all prices** does so sooner. Press **Copy message**, then
 paste it into the chat. The button reads **Copied** for a moment, and beside it
 the tool says how many characters it copied; it only copies text, the chat does
 its own formatting.
@@ -728,15 +758,92 @@ setting the count on the Collection page under **Add and correct**. On
 stock. It never takes a piece a set of yours still needs. The tool does not
 send or sell anything; it only keeps its own records.
 
+### Platinum prices
+
+All platinum prices of parts and sets come from warframe.market. Opening a page
+never asks for them. The tool asks only when you press the hotkey on a
+reward screen (see **Your first reward screen**) or **Trigger test capture** in
+Settings, which does the same, or one of two buttons on the pages **Ducats**,
+**I want** and **I offer**.
+
+**A price is kept for 7 days**, on every page and for the reward screen alike.
+During that time the tool does not ask for it again by itself, so a price the
+reward screen fetched is there on the Ducats page too.
+
+**Two different numbers.** Ducats, I want and I offer show the **cheapest**
+seller. The reward screen shows the **middle** of up to 5 offers. For the same part
+the reward screen can therefore show a higher number. A dash means that the tool
+has not asked yet, that nobody was selling, or that the part is not traded there;
+on the Ducats page also that the price is older than 7 days.
+
+**The two buttons.** The number in brackets on each is how many prices it
+would ask for. Hold the mouse over a button to read about how many seconds that
+takes; the tool sends at most 2 requests a second.
+
+- **Look up platinum prices** asks for the prices that are missing or older than
+  7 days. When there are none, it is grey and says **Platinum prices are
+  current**.
+- **Refresh all prices** asks again although the prices still count as current,
+  for when you want today's numbers. It leaves out a price that was checked less
+  than 1 hour ago, so pressing it twice does not ask twice. It is grey when every
+  price was checked less than 1 hour ago, when nothing on the list is traded on
+  warframe.market, and while the tool pauses after a refusal (below). Hold the
+  mouse over it to read which.
+
+A part that came out after the tool last fetched warframe.market's list of items
+(a new Prime, say) is counted too. The button then fetches that list first, once,
+and asks for the part's price after it.
+
+**Stop.** While the tool asks, the button you pressed reads **Stop**, the other
+price buttons on the page are grey, and the line beside them counts along
+(**Asking warframe.market… 3 of 12**). Press **Stop** to end it before the next
+request. The prices fetched so far are kept. After a stop the buttons stay grey for
+a moment, so that a double click does not start the next lookup. Closing the
+window stops a lookup too.
+
+**The line beside the buttons** says how old the prices of that list are:
+
+| It says | Meaning |
+| --- | --- |
+| **Prices from warframe.market, checked 2026-10-21.** | The day the current prices were checked, or the first and last day (**2026-10-18 to 2026-10-21**). |
+| **3 price(s) here are older than 7 days.** | So many are no longer current. Ducats shows a dash for them, I want and I offer show the old price with its age. |
+| **No price here is newer than 7 days.** | None is current any more. |
+| **3 price(s) here were stored by an older version of the tracker; a lookup asks for them again.** | See the next paragraph. |
+| **warframe.market has not been asked yet.** | There is no price for anything on this list. |
+
+**After the update from 1.5.2 or older** the Ducats page shows a dash where a price
+was. Nothing is lost: the older version did not store the middle price, so the tool
+wants each price once more. Press **Look up platinum prices** once under each of the
+two tables, spare parts and mastered sets. I want and I offer go on showing the old
+prices until then.
+
+**When warframe.market refuses.** The site can turn a request down, for example
+because it gets too many. The tool then stops at once and does not try again. For
+6 hours the reward screen shows **platinum: lookups paused** where it has no current
+price, and **Refresh all prices** is grey. **Look up platinum prices** still works,
+but another refusal starts the 6 hours again, so leave it alone for a while. Prices
+you already have stay.
+
+When it was a button's request that was refused, the line beside the buttons gives
+the reason and ends with **No refresh for 6 hours.** When it was the hotkey's, the
+cards say so, and on the pages the tooltip of **Refresh all prices** does. A button's
+lookup that was running at that moment ends too, with **Stopped: warframe.market
+refused a request in the meantime.**
+
+If the site could not be reached at all, the line says so, and you can press the
+button again.
+
 ### Reward overlay
 
 After you press the hotkey on a reward screen, the tool draws its answer over
 the game: a **frame** round the card to take (its inner edge is the edge of
 the card, so the card itself stays uncovered) with **TAKE THIS** above it, and up
-to 3 lines of text under **every** card (for example `45 ducats`,
+to 4 lines of text under **every** card (for example `platinum: 15`, `45 ducats`,
 `not mastered yet`, `MISSING · COMPLETES SET`), each card's lines on a
 half-transparent dark box so they can be read on a light picture too. They are
-the same words as on the Rewards page. When nothing is worth taking, the tool
+the same words as on the Rewards page. The price is the first line, so you can
+compare the cards at one height; it reads `platinum: waiting` until the answer comes
+(the other words are under **Your first reward screen**). When nothing is worth taking, the tool
 writes **NOTHING WORTH TAKING** to the left of the countdown instead and
 draws no frame. When the screen could not be read, it draws nothing and the
 notification says so.
@@ -1098,7 +1205,9 @@ reads no mouse events at all.
 | Setup **Download game data**, Settings **Update now**; once the data is there, also by itself at most once a day | `origin.warframe.com`, `content.warframe.com` (Digital Extremes' public data) and the drop-table page on `warframe-web-assets.nyc3.cdn.digitaloceanspaces.com` | item, recipe and relic data, and what is vaulted |
 | Opening Fissures, **Refresh the board**, and by itself while that page is open | `api.warframestat.us`; if that fails or is behind the game, the game's world state at `api.warframe.com/cdn/worldState.php` and node names from `raw.githubusercontent.com` | the open fissures |
 | Opening Rivens, once per program run | `www-static.warframe.com` | weekly riven trade data |
-| Ducats, I want, I offer: **Look up platinum prices** | `api.warframe.market` | platinum prices, kept for 6 hours; first the market's list of items, if a part on the page is missing from it and the list is more than a day old |
+| The hotkey on a reward screen (or **Trigger test capture**), unless you cleared **Look up platinum prices for the reward screen** | `api.warframe.market` | platinum prices of the rewards shown (at most 4), unless a price from the last 7 days is stored; also the market's list of items, if a reward is missing from it and the list is more than a day old |
+| Ducats, I want, I offer: **Look up platinum prices** | `api.warframe.market` | platinum prices that are missing or older than 7 days; first the market's list of items, by the same rule |
+| Ducats, I want, I offer: **Refresh all prices** | `api.warframe.market` | the same, also for prices still current, except those checked less than 1 hour ago |
 | Import, card **Item pictures**: by itself after an applied import and at most once a day, or the circular-arrow button | `content.warframe.com` | item icons |
 | Settings, group **Program updates**: by itself at most once a day, or the button **Check for updates** | `api.github.com` (the public repository's latest release) | the number of the newest release and its web page |
 | Import, card **Mastery from your Warframe profile**, only with an account id entered: by itself at most once a day, or the circular-arrow button | `api.warframe.com/cdn/getProfileViewingData.php` | which items you have ever levelled |

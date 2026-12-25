@@ -459,6 +459,28 @@ def build_scheduler(cfg, app, window):
     return scheduler
 
 
+def leave(cfg, code: int) -> int:
+    """`code`, once no price lookup is running any more.
+
+    After the event loop and so after everything connected to `aboutToQuit`:
+    the wait can take seconds, and until the overlay is shut down and the hotkey
+    and click readers are stopped the reward overlay would stay over the game.
+    A lookup that does not end in time would abort the process when Python tears
+    down, so then the process ends here, without the teardown.
+    """
+    import os
+
+    from ui.workers import reward_lookup
+
+    if not reward_lookup.wait_for_lookups(cfg):
+        print("warning: a price lookup did not end in time; leaving without it",
+              file=sys.stderr)
+        for stream in (sys.stdout, sys.stderr):
+            stream.flush()
+        os._exit(code)
+    return code
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="wf-gui", description="warframe-tracker GUI")
     parser.add_argument("--self-test", action="store_true",
@@ -597,7 +619,7 @@ def main(argv: list[str] | None = None) -> int:
     window.show()
     # Once after an update. Not in the self-test, which returned above.
     whatsnew_dialog.start(window, fresh_install)
-    return app.exec()
+    return leave(cfg, app.exec())
 
 
 if __name__ == "__main__":

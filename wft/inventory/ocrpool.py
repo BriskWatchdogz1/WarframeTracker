@@ -45,9 +45,17 @@ try:
 except ImportError:  # noqa: WPS440
     _pil_image = None
 
-#: Fraction of the frame width that can hold tiles. The grid never spans the
-#: whole screen; the remainder is the detail pane.
+#: Fraction of the frame width that can hold tiles in a game window; the
+#: remainder is the detail pane.
 GRID_WIDTH_FRACTION = 0.68
+
+#: Columns of tiles on the inventory page.
+TILE_COLUMNS = 6
+
+#: Share of a picture's width the six columns must fill for the picture to be
+#: the shelf alone, cut out of a window. A 4K window holds them in 63 % of its
+#: width, a crop of the shelf in 95 %.
+GRID_ONLY_SHARE = 0.85
 
 #: JPEG quality for written frames. High enough that OCR reads the same text,
 #: low enough to be cheap: encoding a 4K frame as PNG costs 102ms against 11ms
@@ -80,20 +88,43 @@ def default_workers() -> int:
     return max(1, (os.cpu_count() or 4) - 2)
 
 
-def encode(frame: np.ndarray) -> bytes:
+def grid_limit(width: int, column_pitch: float | None = None) -> int:
+    """How much of a frame's width, from the left, can hold tiles.
+
+    A game window has the detail pane on the right, so the tiles end at
+    GRID_WIDTH_FRACTION of its width. A picture cut down to the shelf has its
+    six columns across nearly all of it, and the same fraction cut the last two
+    away: a 2564-pixel crop with 405-pixel columns ended at 1743, and the two
+    tracked tiles in its fifth column were never read. Six measured
+    columns that fill the picture keep its whole width; a pitch that would not
+    fit six times is not believed.
+    """
+    if (column_pitch
+            and GRID_ONLY_SHARE * width <= TILE_COLUMNS * column_pitch
+            <= 1.1 * width):
+        return width
+    return int(width * GRID_WIDTH_FRACTION)
+
+
+def encode(frame: np.ndarray, column_pitch: float | None = None) -> bytes:
     """Crop to the grid area and encode."""
     width = frame.shape[1]
-    limit = int(width * GRID_WIDTH_FRACTION)
+    limit = grid_limit(width, column_pitch)
     cropped = frame[:, :limit] if limit < width else frame
     ok, buffer = cv2.imencode(".jpg", cropped, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
     return buffer.tobytes() if ok else b""
 
 
-def write_frame(frame: np.ndarray, directory: str, index: int) -> str:
-    """Write one sampled frame for pass two to pick up."""
+def write_frame(frame: np.ndarray, directory: str, index: int,
+                column_pitch: float | None = None) -> str:
+    """Write one sampled frame for pass two to pick up.
+
+    `column_pitch` is the tile width measured off this capture, if any, which
+    `grid_limit` needs to tell a cut-out shelf from a window.
+    """
     path = os.path.join(directory, f"{index:06d}.jpg")
     with open(path, "wb") as handle:
-        handle.write(encode(frame))
+        handle.write(encode(frame, column_pitch))
     return path
 
 

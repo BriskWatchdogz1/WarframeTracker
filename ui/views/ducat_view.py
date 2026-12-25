@@ -691,11 +691,17 @@ class DucatView(MarketLookup, QWidget):
         self.refresh()
 
     # -- the market -------------------------------------------------------
-    def _platinum_cell(self, unique_name: str) -> QTableWidgetItem:
-        """What the market last said, or a dash if it has not been asked."""
+    def _current_price(self, unique_name: str):
+        """The stored price while it is current, else None. The one read behind
+        the cell and its sort order, so the two cannot disagree on its age."""
         from wft.market import client as market
 
-        price = market.price_for(self.conn, unique_name)
+        return market.price_for(self.conn, unique_name,
+                                max_age_hours=market.price_max_age(self.cfg))
+
+    def _platinum_cell(self, unique_name: str) -> QTableWidgetItem:
+        """What the market last said, or a dash without a current price."""
+        price = self._current_price(unique_name)
         if price is None:
             cell = QTableWidgetItem("—")
             cell.setForeground(QColor(theme.TEXT_FAINT))
@@ -718,9 +724,7 @@ class DucatView(MarketLookup, QWidget):
         end instead of scattering through the order. Cheap to call for every
         row: this reads what was already stored, and never opens a socket.
         """
-        from wft.market import client as market
-
-        price = market.price_for(self.conn, unique_name)
+        price = self._current_price(unique_name)
         if price is None or price["sell_min"] is None:
             return -1
         return int(price["sell_min"])

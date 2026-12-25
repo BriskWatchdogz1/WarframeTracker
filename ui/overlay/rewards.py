@@ -59,13 +59,13 @@ CONFIRM_MS = 3000
 
 def show_command(rect: dict, tiles: list, best: int | None, headline: str | None,
                  lines: list, token: int, picked: int | None = None,
-                 look: dict | None = None) -> dict:
+                 look: dict | None = None, reserve: list | None = None) -> dict:
     """The `reward_show` command (protocol in `ui.overlay.helper`). `look` is
     `{"frame", "text"}` as "#rrggbb", read from the configuration at every show."""
     return {"cmd": "reward_show", "window": dict(rect),
             "tiles": [list(tile) for tile in tiles], "best": best,
             "headline": headline, "lines": [list(card) for card in lines],
-            "picked": picked, "token": token,
+            "reserve": list(reserve or []), "picked": picked, "token": token,
             "look": drawing.merge_look(look)}
 
 
@@ -206,6 +206,8 @@ class RewardOverlay(QObject):
         self._clock = clock
         self._token = 0
         self._pending: int | None = None
+        #: Info lines that came before the helper confirmed; sent when it does.
+        self._late_lines: list | None = None
         #: A card clicked while the header was missing: counts only if the
         #: header comes back.
         self._held: int | None = None
@@ -285,6 +287,7 @@ class RewardOverlay(QObject):
         self._token += 1
         token = self._token
         self._pending = token
+        self._late_lines = None
         self._where = placement
         self._mask = mask
         self._tiles = [tuple(tile) for tile in command_args.get("tiles", [])]
@@ -298,6 +301,27 @@ class RewardOverlay(QObject):
                                       look=looks.look_from_config(self.cfg), **command_args))
         self._confirm.start(self.confirm_ms)
         return token
+
+    def update_lines(self, token: int, lines: list) -> bool:
+        """Replace the info lines of the overlay `token` stands for. False when
+        that one is over or was replaced.
+
+        Never a second `show` for this: it ends the running overlay, which books
+        the card the player clicked. Before the helper has confirmed, the
+        lines wait here: the client drops everything but a start command while
+        an earlier helper is still ending.
+        """
+        if self._life is None or token != self._token:
+            return False
+        if self._pending is not None:
+            self._late_lines = lines
+        else:
+            self._send_lines(lines)
+        return True
+
+    def _send_lines(self, lines: list) -> None:
+        self.client.send({"cmd": "reward_lines", "token": self._token,
+                          "lines": [list(card) for card in lines]})
 
     def pick(self, index: int | None) -> None:
         """Put the tick on a card."""
@@ -406,6 +430,7 @@ class RewardOverlay(QObject):
             self.note.emit(self.end_line(reason))
             self._settle()
         self._pending = None
+        self._late_lines = None
         self._held = None
         self._life, self._mask, self._where = None, None, None
         self._tiles, self.picked = [], None
@@ -423,6 +448,9 @@ class RewardOverlay(QObject):
             if self._life is not None:
                 self._poll.start()
                 self.refresh_arming()
+                late, self._late_lines = self._late_lines, None
+                if late is not None:
+                    self._send_lines(late)
             self.shown.emit(token)
 
     def _on_failed(self, message: str) -> None:

@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QLayout, QSizePolicy, QToolButton, QWidget
 ALL = "__all__"
 
 
-class _Flow(QLayout):
+class Flow(QLayout):
     """A row of chips that breaks onto the next line instead of shrinking.
 
     The row was a QHBoxLayout, which distributes the shortfall over its
@@ -71,13 +71,24 @@ class _Flow(QLayout):
         return size + QSize(margins.left() + margins.right(),
                             margins.top() + margins.bottom())
 
-    def _lay_out(self, rect: QRect, place: bool) -> int:
+    def _field(self, rect: QRect) -> QRect:
+        """`rect` without the margins."""
         margins = self.contentsMargins()
-        field = rect.adjusted(margins.left(), margins.top(),
-                              -margins.right(), -margins.bottom())
+        return rect.adjusted(margins.left(), margins.top(),
+                             -margins.right(), -margins.bottom())
+
+    def _lay_out(self, rect: QRect, place: bool) -> int:
+        """The height all items need in the width of `rect`; with `place` they
+        are put there as well."""
+        _x, y, line = self._flow(self._items, self._field(rect), place)
+        return y + line - rect.y() + self.contentsMargins().bottom()
+
+    def _flow(self, items: list, field: QRect, place: bool) -> tuple:
+        """Lines of `items` in `field`: the x after the last one, the y of the
+        last line and its height."""
         x, y, line = field.x(), field.y(), 0
         gap = self.spacing()
-        for item in self._items:
+        for item in items:
             hint = item.sizeHint()
             if x + hint.width() > field.right() and line > 0:
                 x, y, line = field.x(), y + line + gap, 0
@@ -85,7 +96,7 @@ class _Flow(QLayout):
                 item.setGeometry(QRect(QPoint(x, y), hint))
             x += hint.width() + gap
             line = max(line, hint.height())
-        return y + line - rect.y() + margins.bottom()
+        return x, y, line
 
 
 class FilterChips(QWidget):
@@ -98,7 +109,7 @@ class FilterChips(QWidget):
         self._buttons: dict[str, QToolButton] = {}
         # Tall enough for however many lines the chips need, and no taller.
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
-        layout = _Flow(self)
+        layout = Flow(self)
         layout.setContentsMargins(0, 0, 0, 0)
 
         self._add(layout, ALL, all_label, checked=True)

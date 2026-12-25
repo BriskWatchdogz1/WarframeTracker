@@ -1,45 +1,165 @@
 """The price lookup that the Ducats page and the Trading pages share.
 
-One path to the market: the count on the button, the two-requests-a-second
-throttle behind it, the Stop button and the note under it. A page uses it by
-inheriting `MarketLookup` and providing `conn`, `refresh()` and the two
-attributes set in `init_market_lookup`.
+The two buttons and their counts, the Stop button and the note beside them. The
+throttle of two requests a second is not here but in `wft.market.client`, where
+it holds for every thread, so the buttons and the reward screen's lookup share
+it.
+A page uses this by inheriting `MarketLookup` and providing `conn`, `cfg`,
+`refresh()` and the two attributes set in `init_market_lookup`.
 """
 from __future__ import annotations
 
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
+from functools import partial
+from typing import NamedTuple
+
+from PySide6.QtCore import QRect, QTimer
+from PySide6.QtWidgets import QLabel, QPushButton, QSizePolicy, QWidget
 
 from ui import theme
+from ui.widgets.filter_chips import Flow
+
+
+class _LookupFlow(Flow):
+    """The buttons, one below the other where the width is short, and the note
+    (the last item): beside them while it is no taller than they are there, else
+    in a line of its own. In a plain row the second button pushed the page
+    sideways in a narrow window at a big font."""
+
+    def _lay_out(self, rect: QRect, place: bool) -> int:
+        if len(self._items) < 2:
+            return super()._lay_out(rect, place)
+        *buttons, note = self._items
+        field = self._field(rect)
+        x, y, line = self._flow(buttons, field, place)
+        rest = field.right() + 1 - x
+        if (rest < note.minimumSize().width()
+                or note.heightForWidth(rest) > line):
+            x, y, rest = field.x(), y + line + self.spacing(), field.width()
+            line = note.heightForWidth(rest)
+        if place:
+            note.setGeometry(QRect(x, y, rest, line))
+        return y + line - rect.y() + self.contentsMargins().bottom()
+
+
+class MarketRow(NamedTuple):
+    """What `_market_row` puts into one section."""
+    button: QPushButton      # "Look up platinum prices (n)"
+    note: QLabel
+    again: QPushButton       # "Refresh all prices (n)"
 
 
 class MarketLookup:
-    """Methods for a QWidget page that offers "Look up platinum prices (n)"."""
+    """Methods for a QWidget page that offers "Look up platinum prices (n)" and
+    "Refresh all prices (n)"."""
 
     def init_market_lookup(self) -> None:
-        #: The lookup button and its note, per section. Two sections ask the
+        #: The buttons and their note, per section. Two sections ask the
         #: market on the Ducats page, and one pair of attributes for both meant
         #: the parts button drove the sets label.
-        self._market_widgets: dict[str, tuple] = {}
+        self._market_widgets: dict[str, MarketRow] = {}
         self._stop_fetch = False
 
-    def _market_age_note(self) -> str:
-        row = self.conn.execute(
-            "SELECT MAX(fetched_at) AS newest FROM market_prices").fetchone()
-        if row is None or not row["newest"]:
-            return "warframe.market has not been asked yet."
-        return f"Prices from warframe.market, last checked {row['newest']} UTC."
+    def _price_max_age(self) -> float:
+        """How long a price is current, from the page's configuration."""
+        from wft.market import client as market
 
-    def _lookup_plan(self, uniques: list[str]):
+        return market.price_max_age(getattr(self, "cfg", None))
+
+    def _market_age_note(self, uniques: list[str]) -> str:
+        """When the prices of these rows were checked.
+
+        Of these rows and not of the newest price stored: any other page, and
+        the reward screen after every run, stores prices too, and "today" over
+        prices of last week would be a wrong date.
+        """
+        from wft import trading
+        from wft.market import client as market
+
+        hours = self._price_max_age()
+        current, older, old_version = [], 0, 0
+        for slug in {market.slug_for(self.conn, u) for u in uniques} - {None}:
+            price = market.stored_price(self.conn, slug)
+            if price is None:
+                continue
+            if market.cached_price(self.conn, slug, hours) is not None:
+                current.append(price["fetched_at"])
+            elif market.is_from_older_version(self.conn, slug, hours):
+                old_version += 1
+            else:
+                older += 1
+        if not (current or older or old_version):
+            return "warframe.market has not been asked yet."
+        said = []
+        if current:
+            said.append("Prices from warframe.market, checked "
+                        f"{trading.date_span(current)}.")
+        # The rest is named as well: the Trading pages show it with its age, the
+        # Ducats page shows a dash for it.
+        if older:
+            said.append(f"{older} price(s) here are older than "
+                        f"{market.hours_words(hours)}."
+                        if current or old_version else
+                        f"No price here is newer than {market.hours_words(hours)}.")
+        if old_version:
+            said.append(f"{old_version} price(s) here were stored by an older "
+                        "version of the tracker; a lookup asks for them again.")
+        return " ".join(said)
+
+    def _lookup_plan(self, uniques: list[str], max_age_hours: float | None = None):
         """What a lookup would do for these rows: `market.lookup_plan` with the
-        configured age of the item list. The button, its count and the Trading
+        configured age of the item list. A price is current for `max_age_hours`,
+        by default the configured age; "Refresh all prices" passes its shorter
+        one. Both buttons, their counts and tooltips, the fetch and the Trading
         pages' line about parts without a price all read it."""
         from wft.market import client as market
 
-        return market.lookup_plan(self.conn, uniques,
-                                  market.catalogue_max_age(getattr(self, "cfg", None)))
+        return market.lookup_plan(
+            self.conn, uniques, market.catalogue_max_age(getattr(self, "cfg", None)),
+            self._price_max_age() if max_age_hours is None else max_age_hours)
+
+    def _refusal(self) -> str:
+        """Why "Refresh all prices" may not ask now, or "": the market refused a
+        request not long ago."""
+        from wft.market import client as market
+
+        hours = market.pause_hours(getattr(self, "cfg", None))
+        if not market.paused(self.conn, hours):
+            return ""
+        return ("Refreshing is paused: warframe.market refused a request less "
+                f"than {market.hours_words(hours)} ago.")
+
+    @staticmethod
+    def _cost(plan) -> str:
+        """What the pending requests of a plan take, for a tooltip."""
+        count = len(plan.pending)
+        return (f"{count} request(s) at two a second — about "
+                f"{max(1, round(count * 0.5))} second(s).")
+
+    @staticmethod
+    def _list_first(plan) -> str:
+        """The tooltip's sentence about the item list, or ""."""
+        if not plan.catalogue:
+            return ""
+        # The parts the stored item list does not know: the list is asked for
+        # once first, and a part it still lacks then is not traded there and
+        # costs no request.
+        return (f" First fetches warframe.market's item list once: "
+                f"{len(plan.unknown)} part(s) are not in the stored one.")
+
+    def _except_older(self, plan, max_age_hours: float) -> str:
+        """The tooltip's exception from "is not asked again", or "": the recent
+        prices an older version stored, which this plan asks for all the same."""
+        from wft.market import client as market
+
+        count = sum(market.is_from_older_version(
+                        self.conn, market.slug_for(self.conn, unique), max_age_hours)
+                    for unique in plan.pending
+                    if plan.states[unique] == market.ASK)
+        return (f", except {count} that an older version of the tracker stored"
+                if count else "")
 
     def _market_row(self, uniques: list[str], key: str) -> QWidget:
-        """The lookup button and what it will cost, for one section.
+        """The two lookup buttons and what they will cost, for one section.
 
         Never fetches on opening the page: prices are somebody else's server,
         and a page that asks on sight spends a request every time it is built.
@@ -48,48 +168,86 @@ class MarketLookup:
         does not say it is about to take half a minute is a button that gets
         pressed once.
         """
+        button = self._lookup_button(uniques, key)
+        again = self._refresh_button(uniques, key)
+        note = QLabel(self._market_age_note(uniques))
+        note.setWordWrap(True)  # 870px unwrapped: the page ran sideways at 20pt
+        note.setStyleSheet(f"color: {theme.TEXT_DIM};")
+        self._market_widgets[key] = MarketRow(button, note, again)
+        holder = QWidget()
+        # As tall as the lines need, and no taller (as `FilterChips`).
+        holder.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
+        row = _LookupFlow(holder)
+        for widget in (button, again, note):
+            row.addWidget(widget)
+        return holder
+
+    def _lookup_button(self, uniques: list[str], key: str) -> QPushButton:
+        """"Look up platinum prices (n)": the prices that are not current."""
         from wft.market import client as market
 
-        plan = self._lookup_plan(uniques)
+        max_age = self._price_max_age()
+        plan = self._lookup_plan(uniques, max_age)
         pending = plan.pending
-        row = QHBoxLayout()
         button = QPushButton(
             f"Look up platinum prices ({len(pending)})" if pending
             else "Platinum prices are current")
         button.setEnabled(bool(pending))
-        note = QLabel(self._market_age_note())
-        note.setWordWrap(True)  # 870px unwrapped: the page ran sideways at 20pt
-        note.setStyleSheet(f"color: {theme.TEXT_DIM};")
         if pending:
-            tip = (f"{len(pending)} request(s) at two a second — about "
-                   f"{max(1, round(len(pending) * 0.5))} second(s). Prices "
-                   f"fetched in the last {market.FRESH_HOURS} hours are not "
-                   f"asked again.")
-            if plan.catalogue:
-                # The parts the stored item list does not know: the list is
-                # asked for once first, and a part it still lacks then is not
-                # traded there and costs no request.
-                tip += (f" First fetches warframe.market's item list once: "
-                        f"{len(plan.unknown)} part(s) are not in the stored "
-                        f"one.")
-            button.setToolTip(tip)
-        self._market_widgets[key] = (button, note)
-        button.clicked.connect(lambda: self._fetch_prices(pending, key))
-        row.addWidget(button)
-        row.addWidget(note)
-        row.addStretch(1)
-        holder = QWidget()
-        holder.setLayout(row)
-        return holder
+            button.setToolTip(
+                f"{self._cost(plan)} Prices fetched in the last "
+                f"{market.hours_words(max_age)} are not asked again"
+                f"{self._except_older(plan, max_age)}."
+                f"{self._list_first(plan)}")
+        button.clicked.connect(
+            lambda: self._fetch_prices(pending, key, max_age))
+        return button
 
-    def _fetch_prices(self, uniques: list[str], key: str) -> None:
+    def _refresh_button(self, uniques: list[str], key: str) -> QPushButton:
+        """"Refresh all prices (n)": the current prices as well, unless they
+        were checked a moment ago. The same lookup with a shorter age."""
+        from wft.market import client as market
+
+        min_age = market.refresh_min_age(getattr(self, "cfg", None))
+        plan = self._lookup_plan(uniques, min_age)
+        pending, refusal = plan.pending, self._refusal()
+        button = QPushButton(f"Refresh all prices ({len(pending)})")
+        button.setEnabled(bool(pending) and not refusal)
+        if refusal:
+            tip = refusal
+        elif pending:
+            tip = (f"{self._cost(plan)} Asks again although a price counts as "
+                   f"current for {market.hours_words(self._price_max_age())}; "
+                   f"one checked less than {market.hours_words(min_age)} ago "
+                   f"is left alone{self._except_older(plan, min_age)}."
+                   f"{self._list_first(plan)}")
+        elif market.CURRENT in plan.states.values():
+            tip = ("Every price here was checked less than "
+                   f"{market.hours_words(min_age)} ago.")
+        else:
+            tip = "Nothing here is traded on warframe.market."
+        button.setToolTip(tip)
+        button.clicked.connect(
+            lambda: self._fetch_prices(pending, key, min_age, again=True))
+        return button
+
+    def _fetch_prices(self, uniques: list[str], key: str, max_age_hours: float,
+                      again: bool = False) -> None:
         """Ask the market for these rows, one at a time, and stop when told.
 
-        Synchronous on purpose: the throttle in the client is the whole safety
-        argument, and a thread pool around it would be a second place where
-        the interval could be got wrong. An earlier attempt to measure a rate
-        limit on a Warframe service locked this user out of the game, so this
-        path stays the only one and stays slow.
+        A price younger than `max_age_hours` is not asked for. `again` is
+        "Refresh all prices": its button becomes Stop, and the pause after a
+        refusal holds for it, also when that came after the page was built. A
+        refusal that comes while this runs ends either button's run, whoever
+        got it: the reward screen asks from a thread of its own, and another
+        page can run its own lookup inside this one.
+
+        Synchronous on purpose: one request after the other is all the rate
+        allows, so threads would gain nothing here. The interval itself is
+        kept by the client, for these buttons and the reward screen's lookup
+        together, whichever thread asks. An earlier attempt to measure a
+        rate limit on a Warframe service locked a player out of the game, so
+        both stay slow.
 
         What the parts list adds is length. Four dozen requests at two a
         second is half a minute, which is too long to be unstoppable - so the
@@ -100,35 +258,93 @@ class MarketLookup:
         from PySide6.QtWidgets import QApplication
         from wft.market import client as market
 
-        button, note = self._market_widgets[key]
+        refused_before = market.last_refusal()
+
+        def may_ask() -> bool:
+            """Whether the next request may go: asked right before each one,
+            with every click taken in that came during the wait for its turn."""
+            QApplication.processEvents()         # paints the progress line
+            market.wait_for_turn()
+            QApplication.processEvents()
+            if self._stop_fetch:
+                return False
+            refusal = self._refusal() if again else ""
+            if not refusal and market.last_refusal() != refused_before:
+                refusal = ("Stopped: warframe.market refused a request in the "
+                           "meantime.")
+            if refusal:
+                raise market.MarketRefused(refusal)
+            return True
+
+        row = self._market_widgets[key]
+        button, note = (row.again if again else row.button), row.note
         self._stop_fetch = False
+        # One lookup at a time: a second one started from inside this loop
+        # would rebuild the page under it.
+        for other in self._market_widgets.values():
+            for widget in (other.button, other.again):
+                widget.setEnabled(widget is button)
+        # As wide as before: a narrower button would move to another line of the
+        # row, away from the pointer that may want to stop it.
+        button.setMinimumWidth(button.sizeHint().width())
         button.setText("Stop")
         button.clicked.disconnect()
-        button.clicked.connect(self._stop_fetching)
+        button.clicked.connect(self.stop_fetching)
+        failure = ""
         try:
             # At most one item list per click: after it the list is recent, so
             # the second plan asks for prices only. A part still missing from
             # it is not traded there and is left out of the requests.
-            if self._lookup_plan(uniques).catalogue:
+            if self._lookup_plan(uniques, max_age_hours).catalogue:
                 note.setText("Fetching the market's item list…")
-                QApplication.processEvents()
-                market.refresh_catalogue(self.conn)
-                uniques = self._lookup_plan(uniques).pending
+                if may_ask():
+                    market.refresh_catalogue(self.conn)
+                    uniques = self._lookup_plan(uniques, max_age_hours).pending
             for done, unique in enumerate(uniques, start=1):
-                if self._stop_fetch:
-                    break
                 note.setText(
                     f"Asking warframe.market… {done} of {len(uniques)}")
-                QApplication.processEvents()
-                market.price_for(self.conn, unique, fetch=True)
+                if not may_ask():
+                    break
+                market.price_for(self.conn, unique, fetch=True,
+                                 max_age_hours=max_age_hours)
         except market.MarketError as exc:
-            # Whatever was fetched before the refusal is already stored, so
-            # the page is rebuilt either way and the message survives it.
-            self.refresh()
-            self._market_widgets[key][1].setText(str(exc))
-            return
-        self.refresh()
+            failure = str(exc)
+            if isinstance(exc, market.MarketRefused) and exc.code is not None:
+                hours = market.pause_hours(getattr(self, "cfg", None))
+                failure += f" No refresh for {market.hours_words(hours)}."
+        except Exception as exc:  # noqa: BLE001 - the buttons must come back
+            import traceback
 
-    def _stop_fetching(self) -> None:
-        """Leave the rest of the queue unasked. Nothing already stored is lost."""
+            traceback.print_exc()
+            failure = f"The lookup failed: {type(exc).__name__}: {exc}"
+        # Whatever was fetched before a failure is already stored, so the page
+        # is rebuilt either way and the message survives it.
+        self.refresh()
+        if failure:
+            self._market_widgets[key].note.setText(failure)
+        if failure or self._stop_fetch:
+            self._hold_buttons()
+
+    def _hold_buttons(self) -> None:
+        """Keep the new buttons off for as long as a double click lasts.
+
+        After a run that ended early they still have rows to ask for, and one
+        stands where Stop was. A second, impatient click on Stop that is still
+        on its way would press it and start the next run.
+        """
+        from PySide6.QtWidgets import QApplication
+
+        for row in self._market_widgets.values():
+            for button in (row.button, row.again):
+                if button.isEnabled():
+                    button.setEnabled(False)
+                    # A child of the button, so it goes when the page is rebuilt.
+                    timer = QTimer(button)
+                    timer.setSingleShot(True)
+                    timer.timeout.connect(partial(button.setEnabled, True))
+                    timer.start(QApplication.doubleClickInterval())
+
+    def stop_fetching(self) -> None:
+        """Leave the rest of the queue unasked. Nothing already stored is lost.
+        The Stop button, and `MainWindow` when it is closed."""
         self._stop_fetch = True

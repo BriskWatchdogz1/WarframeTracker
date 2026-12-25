@@ -124,8 +124,37 @@ riven_prices_url = "https://www-static.warframe.com/repos/weeklyRivensPC.json"
 # How old warframe.market's stored item list may be, in hours, before "Look up
 # platinum prices" fetches it again: once per click, and only when a part on
 # the page is missing from it, as a Prime that came out after the last fetch
-# is. A part still missing from a recent list is not traded there.
+# is. A part still missing from a recent list is not traded there. The lookup
+# on the reward screen fetches the list by the same rule.
 market_catalogue_max_age_hours = 24
+
+# How long a price from warframe.market counts as current, in hours. A current
+# one is not asked for again, on any page or on the reward screen, unless you
+# press "Refresh all prices". 168 = 7 days.
+market_price_max_age_hours = 168
+
+# How old a price has to be, in hours, before "Refresh all prices" asks for it
+# again although it still counts as current. A younger one is never asked for
+# again, so pressing the button twice sends nothing the second time; only one
+# that version 1.5.2 or older of the tracker stored is. At most
+# market_price_max_age_hours counts.
+market_refresh_min_age_hours = 1
+
+# Look up platinum prices for the rewards on screen when the hotkey is pressed.
+# true or false, without quotes; Settings -> Rewards has a checkbox, a change
+# applies at once.
+market_reward_prices = true
+
+# Seconds one request of that lookup waits for the market to react (the choice
+# timer is about 15). It counts for each step of the request, connecting and
+# reading, so a bad connection can take longer.
+market_reward_timeout_seconds = 5
+
+# Hours the reward screen asks nothing after the market refused a request, and
+# does not ask again for the item list after that failed, or for one listing the
+# market answered with another 4xx error. "Refresh all prices" stays off for as
+# long after a refusal.
+market_pause_hours = 6
 
 [fissures]
 # Which mission types the Fissures page marks as quick (green in the Mission

@@ -7,6 +7,15 @@
 # lines    1 to 6 very short lines
 
 [[release]]
+version = "1.6"
+date = "2026-12-25"
+lines = [
+    "Platinum prices on the reward screen, and in the overlay",
+    "Prices are kept for 7 days, on every page",
+    "Refresh all prices asks the market again when you want it",
+]
+
+[[release]]
 version = "1.5.2"
 date = "2026-12-23"
 lines = [

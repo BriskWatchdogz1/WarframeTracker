@@ -261,10 +261,10 @@ def parts_to_price(conn: sqlite3.Connection, rows: list[Row]) -> list[str]:
 
     Pass the list before the price filter: the filter can only see prices that
     exist, so counting after it would never ask about the parts that have none.
-    Missing and older than `FRESH_HOURS` are asked, one request per slug; the
-    rule is `market.unpriced`, the same the Ducats page counts with. Parts the
-    stored item list does not know have no slug yet and are not in this list;
-    the button counts them through `market.lookup_plan`.
+    Those without a current price are asked, one request per slug; the rule is
+    `market.unpriced`, by the default age of a price. Parts the stored item
+    list does not know have no slug yet and are not in this list; the button
+    counts them through `market.lookup_plan`.
     """
     uniques = market.unpriced(conn, [r.part_unique for r in rows])
     return [market.slug_for(conn, u) for u in uniques]
@@ -315,11 +315,16 @@ def _local_date(stamp: str | None, tz: dt.tzinfo | None = None) -> dt.date | Non
 
 
 def price_dates(rows: list[Row], tz: dt.tzinfo | None = None) -> str:
-    """The day the shown prices were checked: "2026-10-21", or the span
-    "2026-10-18 to 2026-10-21"; "" when no row has a price. Local dates (`tz`
-    None is the machine's time zone) of the stored UTC times."""
-    days = sorted({d for r in rows if r.sell_min is not None
-                   if (d := _local_date(r.price_at, tz)) is not None})
+    """The day the shown prices were checked, as `date_span`; "" when no row
+    has a price."""
+    return date_span([r.price_at for r in rows if r.sell_min is not None], tz)
+
+
+def date_span(stamps: list[str | None], tz: dt.tzinfo | None = None) -> str:
+    """The day of the stored UTC times: "2026-10-21", or the span
+    "2026-10-18 to 2026-10-21"; "" without any. Local dates (`tz` None is the
+    machine's time zone)."""
+    days = sorted({d for s in stamps if (d := _local_date(s, tz)) is not None})
     if not days:
         return ""
     if days[0] == days[-1]:
@@ -330,7 +335,7 @@ def price_dates(rows: list[Row], tz: dt.tzinfo | None = None) -> str:
 class PriceGaps(NamedTuple):
     to_ask: int      # no price, and "Look up platinum prices" asks for one
     untraded: int    # not on warframe.market, by a recent item list
-    no_seller: int   # asked within FRESH_HOURS, nobody was selling
+    no_seller: int   # asked recently enough to be current, nobody was selling
 
 
 def price_gaps(rows: list[Row], plan: market.LookupPlan) -> PriceGaps:

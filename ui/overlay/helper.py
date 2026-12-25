@@ -28,13 +28,19 @@ Tracker to helper (`{"cmd": ...}`):
   covers exactly), `tiles` (the cards as fractions of the window, `[x, y, w, h]`
   each), `best` (index of the recommended card or null), `headline` (the words
   for "nothing to take", used when `best` is null), `lines` (per card a list of
-  up to 3 info lines), `picked` (index of the card the player chose, or null;
+  up to 4 info lines), `picked` (index of the card the player chose, or null;
   that card gets a tick), `look` (`frame` and `text`, each "#rrggbb"; anything
   that is not a colour is the red-green default), `token` (a number
   the helper hands back). The window
-  is click-through and takes no focus, always.
+  is click-through and takes no focus, always. `reserve` is per card a text or
+  null: the box behind that card's lines is never narrower than this text needs,
+  whatever the lines say.
 * `reward_pick` with `picked` (index or null): set or clear the tick of a shown
   overlay. `reward_hide`.
+* `reward_lines` with `token` and `lines` (as in `reward_show`): replace the
+  info lines of the shown overlay of that token, and nothing else about it;
+  the `reserve` of its `reward_show` stays.
+  Ignored for any other token and while no overlay is shown.
 
 Helper to tracker (`{"type": ...}`):
 
@@ -43,7 +49,7 @@ Helper to tracker (`{"type": ...}`):
   `lock`, `cancel`, `style`, `hello`). A `lock` is the one the user made (Enter,
   double click, the Lock button): the tracker stores that position.
 * `reward`: the reward overlay's state, `shown` (bool), `reason` (`show`, `pick`,
-  `hide`), `token` (of the last `reward_show`), `picked`.
+  `lines`, `hide`), `token` (of the last `reward_show`), `picked`.
 * `error` with `message`.
 
 The helper ends when the connection to the tracker ends, so a tracker that
@@ -285,6 +291,7 @@ class RewardWindow(QWidget):
         self.best: int | None = None
         self.headline: str | None = None
         self.lines: list = []
+        self.reserve: list = []
         self.picked: int | None = None
         self.look: dict = drawing.merge_look(None)
 
@@ -296,9 +303,9 @@ class RewardWindow(QWidget):
         for tile in command.get("tiles") or []:
             x, y, w, h = (float(value) for value in tile)
             tiles.append((x, y, w, h))
-        lines = [[str(line) for line in (card or [])][:3]
-                 for card in (command.get("lines") or [])]
-        self.tiles, self.lines = tiles, lines
+        self.tiles, self.lines = tiles, _card_lines(command.get("lines"))
+        self.reserve = [str(text) if text else None
+                        for text in command.get("reserve") or []]
         self.best = _index(command.get("best"), len(tiles))
         self.picked = _index(command.get("picked"), len(tiles))
         self.look = drawing.merge_look(command.get("look"))
@@ -318,6 +325,14 @@ class RewardWindow(QWidget):
         self.update()
         self.changed.emit("pick")
 
+    def set_lines(self, token, lines) -> None:
+        """Other info lines for the overlay that is up; the rest stays."""
+        if not self.shown_ or token != self.token:
+            return
+        self.lines = _card_lines(lines)
+        self.update()
+        self.changed.emit("lines")
+
     def hide_rewards(self) -> None:
         was = self.shown_
         self.shown_ = False
@@ -328,8 +343,14 @@ class RewardWindow(QWidget):
     def paintEvent(self, _event) -> None:  # noqa: N802 - Qt override
         painter = QPainter(self)
         drawing.draw_rewards(painter, self.rect(), self.tiles, self.best, self.headline, self.lines, self.picked,
-                             self.look)
+                             self.look, self.reserve)
         painter.end()
+
+
+def _card_lines(lines) -> list:
+    """The info lines of a command: a list of texts per card."""
+    return [[str(line) for line in (card or [])][:drawing.MAX_LINES]
+            for card in (lines or [])]
 
 
 def _index(value, count: int) -> int | None:
@@ -394,6 +415,8 @@ class Controller(QObject):
                 self.rewards.show_rewards(command)
             elif name == "reward_pick":
                 self.rewards.pick(command.get("picked"))
+            elif name == "reward_lines":
+                self.rewards.set_lines(command.get("token"), command.get("lines"))
             elif name == "reward_hide":
                 self.rewards.hide_rewards()
             elif name == "quit":
