@@ -10,6 +10,8 @@ from typing import Any, Callable
 
 from PySide6.QtCore import QThread, Signal
 
+from wft import logfile
+
 
 class TaskWorker(QThread):
     """Runs one callable on a worker thread.
@@ -69,9 +71,7 @@ class TaskWorker(QThread):
         try:
             result = self._fn(*self._args, **extras, **self._kwargs)
         except Exception as exc:  # noqa: BLE001 - surface every failure to the UI
-            import traceback
-
-            traceback.print_exc()
+            logfile.exception(f"task {getattr(self._fn, '__name__', '?')} failed")
             self.failed.emit(f"{type(exc).__name__}: {exc}")
             return
         self.finished_ok.emit(result)

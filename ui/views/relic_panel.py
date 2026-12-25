@@ -488,6 +488,8 @@ class RelicPanel(QWidget):
         Read fresh each time the page goes idle rather than cached: a run just
         finished, so the shelf and the gaps it fills have both just changed.
         """
+        from html import escape
+
         from wft.data import db as dbq
         from wft.relic import openings as openings_mod
 
@@ -511,11 +513,12 @@ class RelicPanel(QWidget):
         else:
             lines = []
             for entry in ranked:
-                wants = ", ".join(name for name, _r, _c in entry.wanted[:2])
+                # Rich text: the names come from the export.
+                wants = escape(", ".join(name for name, _r, _c in entry.wanted[:2]))
                 vault = (f"  <span style='color:{theme.VAULTED}'>vaulted</span>"
                          if entry.vaulted else "")
                 lines.append(
-                    f"<b>{entry.name}</b> ×{entry.held}{vault}<br>"
+                    f"<b>{escape(entry.name)}</b> ×{entry.held}{vault}<br>"
                     f"<span style='color:{theme.GOOD}'>"
                     f"{openings_mod.percent(entry.expected)}</span> "
                     f"chance of a part you need · <span style='color:{theme.TEXT_DIM}'>"
@@ -574,12 +577,14 @@ class RelicPanel(QWidget):
         if not rows:
             return ("Nothing is close to finished. Import your inventory and "
                     "this fills itself in.")
+        from html import escape
+
         lines = []
         for name, held, total, missing in rows:
             lines.append(
-                f"<b>{name}</b> "
+                f"<b>{escape(name)}</b> "
                 f"<span style='color:{theme.WARN}'>{held}/{total}</span><br>"
-                f"<span style='color:{theme.TEXT_DIM}'>{missing}</span>")
+                f"<span style='color:{theme.TEXT_DIM}'>{escape(missing)}</span>")
         return "<br><br>".join(lines)
 
     def _set_stale(self, stale: bool):
@@ -907,38 +912,25 @@ class RelicPanel(QWidget):
         self.verdict_banner.setVisible(False)
         self._show_kept(result)
 
+        # The prices already known count from the first moment.
+        if result.verdict is not None and result.prices is not None:
+            read_as = result.verdict.headline
+            result.verdict = reward_prices.ranked_with(result.verdict,
+                                                       result.prices)
+            if result.verdict.headline != read_as:
+                # The reading logged its own line before any price was known.
+                self.log_line.emit("rewards: a stored platinum price changed the "
+                                   f"recommendation, now {result.verdict.headline}")
         verdict = result.verdict
-        if verdict is not None and verdict.best is not None:
-            # One colour for one statement. The banner said it in the accent,
-            # the card said it again in green, and the card's border was green
-            # too - three marks for one recommendation, which is the thing the
-            # left-edge motif exists to stop. "Take this" is a judgement, so it
-            # wears the judgement colour.
-            self._show_verdict(banner_text(verdict), theme.GOOD, verdict.headline)
-        elif verdict is not None and verdict.rewards:
-            # Something was read and nothing could be recommended. Saying so is
-            # the answer; leaving the banner blank makes the user hunt for a
-            # green border that is not there.
-            self._show_verdict(banner_text(verdict), theme.JUNK,
-                               verdict.headline)
+        self._show_answer(verdict)
         for index, card in enumerate(self.cards):
             if verdict is None or index >= len(verdict.rewards):
                 card.setVisible(False)
                 self.pick_buttons[index].setVisible(False)
                 continue
-            reward = verdict.rewards[index]
-            # `best` is None when nothing was identified; no card is then
-            # highlighted and the panel shows its failure state instead of a
-            # confident pointer at an unreadable tile.
-            is_best = verdict.best is not None and reward.position == verdict.best.position
-            is_alt = verdict.alternative is not None and reward.position == verdict.alternative.position
-            card.set_reward(reward, is_best, is_alt,
-                            reward_prices.line(reward, result.prices))
-            card.show_picture(self._picture_connection(), reward,
-                              is_best or is_alt)
+            self._fill_card(card, verdict.rewards[index], verdict, result.prices)
             card.setVisible(True)
             card.appear(index)
-
 
         # A result arriving on top of an unanswered one is the moment the
         # chance is lost, so it is the moment to say so.
@@ -989,6 +981,32 @@ class RelicPanel(QWidget):
                 + (f"  Saw: {readings[0][:40]!r}" if readings else ""))
 
         self.log_line.emit(verdict.headline if verdict else "nothing recognised")
+
+    def _show_answer(self, verdict) -> None:
+        """The banner of a verdict: what to take, or that nothing is worth it."""
+        if verdict is not None and verdict.best is not None:
+            # One colour for one statement. The banner said it in the accent,
+            # the card said it again in green, and the card's border was green
+            # too - three marks for one recommendation, which is the thing the
+            # left-edge motif exists to stop. "Take this" is a judgement, so it
+            # wears the judgement colour.
+            self._show_verdict(banner_text(verdict), theme.GOOD, verdict.headline)
+        elif verdict is not None and verdict.rewards:
+            # Something was read and nothing could be recommended. Saying so is
+            # the answer; leaving the banner blank makes the user hunt for a
+            # green border that is not there.
+            self._show_verdict(banner_text(verdict), theme.JUNK,
+                               verdict.headline)
+
+    def _fill_card(self, card, reward, verdict, prices) -> None:
+        # `best` is None when nothing was identified; no card is then
+        # highlighted and the panel shows its failure state instead of a
+        # confident pointer at an unreadable tile.
+        is_best = verdict.best is not None and reward.position == verdict.best.position
+        is_alt = verdict.alternative is not None and reward.position == verdict.alternative.position
+        card.set_reward(reward, is_best, is_alt,
+                        reward_prices.line(reward, prices))
+        card.show_picture(self._picture_connection(), reward, is_best or is_alt)
 
     # -- triggering ------------------------------------------------------
     def trigger(self):
@@ -1076,17 +1094,47 @@ class RelicPanel(QWidget):
 
     def _price_answer(self, answer) -> None:
         """Put what the lookup knows by now under the cards, here and in the
-        overlay. The recommendation and everything else stay as they are."""
+        overlay, and rank again with it: a price can change the recommendation
+        as long as nothing was chosen."""
         result = self._price_result
         if (answer.press != self._press or result is None
                 or answer.prices == result.prices):
             return
         result.prices = answer.prices
+        changed = self._rank_again(result)
         for card, reward in zip(self.cards, result.verdict.rewards):
-            card.set_price(reward_prices.line(reward, result.prices))
+            if changed:
+                self._fill_card(card, reward, result.verdict, result.prices)
+            else:
+                card.set_price(reward_prices.line(reward, result.prices))
         if self.overlay is not None and self._overlay_result is result:
-            self.overlay.update_lines(self._overlay_token,
-                                      overlay_args(result)["lines"])
+            args = overlay_args(result)
+            self.overlay.update_lines(self._overlay_token, args["lines"],
+                                      args["best"] if changed else None)
+
+    def _rank_again(self, result: TriggerResult) -> bool:
+        """Rank the reading on screen with the prices known now. True when the
+        recommendation changed, which the banner and the log then say. Never
+        after a choice: a button, a typed name, or a click in the game that is
+        still to be booked."""
+        if self._answered or (self.overlay is not None
+                              and self._overlay_result is result
+                              and self.overlay.choice_pending):
+            return False
+
+        def marked(verdict):
+            return [reward and reward.position
+                    for reward in (verdict.best, verdict.alternative)]
+
+        verdict = reward_prices.ranked_with(result.verdict, result.prices)
+        if marked(verdict) == marked(result.verdict):
+            return False
+        result.verdict = verdict
+        self._show_answer(verdict)
+        self._last_shown_best = verdict.best.name if verdict.best else None
+        self.log_line.emit("rewards: a platinum price changed the "
+                           f"recommendation, now {verdict.headline}")
+        return True
 
     def _show_overlay(self, result: TriggerResult, picked: int | None = None) -> bool:
         """Draw this reading over the game. True when that was asked of the

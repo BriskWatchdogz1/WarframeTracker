@@ -735,6 +735,28 @@ check(dbq.is_kept(mag, "W:magnus") and not dbq.is_kept(mag, "W:other"),
 del data["kept"]
 backup.restore(mag, data)
 check(not dbq.is_kept(mag, "W:magnus"), "restoring an old backup keeps the marks")
+
+# A damaged backup changes nothing, also not at the next commit.
+good = backup.export_holdings(mag)
+check(good["items"], "the damaged-backup check has nothing to lose")
+for label, key, rows in (("a row without its identifier", "parts", [{"x": 1}]),
+                         ("a count that is no number", "items",
+                          [{"item_unique": "W:magnus", "count": "many"}]),
+                         ("a list that is none", "kept", 3),
+                         ("a row the database refuses", "relics",
+                          [{"relic_unique": "R:x", "count": 1, "updated_at": None}])):
+    try:
+        backup.restore(mag, dict(good, **{key: rows}))
+    except ValueError:
+        pass
+    else:
+        check(False, f"{label}: restored")
+    mag.commit()
+    after = backup.export_holdings(mag)
+    check(all(after[k] == good[k] for k in ("parts", "items", "relics", "kept")),
+          f"{label}: the inventory changed")
+check(backup.counts(dict(good, counts={"items": 999}))["items"] == len(good["items"]),
+      "the counts of a backup are not counted from its rows")
 for c in (lex, mag, mst, two, root):
     c.close()
 

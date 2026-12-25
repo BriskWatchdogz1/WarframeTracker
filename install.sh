@@ -50,7 +50,7 @@ APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 DESKTOP_FILE="$APPS_DIR/warframe-tracker.desktop"
 BIN_DIR="$HOME/.local/bin"
 LINKS=(wf wf-gui)
-USER_NAME="${USER:-$(id -un)}"
+USER_NAME=$(id -un)
 #: Set when the hotkey cannot work yet because the login session predates the
 #: membership of the `input` group; the closing text says so.
 NEEDS_RELOGIN=
@@ -278,9 +278,10 @@ close_processes() {
 # The desktop's trash, through Qt as the program's own reset uses it; the
 # packages step has installed PySide6 by now. Qt does not create the data
 # folder the trash lives in, and the menu entry goes there next anyway.
+# -I: nothing from the current folder or PYTHONPATH is imported.
 to_trash() {
     mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}"
-    python3 -c '
+    python3 -I -c '
 import sys
 from PySide6.QtCore import QFile
 result = QFile.moveToTrash(sys.argv[1])
@@ -387,8 +388,9 @@ finish() {
     if [ -f "$ROOT/PATCHNOTES.pdf" ]; then
         say "What changed in this version is in PATCHNOTES.pdf."
     fi
-    say "If something does not work, run 'wf doctor' in a terminal and send the whole"
-    say "output to whoever gave you the tool, or to the place you downloaded it from."
+    say "If something does not work, run 'wf doctor' in a terminal to see what is"
+    say "missing. 'wf report' writes one file to send to whoever gave you the tool,"
+    say "or to the place you downloaded it from."
 }
 
 main "$@"

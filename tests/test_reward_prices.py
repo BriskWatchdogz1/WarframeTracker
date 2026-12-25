@@ -654,6 +654,13 @@ seen.clear()
 check(RP.look_up(cfg, 8, uniques, value=seen.append).prices == got.prices
       and not calls and seen[0].prices == got.prices,
       f"a second press: {paths()}, first answer {seen[:1]}")
+# Stored prices are there before the lookup, without a request.
+known = RP.initial(cards, cfg)
+check(known == got.prices and not calls,
+      f"stored prices before the lookup: {known}, asked {paths()}")
+aged(conn, "a", 24 * 8)
+check(RP.initial(cards, cfg)["P:a"] == RP.RewardPrice(RP.WAITING),
+      "a price that is not current was shown and counted")
 conn.close()
 
 fresh_start()
@@ -978,6 +985,17 @@ verdict = S.Verdict([part, *forma, unread], None, None, "")
 cfg = config_mod.load()
 check(RP.initial(verdict, cfg) == {"P:a": WAITING} and RP.initial(None, cfg) is None,
       f"before the first answer: {RP.initial(verdict, cfg)}")
+
+# -- one value for the card and the ranking, and the stored prices at once
+for state in (WAITING, RP.RewardPrice(RP.NO_SELLER), RP.RewardPrice(RP.UNTRADED),
+              RP.RewardPrice(RP.UNREACHABLE), RP.RewardPrice(RP.PAUSED)):
+    check(RP.platinum_of(part, {"P:a": state}) is None,
+          f"{state.state} counts as a price")
+check(RP.platinum_of(part, {"P:a": RP.RewardPrice(RP.PRICED, 45)}) == 45
+      and RP.platinum_of(part, None) is None and RP.platinum_of(part, {}) is None
+      and all(RP.platinum_of(card, {"P:a": RP.RewardPrice(RP.PRICED, 45)}) is None
+              for card in (*forma, unread)),
+      "the value the ranking reads is not the number of the line")
 cfg.override("sources.market_reward_prices", False)
 check(RP.initial(verdict, cfg) is None, "switched off, and prices all the same")
 

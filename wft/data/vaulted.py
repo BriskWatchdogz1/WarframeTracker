@@ -25,15 +25,21 @@ from __future__ import annotations
 import html
 import os
 import re
-import shutil
 import sqlite3
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from wft import net
 from wft.config import Config
 from wft.data.publicexport import USER_AGENT, TIMEOUT
+
+#: The largest page read; DE's is about 5 MiB.
+MAX_BYTES = 64 << 20
+#: A refused page is kept for looking at, but not at any size: the real page is
+#: about 5 MB (2026-12), and it would be written anew every day.
+MAX_REJECTED_BYTES = 16 << 20
 
 #: The section listing what each relic contains. Every other section is a
 #: reward table, and a relic named in one of those drops somewhere.
@@ -41,9 +47,12 @@ CONTENTS_SECTION = "relicRewards"
 #: Without these two the page is not the page this parser was written for.
 REQUIRED_SECTIONS = ("missionRewards", CONTENTS_SECTION)
 
-_HEADING = re.compile(r'<h3\s+id="([^"]+)"[^>]*>', re.I)
-_CELL = re.compile(r"<(td|th)\b[^>]*>(.*?)</\1>", re.S | re.I)
-_TAG = re.compile(r"<[^>]+>")
+# No pattern here may look past the next "<": a page of unclosed tags took
+# time growing with the square of its size, with the interface waiting.
+_HEADING = re.compile(r'<h3\s+id="([^"<>]+)"[^<>]*>', re.I)
+_CELL_OPEN = re.compile(r"<(td|th)\b[^<>]*>", re.I)
+_CELL_CLOSE = re.compile(r"</(td|th)>", re.I)
+_TAG = re.compile(r"<[^<>]+>")
 # "Axi A21 Relic", "Axi A21 Relic (Radiant)" - Elite Sanctuary Onslaught drops
 # them refined - "Requiem Eterna Relic", "Requiem Iii Relic (Intact)". Exactly
 # two words before "Relic", so an event mission called "Help Clem Retrieve The
@@ -86,8 +95,25 @@ def normalise(name: str) -> str:
 
 
 def _cells(block: str):
-    for tag, inner in _CELL.findall(block):
-        yield tag.lower(), " ".join(html.unescape(_TAG.sub("", inner)).split())
+    """(tag, text) of every cell: from an opening td or th to the next closing
+    one of the same kind. What lies inside a cell opens no other one."""
+    closers: dict[str, list[tuple[int, int]]] = {"td": [], "th": []}
+    for match in _CELL_CLOSE.finditer(block):
+        closers[match.group(1).lower()].append(match.span())
+    upto = {"td": 0, "th": 0}
+    done = 0
+    for opening in _CELL_OPEN.finditer(block):
+        if opening.start() < done:
+            continue
+        tag = opening.group(1).lower()
+        ends = closers[tag]
+        while upto[tag] < len(ends) and ends[upto[tag]][0] < opening.end():
+            upto[tag] += 1
+        if upto[tag] == len(ends):
+            continue
+        start, done = ends[upto[tag]]
+        inner = block[opening.end():start]
+        yield tag, " ".join(html.unescape(_TAG.sub("", inner)).split())
 
 
 def parse(text: str) -> DropTables:
@@ -228,9 +254,12 @@ def apply_tables(connection: sqlite3.Connection, tables: DropTables,
 def _download(url: str, target: Path) -> str:
     """Fetch the page into `target`; return when, in UTC."""
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=TIMEOUT) as response, \
+    with net.recorded(url, "drop table") as made, \
+            urllib.request.urlopen(request, timeout=TIMEOUT) as response, \
             open(target, "wb") as handle:
-        shutil.copyfileobj(response, handle)
+        body = net.read_capped(response, MAX_BYTES)
+        made.got(response, body)
+        handle.write(body)
         handle.flush()
         os.fsync(handle.fileno())
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -257,6 +286,16 @@ def _kept(cfg: Config) -> str:
             + (f"(last refreshed {stamp} UTC)" if stamp else "(never refreshed)"))
 
 
+def partial_path(target: Path) -> Path:
+    """Where the page is downloaded to before it is accepted."""
+    return target.with_name(target.name + ".part")
+
+
+def rejected_path(target: Path) -> Path:
+    """Where a refused page is kept."""
+    return target.with_name(target.stem + ".rejected" + target.suffix)
+
+
 def apply(cfg: Config, report: list[str] | None = None) -> dict[str, int]:
     """Download the drop tables, keep the page, write vault status.
 
@@ -276,8 +315,8 @@ def apply(cfg: Config, report: list[str] | None = None) -> dict[str, int]:
         raise DropTableError(f"there is no database at {cfg.db_path} yet - run a full update")
 
     target = cfg.droptables_path
-    partial = target.with_name(target.name + ".part")
-    rejected = target.with_name(target.stem + ".rejected" + target.suffix)
+    partial = partial_path(target)
+    rejected = rejected_path(target)
     try:
         try:
             fetched_at = _download(url, partial)
@@ -293,8 +332,14 @@ def apply(cfg: Config, report: list[str] | None = None) -> dict[str, int]:
             connection.close()
     except (DropTableError, OSError, sqlite3.Error) as exc:
         if partial.exists():
-            os.replace(partial, rejected)
-            notes.append(f"the refused page is kept as {rejected}")
+            size = partial.stat().st_size
+            if size <= MAX_REJECTED_BYTES:
+                os.replace(partial, rejected)
+                notes.append(f"the refused page is kept as {rejected}")
+            else:
+                partial.unlink()
+                notes.append(f"the refused page ({size} bytes) is too large to "
+                             f"be kept")
         raise DropTableError(f"{exc} - {_kept(cfg)}") from exc
 
     notes.append(f"drop tables kept at {target}"

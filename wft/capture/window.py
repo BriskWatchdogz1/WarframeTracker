@@ -311,16 +311,21 @@ OWN_CLASS = "warframe-tracker"
 def is_game(wm_class: str, title: str, window_class: str) -> bool:
     """Whether a window with this class and title is the game.
 
-    Matched case-insensitively on class or title. A substring rather than an
-    exact class on purpose: the class Proton reports has varied between
-    versions, and the configured value is meant to be something the user can
-    read off `xprop` and paste in. Shared by find_game() and the hotkey's focus
-    check, so the two cannot disagree about what the game is.
+    Case-insensitive. The configured value counts as a part of the class, or as
+    the whole title. A substring of the class on purpose: the class Proton
+    reports has varied between versions, and the value is meant to be something
+    the user can read off `xprop` and paste in. Never a part of the title: a
+    browser showing a wiki page about the game carries its name there, and a
+    press of the hotkey would read, and keep, that window. Under Steam the
+    class is the app id and the title is "Warframe", which the whole-title rule
+    covers. Shared by find_game() and the hotkey's focus check, so the two
+    cannot disagree about what the game is. The focus check hands over the
+    title as `xprop` prints it, in quotes.
     """
     if OWN_CLASS in wm_class.lower():
         return False
     needle = window_class.lower()
-    return needle in wm_class.lower() or needle in title.lower()
+    return needle in wm_class.lower() or title.strip().strip('"').lower() == needle
 
 
 def find_game(window_class: str, display=None) -> Window | None:

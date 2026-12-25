@@ -318,6 +318,26 @@ check("Ash" in names, "the scan lookup still knows tracked items")
 check("beast" in dbq.NOT_IN_RECORDINGS and "beast" not in dbq.NOT_FOR_MASTERY_CATEGORIES,
       "beast: counted for mastery, never read in a recording")
 
+# --- files a person picks are read to a limit ---------------------------------------
+from wft.data import backup  # noqa: E402
+
+folder = pathlib.Path(tempfile.mkdtemp())
+big = folder / "big.json"
+big.write_bytes(profile_body(("/F/Ash", 900_000)) + b" " * 100)
+kept_limits = mastery.MAX_FILE_BYTES, backup.MAX_BYTES
+mastery.MAX_FILE_BYTES = backup.MAX_BYTES = 50
+for label, reader in (("profile", mastery.load), ("whole profile", mastery.load_profile),
+                      ("backup", backup.read)):
+    try:
+        reader(str(big))
+        check(False, f"{label}: a file above the limit was read")
+    except ValueError as exc:
+        check("larger than" in str(exc), f"{label}: a large file is told as {exc}")
+mastery.MAX_FILE_BYTES, backup.MAX_BYTES = kept_limits
+check(len(mastery.load(str(big))) == 1, "profile: a file under the limit is not read")
+big.unlink()
+folder.rmdir()
+
 print("profile fetch      :", "OK" if not problems else f"{len(problems)} problem(s)")
 for text in problems:
     print("   ", text)

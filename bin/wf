@@ -134,9 +134,8 @@ def cmd_windows(args) -> int:
     windows = cap.list_windows()
     print(f"{len(windows)} viewable X11 window(s):\n")
     for entry in windows:
-        marker = "<- matches config" if configured and (
-            configured.lower() in entry.wm_class.lower()
-            or configured.lower() in entry.title.lower()) else ""
+        marker = "<- matches config" if configured and cap.is_game(
+            entry.wm_class, entry.title, configured) else ""
         print(f"  0x{entry.xid:08x}  {entry.width:5d}x{entry.height:<5d} "
               f"class={entry.wm_class!r:24s} title={entry.title[:30]!r} {marker}")
 
@@ -452,6 +451,14 @@ def cmd_doctor(args) -> int:
     return doctor.main()
 
 
+def cmd_report(args) -> int:
+    """Write the diagnostic report and say where it is."""
+    from wft import report
+
+    print(report.write())
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="wf", description="warframe-tracker")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -510,6 +517,10 @@ def main() -> int:
     check_grid.add_argument("--step", type=float, default=600.0,
                             help="movement step; coarser is faster and enough here")
     check_grid.set_defaults(func=cmd_check_grid)
+
+    report = sub.add_parser(
+        "report", help="write one file for whoever helps you with a fault")
+    report.set_defaults(func=cmd_report)
 
     doctor = sub.add_parser(
         "doctor", help="check packages, permissions and data (read-only)")

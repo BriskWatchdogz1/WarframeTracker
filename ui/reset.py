@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import datetime
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -25,7 +26,12 @@ from pathlib import Path
 from PySide6.QtCore import QFile
 
 from ui import geometry, settings_io, theme
-from wft import logfile
+from wft import logfile, report
+from wft.data import vaulted
+from wft.profile import fetch
+
+#: What an interrupted save of the profile leaves: its name and a random ending.
+_PROFILE_TEMP = re.compile(re.escape(fetch.PROFILE_FILE) + r"\.[a-z0-9_]{8}")
 
 
 def tracker_files(cfg) -> list[Path]:
@@ -45,9 +51,15 @@ def tracker_files(cfg) -> list[Path]:
         *(database.with_name(database.name + suffix)
           for suffix in ("-journal", "-wal", "-shm")),
         data / cfg.droptables_path.name,
+        vaulted.partial_path(data / cfg.droptables_path.name),
+        vaulted.rejected_path(data / cfg.droptables_path.name),
+        data / fetch.PROFILE_FILE,
+        *(sorted(entry for entry in data.iterdir()
+                 if _PROFILE_TEMP.fullmatch(entry.name)) if data.is_dir() else []),
         data / "manifests",
         data / "trading",
         logfile.log_dir(cfg),
+        report.report_dir(cfg),
         Path(theme.cache_dir()),
     ]
     seen: list[Path] = []
@@ -126,4 +138,6 @@ def restart() -> None:
     """
     sys.stdout.flush()
     sys.stderr.flush()
+    # Ended on purpose, and nothing may be written after "Delete everything".
+    logfile.forget_run()
     os.execv(sys.executable, [sys.executable, sys.argv[0]])

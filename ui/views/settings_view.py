@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 from ui import settings_io, theme
 from ui.widgets.elided_label import ElidedLabel
 from ui.widgets.key_picker import KeyPicker
+from ui.widgets.messages import plain
 from wft.data import build as build_mod, publicexport as pe, status as data_status
 from wft.data import db as dbq, reference as reference_mod
 from wft.data import vaulted as vaulted_mod
@@ -393,8 +394,8 @@ class SettingsView(QWidget):
         self._refresh_learned()
         QMessageBox.information(
             self, "Dismissals cleared",
-            f"Forgot {removed} dismissed reading(s). The next import will ask "
-            f"about them again.")
+            plain(f"Forgot {removed} dismissed reading(s). The next import will ask "
+                  f"about them again."))
 
     def _apply_appearance(self):
         name = self.theme_box.currentText()
@@ -447,10 +448,12 @@ class SettingsView(QWidget):
         self.auto_box.toggled.connect(self._set_auto_update)
         v.addWidget(self.auto_box)
         self.auto_label = QLabel("")
+        self.auto_label.setTextFormat(Qt.PlainText)
         self.auto_label.setWordWrap(True)
         self.auto_label.setStyleSheet(theme.text("small", theme.TEXT_DIM))
         v.addWidget(self.auto_label)
         self.fail_label = QLabel("")
+        self.fail_label.setTextFormat(Qt.PlainText)
         self.fail_label.setWordWrap(True)
         self.fail_label.setStyleSheet(f"color: {theme.WARN};")
         self.fail_label.setVisible(False)
@@ -505,6 +508,7 @@ class SettingsView(QWidget):
         row.addStretch(1)
         v.addLayout(row)
         self.update_check_label = QLabel("")
+        self.update_check_label.setTextFormat(Qt.PlainText)
         self.update_check_label.setWordWrap(True)
         v.addWidget(self.update_check_label)
         self.update_checker = update_check.shared(self.cfg)
@@ -708,7 +712,8 @@ class SettingsView(QWidget):
             "4K. The pictures show the whole game window, so your squad's "
             "names are on them. Use them to look back at what was on the "
             "screen, or to measure the reading regions. Old day folders are "
-            "moved to the trash when the program starts.")
+            "moved to the trash when the program starts, but only those that "
+            "hold nothing except these pictures.")
         note.setWordWrap(True)
         note.setStyleSheet(f"color: {theme.TEXT_DIM};")
         grid.addWidget(note, row, 0, 1, 4)
@@ -737,7 +742,7 @@ class SettingsView(QWidget):
         try:
             settings_io.save_value(self.cfg, "capture", key, value)
         except OSError as exc:
-            QMessageBox.warning(self, "Could not save", str(exc))
+            QMessageBox.warning(self, "Could not save", plain(str(exc)))
 
     def _choose_keep_dir(self) -> None:
         import os
@@ -760,7 +765,7 @@ class SettingsView(QWidget):
         try:
             folder.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
-            QMessageBox.warning(self, "Could not open", str(exc))
+            QMessageBox.warning(self, "Could not open", plain(str(exc)))
             return
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
@@ -949,15 +954,70 @@ class SettingsView(QWidget):
         folder_row.addWidget(self.log_folder_btn)
         folder_row.addStretch(1)
         layout.addLayout(folder_row)
+
+        # One file to pass on when something is wrong.
+        self.reports_note = QLabel()
+        self.reports_note.setWordWrap(True)
+        self.reports_note.setTextFormat(Qt.PlainText)
+        self.reports_note.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.reports_note.setStyleSheet(theme.text("small", theme.TEXT_FAINT))
+        layout.addWidget(self.reports_note)
+        report_row = QHBoxLayout()
+        self.report_btn = QPushButton("Create report")
+        self.report_btn.clicked.connect(self._create_report)
+        report_row.addWidget(self.report_btn)
+        self.report_folder_btn = QPushButton("Open reports folder")
+        self.report_folder_btn.clicked.connect(self._open_report_folder)
+        report_row.addWidget(self.report_folder_btn)
+        report_row.addStretch(1)
+        layout.addLayout(report_row)
+        self._report_worker = None
+        self._refresh_reports_note()
         return group
+
+    def _refresh_reports_note(self, written=None) -> None:
+        from wft import report
+        count = len(report.saved(self.cfg))
+        text = (f"Diagnostic reports: {report.report_dir(self.cfg)} "
+                f"({count} saved, the last {report.KEEP} are kept). One text file "
+                f"to pass on when something is wrong; nothing is sent.")
+        if written is not None:
+            text += f"\nWritten: {written.name}"
+        self.reports_note.setText(text)
+
+    def _create_report(self) -> None:
+        from ui.workers.task import TaskWorker
+        from wft import report
+
+        self.report_btn.setEnabled(False)
+        worker = TaskWorker(report.write, self.cfg)
+        worker.finished_ok.connect(self._report_written)
+        worker.failed.connect(self._report_failed)
+        self._report_worker = worker
+        worker.start()
+
+    def _report_written(self, path) -> None:
+        self.report_btn.setEnabled(True)
+        self._refresh_reports_note(path)
+
+    def _report_failed(self, message: str) -> None:
+        self.report_btn.setEnabled(True)
+        QMessageBox.warning(self, "Create report",
+                            plain(f"The report could not be written:\n{message}"))
+
+    def _open_report_folder(self) -> None:
+        from wft import report
+        self._open_folder(report.report_dir(self.cfg))
 
     def _open_log_folder(self):
         from wft import logfile
-        folder = logfile.log_dir(self.cfg)
+        self._open_folder(logfile.log_dir(self.cfg))
+
+    def _open_folder(self, folder):
         try:
             folder.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
-            QMessageBox.warning(self, "Open folder", f"Cannot create {folder}:\n{exc}")
+            QMessageBox.warning(self, "Open folder", plain(f"Cannot create {folder}:\n{exc}"))
             return
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
@@ -980,14 +1040,14 @@ class SettingsView(QWidget):
         try:
             from wft.capture import window as cap
         except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self, "Detection failed", str(exc))
+            QMessageBox.warning(self, "Detection failed", plain(str(exc)))
             return
 
         try:
             windows = cap.list_windows()
         except Exception as exc:  # noqa: BLE001
             QMessageBox.warning(self, "Detection failed",
-                                f"Could not query X11 windows:\n{exc}")
+                                plain(f"Could not query X11 windows:\n{exc}"))
             return
 
         self.detect_list.clear()
@@ -1009,7 +1069,7 @@ class SettingsView(QWidget):
         try:
             settings_io.save_value(self.cfg, "notifications", "enabled", enabled)
         except OSError as exc:
-            QMessageBox.warning(self, "Could not save", str(exc))
+            QMessageBox.warning(self, "Could not save", plain(str(exc)))
 
     def _save_capture_settings(self):
         key = self.hotkey_edit.text().strip()
@@ -1021,21 +1081,21 @@ class SettingsView(QWidget):
         if key and keys.evdev is not None and keys.key_code(key) is None:
             QMessageBox.warning(
                 self, "Not a key name",
-                f"\"{key}\" is not a key name the tool knows (it wants evdev "
-                f"names such as F8, PAUSE or BACKSLASH). Use \"Choose a key…\" "
-                f"and press the key instead.")
+                plain(f"\"{key}\" is not a key name the tool knows (it wants evdev "
+                      f"names such as F8, PAUSE or BACKSLASH). Use \"Choose a key…\" "
+                      f"and press the key instead."))
             return
         try:
             path = settings_io.save_value(
                 self.cfg, "game", "window_class", self.window_class_edit.text().strip())
             settings_io.save_value(self.cfg, "hotkey", "key", key)
         except OSError as exc:
-            QMessageBox.warning(self, "Could not save", str(exc))
+            QMessageBox.warning(self, "Could not save", plain(str(exc)))
             return
         QMessageBox.information(
             self, "Saved",
-            f"Written to {path}.\nThe hotkey and the window class are in use "
-            "from now on; no restart is needed.")
+            plain(f"Written to {path}.\nThe hotkey and the window class are in use "
+                  "from now on; no restart is needed."))
 
     # -- the order of the recommendation -------------------------------------
     #: What a line of the list says, for someone who has never read the code:
@@ -1063,6 +1123,13 @@ class SettingsView(QWidget):
                    "Below \"A piece your collection still needs\" only for "
                    "rewards that add nothing to a set (duplicates, pieces of a "
                    "mastered set); above it for every reward."),
+        "platinum": ("More platinum",
+                     "Below \"A piece your collection still needs\" only for "
+                     "rewards that add nothing to a set; above it for every "
+                     "reward. A price counts once it is known, so the "
+                     "recommendation can still change a moment after the "
+                     "reading. Needs \"Look up platinum prices for the reward "
+                     "screen\"."),
     }
 
     def _prices_group(self) -> QGroupBox:
@@ -1087,7 +1154,7 @@ class SettingsView(QWidget):
             settings_io.save_value(self.cfg, "sources", "market_reward_prices",
                                    enabled)
         except OSError as exc:
-            QMessageBox.warning(self, "Could not save", str(exc))
+            QMessageBox.warning(self, "Could not save", plain(str(exc)))
 
     def _ranking_group(self) -> QGroupBox:
         """In what order the reward screen's options are weighed.
@@ -1308,7 +1375,7 @@ class SettingsView(QWidget):
              "tracker starts again."),
             ("Delete everything...", self._delete_everything,
              "The inventory as above, the settings, the downloaded game data, "
-             "prices and the riven history. The files go to the trash and the "
+             "the saved profile, the log files, the diagnostic reports, prices and the riven history. The files go to the trash and the "
              "tracker starts again as on its first launch."),
         )
         for row, (label, action, text) in enumerate(rows):
@@ -1324,6 +1391,7 @@ class SettingsView(QWidget):
     def _confirm(self, title: str, text: str, action: str) -> bool:
         """Ask once, with Cancel as the default: Enter must not delete."""
         box = QMessageBox(QMessageBox.Warning, title, text, parent=self)
+        box.setTextFormat(Qt.PlainText)
         go = box.addButton(action, QMessageBox.DestructiveRole)
         cancel = box.addButton(QMessageBox.Cancel)
         box.setDefaultButton(cancel)
@@ -1361,7 +1429,7 @@ class SettingsView(QWidget):
                 connection.close()
         except Exception as exc:  # noqa: BLE001 - said, not raised into Qt
             QMessageBox.warning(self, "Nothing deleted",
-                                f"The inventory could not be deleted:\n{exc}")
+                                plain(f"The inventory could not be deleted:\n{exc}"))
             return
         if saved is None:
             where = "There was nothing to back up."
@@ -1372,10 +1440,10 @@ class SettingsView(QWidget):
             where = f"The trash was not available; the backup is at\n{saved[0]}"
         QMessageBox.information(
             self, "Inventory deleted",
-            f"Deleted {removed['owned_parts']} part(s), {removed['owned_items']} "
-            f"item(s) and {removed['owned_relics']} relic(s), and "
-            f"{removed['imports']} import(s) from the history.\n\n{where}\n\n"
-            f"The tracker starts again now.")
+            plain(f"Deleted {removed['owned_parts']} part(s), {removed['owned_items']} "
+                  f"item(s) and {removed['owned_relics']} relic(s), and "
+                  f"{removed['imports']} import(s) from the history.\n\n{where}\n\n"
+                  f"The tracker starts again now."))
         self._restart()
 
     def _delete_everything(self):
@@ -1392,7 +1460,8 @@ class SettingsView(QWidget):
                 "Delete everything?",
                 "This deletes your inventory and mastery, the import history, "
                 "all settings (hotkey, reward regions, theme), the downloaded "
-                "game data, the prices and the riven history. The riven "
+                "game data, the saved profile, the log files, the diagnostic "
+                "reports, the prices and the riven history. The riven "
                 "history cannot be downloaded again: the source only offers "
                 "the current week.\n\n"
                 "The files go to the trash. Recordings and screenshots in your "
@@ -1410,7 +1479,7 @@ class SettingsView(QWidget):
         except Exception as exc:  # noqa: BLE001 - said, not raised into Qt
             QMessageBox.warning(
                 self, "Not everything was deleted",
-                f"{exc}\n\nThe tracker starts again now with what is left.")
+                plain(f"{exc}\n\nThe tracker starts again now with what is left."))
         self._restart()
 
     def _restart(self):

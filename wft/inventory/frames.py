@@ -24,6 +24,7 @@ compensate for (sharpness against speed correlates at -0.014).
 from __future__ import annotations
 
 import math
+import os
 
 from dataclasses import dataclass
 from typing import Iterator
@@ -63,6 +64,67 @@ TRIM_TOP, TRIM_BOTTOM, TRIM_SIDES = 0.03, 0.09, 0.02
 #: crops of the grid alone agree to within a pixel, so the number without the
 #: pane is the trustworthy one.
 MEASURE_WIDTH = 0.68
+
+
+#: The largest picture or video frame that is decoded, in pixels, when the
+#: config says nothing (`[inventory] max_image_pixels`). An 8K screenshot has
+#: 33 million; a PNG of a few KiB can claim hundreds of millions and take
+#: gigabytes to decode.
+MAX_IMAGE_PIXELS = 80_000_000
+
+
+class ImageTooLarge(ValueError):
+    """A picture or video frame over the pixel limit."""
+
+
+def _refuse_over(path: str, width: float, height: float, limit: int) -> None:
+    if width * height > limit:
+        raise ImageTooLarge(
+            f"{os.path.basename(path)} is {int(width)}x{int(height)} pixels, "
+            f"more than the limit of {limit} ([inventory] max_image_pixels "
+            f"in the config).")
+
+
+def picture_fits(path: str, limit: int = MAX_IMAGE_PIXELS) -> bool:
+    """Judge a picture by its header, before anything decodes it.
+
+    True when it may be decoded, False when it is no readable picture;
+    `ImageTooLarge` when it claims more than `limit` pixels.
+    """
+    from PIL import Image
+
+    try:
+        with Image.open(path) as image:
+            width, height = image.size
+    except Image.DecompressionBombError as exc:
+        raise ImageTooLarge(f"{os.path.basename(path)} is too large: {exc}") from exc
+    except (OSError, ValueError, SyntaxError):
+        return False
+    _refuse_over(path, width, height, limit)
+    return True
+
+
+def _video(path: str) -> cv2.VideoCapture:
+    """The one way a recording is opened: by FFmpeg, never by another backend.
+
+    Left to choose, OpenCV fell back to GStreamer, which fetched the address
+    named in a text file called `x.mp4`.
+    """
+    return cv2.VideoCapture(path, cv2.CAP_FFMPEG)
+
+
+def _recording(path: str, limit: int) -> cv2.VideoCapture:
+    """An opened recording whose frames are within `limit`."""
+    capture = _video(path)
+    if not capture.isOpened():
+        raise FileNotFoundError(path)
+    try:
+        _refuse_over(path, capture.get(cv2.CAP_PROP_FRAME_WIDTH),
+                     capture.get(cv2.CAP_PROP_FRAME_HEIGHT), limit)
+    except ImageTooLarge:
+        capture.release()
+        raise
+    return capture
 
 
 @dataclass
@@ -134,7 +196,7 @@ def mean_absolute_difference(previous: np.ndarray, current: np.ndarray) -> float
 
 def total_frames(path: str) -> int:
     """Frame count from the container. Approximate, but enough for progress."""
-    capture = cv2.VideoCapture(path)
+    capture = _video(path)
     if not capture.isOpened():
         return 0
     count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT)) or 0
@@ -144,16 +206,15 @@ def total_frames(path: str) -> int:
 
 def sample(path: str, movement_step: float = MOVEMENT_STEP,
            same_frame_mad: float = SAME_FRAME_MAD,
-           progress=None, cancel=None) -> Iterator[Sample]:
+           progress=None, cancel=None,
+           max_pixels: int = MAX_IMAGE_PIXELS) -> Iterator[Sample]:
     """Walk a recording, yielding frames spaced by movement rather than time.
 
     Frames whose difference from the last kept one is below `same_frame_mad`
     are skipped before any correlation is computed — during a pause that is most
     of them, and the difference is far cheaper than the correlation.
     """
-    capture = cv2.VideoCapture(path)
-    if not capture.isOpened():
-        raise FileNotFoundError(path)
+    capture = _recording(path, max_pixels)
 
     total = int(capture.get(cv2.CAP_PROP_FRAME_COUNT)) or 0
     ok, frame = capture.read()
@@ -247,8 +308,6 @@ def media_files(folder: str) -> list[str]:
     timestamp, and a folder copied between machines keeps its names while its
     mtimes are whatever the copy made them.
     """
-    import os
-
     wanted = IMAGE_SUFFIXES + VIDEO_SUFFIXES
     entries = [os.path.join(folder, name) for name in sorted(os.listdir(folder))]
     return [path for path in entries
@@ -258,20 +317,17 @@ def media_files(folder: str) -> list[str]:
 
 def image_files(folder: str) -> list[str]:
     """Only the images in a folder, in name order."""
-    import os
-
     return [path for path in media_files(folder)
             if os.path.splitext(path)[1].lower() in IMAGE_SUFFIXES]
 
 
 def is_video(path: str) -> bool:
-    import os
-
     return os.path.splitext(path)[1].lower() in VIDEO_SUFFIXES
 
 
 def sample_folder(paths: list[str], movement_step: float = MOVEMENT_STEP,
-                  cancel=None, on_file=None) -> Iterator[Sample]:
+                  cancel=None, on_file=None,
+                  max_pixels: int = MAX_IMAGE_PIXELS) -> Iterator[Sample]:
     """Yield samples from a folder holding recordings, screenshots or both.
 
     Each file is its own page. Two captures of different tabs share nothing, so
@@ -287,8 +343,6 @@ def sample_folder(paths: list[str], movement_step: float = MOVEMENT_STEP,
     caller can say which of five captures it is on rather than showing one bar
     that restarts.
     """
-    import os
-
     from wft.inventory import pagemodel as pm
 
     offset = 0.0
@@ -308,9 +362,10 @@ def sample_folder(paths: list[str], movement_step: float = MOVEMENT_STEP,
         highest = offset
         video = is_video(path)
         if video:
-            inner = sample(path, movement_step=movement_step, cancel=cancel)
+            inner = sample(path, movement_step=movement_step, cancel=cancel,
+                           max_pixels=max_pixels)
         else:
-            inner = sample_images([path], cancel=cancel)
+            inner = sample_images([path], cancel=cancel, max_pixels=max_pixels)
 
         height = 0
         seen = 0
@@ -366,7 +421,8 @@ def sample_folder(paths: list[str], movement_step: float = MOVEMENT_STEP,
         consumed += max(total_frames(path), seen) if video else max(seen, 1)
 
 
-def sample_images(paths: list[str], cancel=None) -> Iterator[Sample]:
+def sample_images(paths: list[str], cancel=None,
+                  max_pixels: int = MAX_IMAGE_PIXELS) -> Iterator[Sample]:
     """Yield screenshots as samples, stitched into pages where they overlap.
 
     A folder of screenshots is what the video pass produces anyway - pictures
@@ -387,7 +443,7 @@ def sample_images(paths: list[str], cancel=None) -> Iterator[Sample]:
     for index, path in enumerate(paths):
         if cancel is not None and cancel():
             break
-        frame = cv2.imread(path)
+        frame = cv2.imread(path) if picture_fits(path, max_pixels) else None
         if frame is None:
             continue
         current = _measurable(frame)
@@ -408,7 +464,8 @@ def sample_images(paths: list[str], cancel=None) -> Iterator[Sample]:
                      still=True)
 
 
-def probe(path: str, count: int = 6, search_window: int = 90) -> list[np.ndarray]:
+def probe(path: str, count: int = 6, search_window: int = 90,
+          max_pixels: int = MAX_IMAGE_PIXELS) -> list[np.ndarray]:
     """Still frames spread across the recording, for calibration.
 
     Deliberately *still* ones. Taking frames at fixed positions lands them
@@ -419,9 +476,7 @@ def probe(path: str, count: int = 6, search_window: int = 90) -> list[np.ndarray
     From each sampling point, this walks forward until two consecutive frames
     are nearly identical, which is the definition of a pause here.
     """
-    capture = cv2.VideoCapture(path)
-    if not capture.isOpened():
-        raise FileNotFoundError(path)
+    capture = _recording(path, max_pixels)
 
     total = int(capture.get(cv2.CAP_PROP_FRAME_COUNT)) or 0
     frames: list[np.ndarray] = []

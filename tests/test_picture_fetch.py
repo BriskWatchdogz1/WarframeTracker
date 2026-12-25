@@ -14,6 +14,7 @@ import pathlib
 import sys
 import tempfile
 import urllib.error
+import urllib.request
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
@@ -239,6 +240,30 @@ line = doctor._picture_fetch_line(cfg)
 check(line.startswith("on; last 2026-10-24 12:00:00 UTC (auto): 2 fetched"), line)
 cfg.override("pictures.auto_fetch", False)
 check(doctor._picture_fetch_line(cfg).startswith("off (switched off)"), "doctor, switch off")
+
+# --- 9. what a server sends is not trusted --------------------------------------
+check(pictures.CONTENT_BASE.startswith("https://")
+      and config_mod.load().get("sources.pictures_base") == pictures.CONTENT_BASE,
+      "pictures do not come over https by default")
+check("ExportManifest.json" in config_mod.load().get("sources.manifests"),
+      "a new installation never learns where the pictures are")
+BMP = cv2.imencode(".bmp", np.zeros((4, 4, 3), np.uint8))[1].tobytes()
+HUGE = PNG[:16] + (100_000).to_bytes(4, "big") * 2 + PNG[24:]
+for label, payload in (("a BMP", BMP), ("HTML", b"<h1>x</h1>"), ("a huge header", HUGE)):
+    check(pictures._shrink(payload) is None, f"{label} was decoded")
+check(pictures._shrink(cv2.imencode(".png", np.zeros((1, 4000, 3), np.uint8))[1].tobytes()),
+      "a picture one pixel high ends the run")
+jpeg = cv2.imencode(".jpg", np.zeros((8, 8, 3), np.uint8))[1].tobytes()
+check(pictures._shrink(jpeg), "a JPEG is refused")
+handler = pictures._SameHost()
+request = urllib.request.Request("https://content.example.invalid/a.png")
+for target in ("http://content.example.invalid/a.png", "https://other.example.invalid/a.png",
+               "file:///etc/hostname"):
+    check(handler.redirect_request(request, None, 302, "x", {}, target) is None,
+          f"redirect followed to {target}")
+check(handler.redirect_request(request, None, 302, "x", {},
+                               "https://content.example.invalid/b.png") is not None,
+      "a redirect on the same host is not followed")
 
 print("picture fetch      :", "OK" if not problems else f"{len(problems)} problem(s)")
 for text in problems:

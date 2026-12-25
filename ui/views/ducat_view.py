@@ -29,6 +29,7 @@ from ui.widgets.section import Section
 from ui.widgets.tables import (
     Sort, fit_height, order_by, simple_table as _table, sortable,
 )
+from ui.widgets.messages import plain
 from wft.data import db as dbq
 
 
@@ -640,8 +641,8 @@ class DucatView(MarketLookup, QWidget):
             fate = "Nothing is kept back — this is the whole holding."
         answer = QMessageBox.question(
             self, f"{row['name']} — gone?",
-            f"{row['name']}: {held} → {keeping}\n\n"
-            f"{row['spare']} spare for {row['total']} ducats. {fate}",
+            plain(f"{row['name']}: {held} → {keeping}\n\n"
+                  f"{row['spare']} spare for {row['total']} ducats. {fate}"),
             QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
         if answer != QMessageBox.Yes:
             return
@@ -659,8 +660,8 @@ class DucatView(MarketLookup, QWidget):
                        f"one may cost you that set.")
         answer = QMessageBox.question(
             self, f"{row['name']} — one gone?",
-            f"{row['name']}: {row['count']} → {row['count'] - 1}\n\n"
-            f"Mastery is kept.{warning}",
+            plain(f"{row['name']}: {row['count']} → {row['count'] - 1}\n\n"
+                  f"Mastery is kept.{warning}"),
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No if consumers else QMessageBox.Yes)
         if answer != QMessageBox.Yes:
@@ -682,8 +683,8 @@ class DucatView(MarketLookup, QWidget):
             in pieces)
         answer = QMessageBox.question(
             self, f"{entry['name']} — gone?",
-            f"These come off the shelf:\n\n{listing}\n\n"
-            f"Mastery is kept — the points were banked at rank 30.",
+            plain(f"These come off the shelf:\n\n{listing}\n\n"
+                  f"Mastery is kept — the points were banked at rank 30."),
             QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
         if answer != QMessageBox.Yes:
             return

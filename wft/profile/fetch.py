@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from wft import logfile, net
 from wft.data import db as dbq
 from wft.data.publicexport import USER_AGENT
 from wft.profile import mastery
@@ -41,6 +42,8 @@ JOB = "profile"
 #: One automatic request per this long, counted from the newest request.
 INTERVAL = timedelta(hours=24)
 TIMEOUT = 30
+#: The largest answer read; a full account's profile is well under 1 MiB today.
+MAX_BYTES = 64 << 20
 #: The reload button warns when this many requests lie inside the window.
 WARN_COUNT = 5
 WARN_WINDOW = timedelta(hours=24)
@@ -90,6 +93,7 @@ def record(connection: sqlite3.Connection, at: datetime, kind: str,
         "INSERT INTO fetch_log(job, at, kind, status, detail) VALUES(?,?,?,?,?)",
         (job, stamp(at), kind, status, detail))
     connection.commit()
+    logfile.write(f"job: {job} ({kind}): {detail}")
     return int(cursor.lastrowid)
 
 
@@ -100,6 +104,10 @@ def settle(connection: sqlite3.Connection, row_id: int, status: int | None,
         "UPDATE fetch_log SET status = ?, detail = ? WHERE id = ?",
         (status, detail, row_id))
     connection.commit()
+    row = connection.execute("SELECT job, kind FROM fetch_log WHERE id = ?",
+                             (row_id,)).fetchone()
+    if row is not None:
+        logfile.write(f"job: {row[0]} ({row[1]}): {detail}")
 
 
 def last(connection: sqlite3.Connection, job: str = JOB):
@@ -147,13 +155,16 @@ class Fetched:
     error: str | None = None
 
 
-def request(url: str) -> Fetched:
+def request(url: str, limit: int = MAX_BYTES) -> Fetched:
     """One GET. Never raises: a failure is a result, to be logged and shown."""
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as response:
+        with net.recorded(url, "request") as made, \
+                urllib.request.urlopen(req, timeout=TIMEOUT) as response:
             headers = {k.lower(): v for k, v in response.headers.items()}
-            return Fetched(int(response.status), response.read(), headers)
+            body = net.read_capped(response, limit)
+            made.got(response, body)
+            return Fetched(int(response.status), body, headers)
     except urllib.error.HTTPError as exc:
         return Fetched(int(exc.code), b"", {}, f"HTTP {exc.code}")
     except (urllib.error.URLError, http.client.HTTPException, OSError,

@@ -208,6 +208,8 @@ class RewardOverlay(QObject):
         self._pending: int | None = None
         #: Info lines that came before the helper confirmed; sent when it does.
         self._late_lines: list | None = None
+        #: The recommended card that came with them, when it changed.
+        self._late_best: int | None = None
         #: A card clicked while the header was missing: counts only if the
         #: header comes back.
         self._held: int | None = None
@@ -288,6 +290,7 @@ class RewardOverlay(QObject):
         token = self._token
         self._pending = token
         self._late_lines = None
+        self._late_best = None
         self._where = placement
         self._mask = mask
         self._tiles = [tuple(tile) for tile in command_args.get("tiles", [])]
@@ -302,9 +305,16 @@ class RewardOverlay(QObject):
         self._confirm.start(self.confirm_ms)
         return token
 
-    def update_lines(self, token: int, lines: list) -> bool:
-        """Replace the info lines of the overlay `token` stands for. False when
-        that one is over or was replaced.
+    @property
+    def choice_pending(self) -> bool:
+        """A card was clicked in the running overlay and is not booked yet."""
+        return self.picked is not None or self._held is not None
+
+    def update_lines(self, token: int, lines: list,
+                     best: int | None = None) -> bool:
+        """Replace the info lines of the overlay `token` stands for, and move
+        the frame to card `best` when the recommendation changed (None: it did
+        not). False when that overlay is over or was replaced.
 
         Never a second `show` for this: it ends the running overlay, which books
         the card the player clicked. Before the helper has confirmed, the
@@ -315,13 +325,18 @@ class RewardOverlay(QObject):
             return False
         if self._pending is not None:
             self._late_lines = lines
+            if best is not None:
+                self._late_best = best
         else:
-            self._send_lines(lines)
+            self._send_lines(lines, best)
         return True
 
-    def _send_lines(self, lines: list) -> None:
-        self.client.send({"cmd": "reward_lines", "token": self._token,
-                          "lines": [list(card) for card in lines]})
+    def _send_lines(self, lines: list, best: int | None = None) -> None:
+        command = {"cmd": "reward_lines", "token": self._token,
+                   "lines": [list(card) for card in lines]}
+        if best is not None:
+            command["best"] = best
+        self.client.send(command)
 
     def pick(self, index: int | None) -> None:
         """Put the tick on a card."""
@@ -431,6 +446,7 @@ class RewardOverlay(QObject):
             self._settle()
         self._pending = None
         self._late_lines = None
+        self._late_best = None
         self._held = None
         self._life, self._mask, self._where = None, None, None
         self._tiles, self.picked = [], None
@@ -450,7 +466,7 @@ class RewardOverlay(QObject):
                 self.refresh_arming()
                 late, self._late_lines = self._late_lines, None
                 if late is not None:
-                    self._send_lines(late)
+                    self._send_lines(late, self._late_best)
             self.shown.emit(token)
 
     def _on_failed(self, message: str) -> None:

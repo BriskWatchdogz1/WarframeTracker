@@ -2966,7 +2966,8 @@ def _sweep_old_workdirs(keep_hours: float = 6.0) -> None:
 
 def scan(video_path: str, connection: sqlite3.Connection,
          movement_step: float = frames_mod.MOVEMENT_STEP,
-         progress=None, cancel=None) -> ScanResult:
+         progress=None, cancel=None,
+         max_image_pixels: int = frames_mod.MAX_IMAGE_PIXELS) -> ScanResult:
     """Read a recording. `progress` receives a Progress; `cancel` is polled.
 
     Cancelling returns what was read so far rather than nothing: eighteen
@@ -3044,11 +3045,13 @@ def scan(video_path: str, connection: sqlite3.Connection,
 
         source = (frames_mod.sample_folder(media_paths,
                                            movement_step=movement_step,
-                                           cancel=cancel, on_file=announce)
+                                           cancel=cancel, on_file=announce,
+                                           max_pixels=max_image_pixels)
                   if media_paths
                   else frames_mod.sample(video_path,
                                          movement_step=movement_step,
-                                         cancel=cancel))
+                                         cancel=cancel,
+                                         max_pixels=max_image_pixels))
         for sample in source:
             frames_read += 1
             # The grid, measured off the tile edges the game draws. Every tenth

@@ -21,11 +21,17 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
+from wft import logfile
+
 
 def connect(db_path: Path) -> sqlite3.Connection:
-    connection = sqlite3.connect(db_path)
-    connection.row_factory = sqlite3.Row
-    _ensure_schema(connection, db_path)
+    try:
+        connection = sqlite3.connect(db_path)
+        connection.row_factory = sqlite3.Row
+        _ensure_schema(connection, db_path)
+    except (sqlite3.Error, OSError) as exc:
+        logfile.limited(f"db: cannot open the database: {type(exc).__name__}: {exc}")
+        raise
     return connection
 
 

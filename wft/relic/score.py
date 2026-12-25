@@ -10,10 +10,12 @@ which had it right. What it
 lacked was ducats — it knew a part was "ducat fodder" but never what the fodder
 was worth, so it could not tell a 100-ducat duplicate from a 15-ducat one.
 
-Platinum is deliberately absent as a per-part price. Whole prime sets are a
-different matter — they sell as a unit, which is why mastery does not remove a
-part from the ranking. A set whose mastery is already banked is still worth
-finishing; it just loses to one that is not.
+The platinum price of a part is one criterion among the others, last by
+default, so it only decides between rewards level on everything above it.
+It is the price the card shows and counts 0 while none is known. Whole prime
+sets sell as a unit, which is why mastery does not remove a part from the
+ranking. A set whose mastery is already banked is still worth finishing; it just
+loses to one that is not.
 """
 from __future__ import annotations
 
@@ -95,8 +97,9 @@ MAX_TYPE_NUMBER = 99
 #:   relics      fewer relics still drop it
 #:   rarity      the rarer drop
 #:   ducats      more ducats, for a reward that advances nothing
+#:   platinum    a higher platinum price, the same way as ducats
 CRITERIA = ("collection", "reach", "completes", "progress", "type",
-            "set_size", "relics", "rarity", "ducats")
+            "set_size", "relics", "rarity", "ducats", "platinum")
 DEFAULT_CRITERIA = CRITERIA
 
 NOT_APPLICABLE = math.inf
@@ -156,6 +159,9 @@ class Reward:
     name: str = ""
     item_name: str = ""
     ducats: int | None = None
+    #: The platinum price the card shows, None while none is known. Set by
+    #: `wft.market.reward_prices.ranked_with` only.
+    platinum: int | None = None
     rarity: str = "COMMON"
     reach: str = "unknown"              # farmable | scarce | unreachable | unknown
     active_relics: int = 0              # relics still dropping it, for anyone
@@ -369,7 +375,8 @@ def _criterion_values(reward: Reward, order: RankingOrder) -> dict[str, object]:
 
     Real means what the question says about this reward, whatever group it is
     in: the tier, whether it finishes its set, how far the set is, the type
-    number, the set size, the relic count, the rarity and the ducats are all
+    number, the set size, the relic count, the rarity, the ducats and the
+    platinum price are all
     defined for a duplicate as well (a duplicate has a tier of its own, 3 or 4,
     and a set it belongs to). `_sort_key` decides where a value counts.
     """
@@ -383,6 +390,7 @@ def _criterion_values(reward: Reward, order: RankingOrder) -> dict[str, object]:
         "relics": reward.active_relics or 99,
         "rarity": -RARITY_ORDER.get(reward.rarity.upper(), 0),
         "ducats": -(reward.ducats or 0),
+        "platinum": -(reward.platinum or 0),
     }
 
 
@@ -403,9 +411,9 @@ def _sort_key(reward: Reward, order: RankingOrder = DEFAULT_ORDER) -> tuple:
     **The purse**, everything else that is not Forma: a duplicate, or a missing
     piece of an already mastered set. Neither advances anything (the user holds
     Velox Prime Receiver twice and the set wants a Barrel; Braton Prime is
-    mastered, so its Stock is worth its ducats and nothing more), so it is
-    ordered by ducats and nothing else, then by the one thing that separates
-    equal piles, then by the item type.
+    mastered, so its Stock is worth what it sells for and nothing more), so it
+    is ordered by ducats and then the platinum price, then by the one thing that
+    separates equal piles, then by the item type.
 
     The collection outranks the purse in the default because "a piece for a set
     not mastered yet" is the first criterion, not because the code draws a line
@@ -415,7 +423,7 @@ def _sort_key(reward: Reward, order: RankingOrder = DEFAULT_ORDER) -> tuple:
       (`_criterion_values`): ducats count for a missing piece too, the item
       type for a duplicate, the tier, set progress and so on for both.
     * **Below "collection"** it keeps the groups above: the farming questions
-      only tell collection pieces apart and ducats only the rest. A criterion
+      only tell collection pieces apart, ducats and platinum only the rest. A criterion
       that does not apply to a reward puts it behind every reward it applies to
       (`NOT_APPLICABLE`). This is the default, with "collection" first.
     * With "collection" last, nothing is below it and the order is one list.
@@ -433,7 +441,7 @@ def _sort_key(reward: Reward, order: RankingOrder = DEFAULT_ORDER) -> tuple:
         if place > below:
             if name in COLLECTION_ONLY and not collection:
                 value = NOT_APPLICABLE
-            elif name == "ducats" and collection:
+            elif name in ("ducats", "platinum") and collection:
                 value = NOT_APPLICABLE
         ranked.append(value)
     return (
@@ -460,6 +468,9 @@ class Verdict:
     best: Reward | None                 # the recommendation
     alternative: Reward | None          # a duplicate worth taking for ducats
     headline: str                       # one line, the whole decision
+    #: The order it was ranked by, so that a price that arrives later ranks
+    #: the same rewards by the same order.
+    order: RankingOrder = DEFAULT_ORDER
 
     @property
     def uncertain(self) -> bool:
@@ -535,7 +546,7 @@ def rank(rewards: list[Reward], order: RankingOrder | None = None) -> Verdict:
 
     return Verdict(
         rewards=sorted(scored, key=lambda r: r.position),
-        best=best, alternative=alternative, headline=headline,
+        best=best, alternative=alternative, headline=headline, order=order,
     )
 
 

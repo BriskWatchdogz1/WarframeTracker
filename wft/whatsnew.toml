@@ -7,6 +7,18 @@
 # lines    1 to 6 very short lines
 
 [[release]]
+version = "1.6.1"
+date = "2026-12-25"
+lines = [
+    "You set how much the platinum price counts: More platinum in Settings",
+    "Screens with 2 or 3 rewards are read about 3 times as fast",
+    "Create report in Settings writes one file to pass on when something is wrong",
+    "The log also records starts, crashes, requests and imports",
+    "Hardening after a security review: downloads, backups, installer, overlay",
+    "Tidying reward pictures leaves folders with other files alone",
+]
+
+[[release]]
 version = "1.6"
 date = "2026-12-25"
 lines = [

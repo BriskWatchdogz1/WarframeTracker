@@ -256,6 +256,7 @@ class FissureView(QWidget):
                 f"It will be asked again in a couple of minutes. Everything "
                 f"else on this page comes from your own database and is "
                 f"unaffected.")
+            note.setTextFormat(Qt.PlainText)  # it quotes the server
             note.setWordWrap(True)
             note.setStyleSheet(f"color: {theme.WARN};")
             layout.addWidget(note)

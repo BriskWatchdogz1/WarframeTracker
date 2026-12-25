@@ -38,8 +38,9 @@ Tracker to helper (`{"cmd": ...}`):
 * `reward_pick` with `picked` (index or null): set or clear the tick of a shown
   overlay. `reward_hide`.
 * `reward_lines` with `token` and `lines` (as in `reward_show`): replace the
-  info lines of the shown overlay of that token, and nothing else about it;
-  the `reserve` of its `reward_show` stays.
+  info lines of the shown overlay of that token; with `best` (index) also the
+  framed card. Nothing else about it changes; the `reserve` of its
+  `reward_show` stays.
   Ignored for any other token and while no overlay is shown.
 
 Helper to tracker (`{"type": ...}`):
@@ -66,13 +67,14 @@ import sys
 os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
 
 from PySide6.QtCore import (  # noqa: E402
-    QLockFile, QObject, QPoint, QRect, QStandardPaths, Qt, QTimer, Signal,
+    QLockFile, QObject, QPoint, QRect, Qt, QTimer, Signal,
 )
 from PySide6.QtGui import QGuiApplication, QPainter  # noqa: E402
 from PySide6.QtNetwork import QLocalSocket  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 from ui.overlay import drawing  # noqa: E402
+from ui.overlay.runtime import runtime_dir  # noqa: E402
 
 #: Share of the screen height the grid gets when it opens without a position.
 START_HEIGHT_SHARE = 0.7
@@ -325,11 +327,14 @@ class RewardWindow(QWidget):
         self.update()
         self.changed.emit("pick")
 
-    def set_lines(self, token, lines) -> None:
-        """Other info lines for the overlay that is up; the rest stays."""
+    def set_lines(self, token, lines, best=None) -> None:
+        """Other info lines for the overlay that is up, and another framed card
+        when `best` is given; the rest stays."""
         if not self.shown_ or token != self.token:
             return
         self.lines = _card_lines(lines)
+        if best is not None:
+            self.best = _index(best, len(self.tiles))
         self.update()
         self.changed.emit("lines")
 
@@ -416,7 +421,8 @@ class Controller(QObject):
             elif name == "reward_pick":
                 self.rewards.pick(command.get("picked"))
             elif name == "reward_lines":
-                self.rewards.set_lines(command.get("token"), command.get("lines"))
+                self.rewards.set_lines(command.get("token"), command.get("lines"),
+                                       command.get("best"))
             elif name == "reward_hide":
                 self.rewards.hide_rewards()
             elif name == "quit":
@@ -429,7 +435,7 @@ class Controller(QObject):
 
 def lock_file(folder: str | None = None) -> QLockFile:
     """The per-user lock that keeps a second helper from starting."""
-    folder = folder or QStandardPaths.writableLocation(QStandardPaths.TempLocation)
+    folder = folder or runtime_dir()
     return QLockFile(os.path.join(folder, f"wft-overlay-helper-{os.getuid()}.lock"))
 
 
@@ -443,7 +449,11 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     app = QApplication(sys.argv[:1])
-    lock = lock_file()
+    try:
+        lock = lock_file()
+    except OSError as exc:
+        print(f"no folder for the lock file: {exc}", file=sys.stderr)
+        return 3
     if not lock.tryLock(0):
         print("another overlay helper is already running", file=sys.stderr)
         return 3

@@ -83,6 +83,7 @@ class PictureFetch(QFrame):
         layout.addLayout(row)
 
         self.state_label = QLabel("")
+        self.state_label.setTextFormat(Qt.PlainText)
         self.state_label.setWordWrap(True)
         self.state_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         layout.addWidget(self.state_label)

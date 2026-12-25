@@ -90,6 +90,8 @@ class PictureFetcher(QObject):
         try:
             return pictures.fetch_missing(
                 connection,
+                base=str(self.cfg.get("sources.pictures_base",
+                                      pictures.CONTENT_BASE)),
                 progress=lambda i, total, _name: report(f"{i}/{total}"),
                 cancel=lambda: self._worker is not None
                 and self._worker.cancelled)

@@ -1,9 +1,11 @@
 """What the rewards on screen sell for, asked while the choice is open.
 
 Pressing the hotkey on a reward screen is the request: the ranking appears as
-fast as it always did, and the prices follow. They are shown and nothing else;
-the recommendation does not read them. The number is the median of the up to
-five sell orders the market returns (`wft.market.client.fetch_price`).
+fast as it always did, and the prices follow. The stored ones are there from the
+first moment. The number is the median of the up to five sell orders the market
+returns (`wft.market.client.fetch_price`). It is shown, and it is one criterion
+of the recommendation: `platinum_of` is the one value both read, and
+`ranked_with` puts it into the ranking.
 
 `look_up` runs on a worker thread (`ui.workers.reward_lookup`) with a database
 connection of its own; nothing here touches Qt. `line` is the one place the
@@ -16,7 +18,7 @@ import threading
 from typing import NamedTuple
 
 from wft.market import client as market
-from wft.relic.score import is_forma
+from wft.relic.score import is_forma, rank
 
 #: What is known about the price of one reward.
 WAITING = "waiting"              # not answered yet
@@ -78,16 +80,61 @@ def uniques_of(verdict) -> list[str]:
 
 def initial(verdict, cfg) -> dict | None:
     """The prices of a reading before the market was asked, or None when no
-    price line is to be shown (switched off, or nothing was read)."""
+    price line is to be shown (switched off, or nothing was read).
+
+    What the database holds as current is already in it, so that it counts in
+    the first recommendation; no request is made."""
     if verdict is None or not enabled(cfg):
         return None
-    return {unique: RewardPrice(WAITING) for unique in uniques_of(verdict)}
+    return _stored(cfg, uniques_of(verdict))
+
+
+def _stored(cfg, uniques: list[str]) -> dict:
+    """What the database alone says about these parts; the rest is waiting."""
+    from wft.data import db as dbq
+
+    waiting = {unique: RewardPrice(WAITING) for unique in uniques}
+    if not uniques:
+        return waiting
+    try:
+        connection = dbq.connect(cfg.db_path)
+        try:
+            plan = market.lookup_plan(connection, uniques,
+                                      market.catalogue_max_age(cfg),
+                                      market.price_max_age(cfg))
+            return _prices_of(connection, plan, {})
+        finally:
+            connection.close()
+    except Exception:  # noqa: BLE001 - the lookup that follows says what is wrong
+        return waiting
+
+
+def platinum_of(reward, prices: dict | None) -> int | None:
+    """The platinum of one reward, None when its line shows no number. The one
+    value the card and the ranking both read."""
+    if prices is None or reward.part_unique is None or is_forma(reward):
+        return None
+    price = prices.get(reward.part_unique)
+    if price is None or price.state != PRICED:
+        return None
+    return price.platinum
+
+
+def ranked_with(verdict, prices: dict | None):
+    """The same rewards ranked again, by the order of the reading, with these
+    prices."""
+    for reward in verdict.rewards:
+        reward.platinum = platinum_of(reward, prices)
+    return rank(verdict.rewards, verdict.order)
 
 
 def line(reward, prices: dict | None) -> str | None:
     """The price line of one reward, or None when it gets none."""
     if prices is None:
         return None
+    platinum = platinum_of(reward, prices)
+    if platinum is not None:
+        return _text(RewardPrice(PRICED, platinum))
     if is_forma(reward):
         price = RewardPrice(UNTRADED)
     elif reward.part_unique is None:

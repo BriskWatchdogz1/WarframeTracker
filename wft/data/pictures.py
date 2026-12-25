@@ -25,11 +25,14 @@ server that has refused or cannot be reached is exactly what must not happen.
 from __future__ import annotations
 
 import http.client
+import io
 import time
 import urllib.error
 import urllib.request
 from typing import Callable
+from urllib.parse import urlsplit
 
+from wft import net
 from wft.data import db as dbq
 from wft.data.publicexport import USER_AGENT
 from wft.profile import fetch as log
@@ -37,9 +40,20 @@ from wft.profile import fetch as log
 #: The `fetch_log.job` of this fetch.
 JOB = "pictures"
 
-#: Where a texture path hangs off. The path from the manifest already begins
-#: with a slash and already carries its own content hash.
-CONTENT_BASE = "http://content.warframe.com/PublicExport"
+#: Where a texture path hangs off when the config says nothing
+#: (`[sources] pictures_base`). The path from the manifest already begins with a
+#: slash and already carries its own content hash.
+CONTENT_BASE = "https://content.warframe.com/PublicExport"
+
+#: The largest answer read and the largest icon decoded (the icons are about
+#: 256 px square).
+MAX_BYTES = 8 << 20
+MAX_PIXELS = 4096 * 4096
+#: A server's own words in the log line are cut to this many characters.
+MAX_REASON = 200
+
+#: How the two formats taken begin.
+_SIGNATURES = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")
 
 #: Seconds between requests. Not a rate limit anyone published - a courtesy,
 #: and cheap insurance: four hundred icons at this pace is a minute, and a
@@ -54,24 +68,56 @@ TIMEOUT = 30
 WIDTH = 128
 
 
+def _origin(url: str) -> tuple[str, str]:
+    parts = urlsplit(url)
+    return parts.scheme.lower(), parts.netloc.lower()
+
+
+class _SameHost(urllib.request.HTTPRedirectHandler):
+    """A redirect is followed only on the same scheme and host; any other one
+    ends as the HTTP error it came with."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if _origin(newurl) != _origin(req.full_url):
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _fetch(url: str) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-        return response.read()
+    opener = urllib.request.build_opener(_SameHost)
+    with net.recorded(url, "picture") as made, \
+            opener.open(request, timeout=TIMEOUT) as response:
+        body = net.read_capped(response, MAX_BYTES)
+        made.got(response, body)
+        return body
 
 
 def _shrink(payload: bytes) -> bytes | None:
-    """Scale an icon down and re-encode it, keeping transparency."""
+    """Scale an icon down and re-encode it, keeping transparency.
+
+    None for anything but a PNG or JPEG of a plausible size: the signature and
+    the header are looked at before a decoder gets the bytes.
+    """
     import cv2
     import numpy as np
+    from PIL import Image
 
+    if not payload.startswith(_SIGNATURES):
+        return None
+    try:
+        with Image.open(io.BytesIO(payload), formats=("PNG", "JPEG")) as header:
+            width, height = header.size
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return None
+    if width * height > MAX_PIXELS:
+        return None
     image = cv2.imdecode(np.frombuffer(payload, np.uint8), cv2.IMREAD_UNCHANGED)
     if image is None:
         return None
     if image.shape[1] > WIDTH:
-        scale = WIDTH / image.shape[1]
-        image = cv2.resize(image, None, fx=scale, fy=scale,
-                           interpolation=cv2.INTER_AREA)
+        size = (WIDTH, max(1, round(image.shape[0] * WIDTH / image.shape[1])))
+        image = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
     # PNG rather than JPEG: these have an alpha channel and a white box behind
     # a Warframe silhouette is worse than no picture at all.
     ok, buffer = cv2.imencode(".png", image)
@@ -80,7 +126,8 @@ def _shrink(payload: bytes) -> bytes | None:
 
 def fetch_missing(connection, progress: Callable[[int, int, str], None] | None = None,
                   cancel: Callable[[], bool] | None = None,
-                  limit: int | None = None) -> dict:
+                  limit: int | None = None,
+                  base: str | None = None) -> dict:
     """Fetch icons for everything held that has none stored yet.
 
     Returns counts rather than raising. 'fetched' arrived, 'gone' are pictures
@@ -104,7 +151,9 @@ def fetch_missing(connection, progress: Callable[[int, int, str], None] | None =
         if progress:
             progress(position, len(pending), row["unique_name"])
         try:
-            payload = _fetch(CONTENT_BASE + row["location"])
+            # A location without its slash would change the host.
+            location = "/" + row["location"].lstrip("/")
+            payload = _fetch((base or CONTENT_BASE).rstrip("/") + location)
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
                 gone += 1
@@ -115,7 +164,7 @@ def fetch_missing(connection, progress: Callable[[int, int, str], None] | None =
         except (urllib.error.URLError, http.client.HTTPException, OSError,
                 ValueError) as exc:
             reason = getattr(exc, "reason", None) or exc
-            stopped = f"{type(exc).__name__}: {reason}"
+            stopped = " ".join(f"{type(exc).__name__}: {reason}".split())[:MAX_REASON]
             break
         small = _shrink(payload)
         if small:

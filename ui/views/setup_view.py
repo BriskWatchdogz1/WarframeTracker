@@ -101,6 +101,7 @@ class StepCard(QFrame):
         outer.addLayout(head)
 
         self.text = QLabel("")
+        self.text.setTextFormat(Qt.PlainText)
         self.text.setWordWrap(True)
         outer.addWidget(self.text)
 
@@ -363,8 +364,10 @@ class SetupView(QWidget):
             card.show_state(
                 "todo", "Linux only lets a program read raw key presses if your "
                 "user is in the \"input\" group. The tool needs that to hear the "
-                "hotkey while Warframe has the focus. Run this command once in a "
-                "terminal, then log out of the desktop and log in again:")
+                "hotkey while Warframe has the focus. That is a wide permission: "
+                "every program you run can then read all keystrokes. Run this "
+                "command once in a terminal, then log out of the desktop and log "
+                "in again:")
             command = f"sudo usermod -aG input {shlex.quote(check.info['user'])}"
             card.rebuild(("input", state, command),
                          lambda layout: self._command_row(layout, command))

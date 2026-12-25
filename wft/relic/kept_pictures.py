@@ -20,6 +20,24 @@ from pathlib import Path
 #: Old flat pictures (`reward-*.jpg`) are counted too, but never aged out:
 #: only folders named exactly like a day are ever moved.
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+#: A picture as `picture_path` names it. The chosen folder can be one of the
+#: user's own, with day folders of their own in it.
+_PICTURE = re.compile(r"\d{2}:\d{2}:\d{2}:\d{3}\.jpg", re.ASCII)
+_FLAT = re.compile(r"reward-.*\.jpg")
+
+
+def _is_own(entry: Path, pattern: re.Pattern = _PICTURE) -> bool:
+    return (bool(pattern.fullmatch(entry.name)) and entry.is_file()
+            and not entry.is_symlink())
+
+
+def only_pictures(day_folder: Path) -> bool:
+    """Whether the folder holds pictures of the tracker and nothing else."""
+    try:
+        entries = list(Path(day_folder).iterdir())
+        return bool(entries) and all(_is_own(entry) for entry in entries)
+    except OSError:
+        return False
 
 QUALITY = 92
 
@@ -71,7 +89,7 @@ class Summary:
 
 
 def summarize(folder: Path) -> Summary:
-    """Count the .jpg files below the folder: day folders and old flat ones."""
+    """Count the tracker's pictures: those in day folders and the old flat ones."""
     count = size = 0
     days: list[str] = []
     folder = Path(folder)
@@ -82,14 +100,13 @@ def summarize(folder: Path) -> Summary:
     for entry in entries:
         try:
             if entry.is_dir() and not entry.is_symlink() and _DAY.match(entry.name):
-                found = [p for p in entry.iterdir()
-                         if p.suffix.lower() == ".jpg" and p.is_file()]
+                found = [p for p in entry.iterdir() if _is_own(p)]
                 if found:
                     days.append(entry.name)
                 for p in found:
                     count += 1
                     size += p.stat().st_size
-            elif (entry.is_file() and entry.suffix.lower() == ".jpg"):
+            elif _is_own(entry, _FLAT):
                 count += 1
                 size += entry.stat().st_size
         except OSError:
@@ -117,7 +134,8 @@ def expired_folders(folder: Path, today: datetime.date, days: int) -> list[Path]
     """The day folders older than `days` days; nothing when days is 0 or less.
 
     Only folders named exactly YYYY-MM-DD that are real dates. Files, links and
-    every other folder are not the tool's and are never returned.
+    every other folder are not the tool's and are never returned. Whether a
+    day folder holds anything else is `only_pictures`; `tidy` asks it.
     """
     if days <= 0:
         return []
@@ -154,7 +172,13 @@ def tidy(cfg, trash, today: datetime.date | None = None,
         days = int(cfg.get("capture.keep_rewards_days", 0) or 0)
         if folder is None or days <= 0 or not folder.is_dir():
             return moved
+        foreign: list[str] = []
         for path in expired_folders(folder, today or datetime.date.today(), days):
+            if not only_pictures(path):
+                # An empty folder is left too, without a word.
+                if any(path.iterdir()):
+                    foreign.append(path.name)
+                continue
             try:
                 if trash(path):
                     moved.append(path)
@@ -162,6 +186,9 @@ def tidy(cfg, trash, today: datetime.date | None = None,
                     report(f"could not move {path} to the trash")
             except Exception as exc:  # noqa: BLE001 - one folder never stops the rest
                 report(f"could not move {path} to the trash: {exc}")
+        if foreign:
+            report(f"left {len(foreign)} old day folder(s) in place, they hold "
+                   f"files the tracker did not write: {', '.join(foreign)}")
     except Exception as exc:  # noqa: BLE001 - tidying never costs the start
         report(f"could not tidy the kept pictures: {exc}")
     return moved

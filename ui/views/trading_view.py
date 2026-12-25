@@ -28,6 +28,7 @@ from ui.views.ducat_view import GONE, _action, _clickable
 from ui.widgets.filter_chips import ALL, FilterChips
 from ui.widgets.market_lookup import MarketLookup
 from ui.widgets.tables import Sort, order_by, simple_table, sortable
+from ui.widgets.messages import plain
 from wft import trading
 from wft.data import db as dbq
 
@@ -492,9 +493,9 @@ class TradingView(MarketLookup, QWidget):
         name = f"{row.item} {row.part}"
         answer = QMessageBox.question(
             self, f"{name} — gone?",
-            f"{name}: {held} → {held - 1}\n\n"
-            f"1 of the {row.count} spare. What its set still needs stays on "
-            f"the shelf.",
+            plain(f"{name}: {held} → {held - 1}\n\n"
+                  f"1 of the {row.count} spare. What its set still needs stays on "
+                  f"the shelf."),
             QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
         if answer != QMessageBox.Yes:
             return

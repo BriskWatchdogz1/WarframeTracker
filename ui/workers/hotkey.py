@@ -36,6 +36,9 @@ class FocusGate:
 
     def __init__(self):
         self._cache: tuple[float, bool] = (0.0, False)
+        #: Why the last question could not be asked, or "". Never a window's
+        #: title or class: those of other programs are nobody's business.
+        self.error = ""
 
     def matches(self, window_class: str) -> bool:
         """Whether the focused window belongs to the game.
@@ -61,6 +64,7 @@ class FocusGate:
             return self._cache[1]
 
         matched = False
+        self.error = ""
         try:
             found = subprocess.run(["xdotool", "getwindowfocus"],
                                    capture_output=True, text=True, timeout=1)
@@ -82,11 +86,16 @@ class FocusGate:
                         values[prop] = value.strip()
                 matched = window.is_game(values["WM_CLASS"], values["WM_NAME"],
                                          window_class)
-        except (OSError, subprocess.TimeoutExpired):
+        except (OSError, subprocess.TimeoutExpired) as exc:
             matched = False
+            self.error = type(exc).__name__
 
         self._cache = (now, matched)
         return matched
+
+
+def _name(device) -> str:
+    return str(getattr(device, "name", None) or device.path)
 
 
 class HotkeyWorker(QThread):
@@ -107,16 +116,31 @@ class HotkeyWorker(QThread):
         self._gate = FocusGate()
         super().__init__(parent)
         self.cfg = cfg
+        self._ignored_at = float("-inf")
 
     def _focus_matches(self, window_class: str) -> bool:
         """Whether the focused window belongs to the game (see `FocusGate`)."""
         return self._gate.matches(window_class)
 
-    def _register_devices(self, selector: selectors.BaseSelector, registered: set):
+    def _note_ignored(self, key_name: str) -> None:
+        """A press that was not acted on, at most twice a minute: the key may
+        be one that is typed with."""
+        now = time.monotonic()
+        if now - self._ignored_at < 30:
+            return
+        self._ignored_at = now
+        why = (f"the focused window could not be asked ({self._gate.error})"
+               if self._gate.error else "game not focused")
+        self.status.emit(f"{key_name} pressed, not acted on: {why}")
+
+    def _register_devices(self, selector: selectors.BaseSelector, registered: set,
+                          again: bool = False):
         try:
             for device in keys.key_devices(registered):
                 selector.register(device, selectors.EVENT_READ, data=device)
                 registered.add(device.path)
+                if again:
+                    self.status.emit(f"input device found: {_name(device)}")
         except Exception as exc:  # noqa: BLE001
             self.status.emit(f"evdev: cannot list devices ({exc})")
 
@@ -154,7 +178,8 @@ class HotkeyWorker(QThread):
                 # looked for again now and then (a keyboard plugged in later).
                 now = time.monotonic()
                 if target_code is not None and now - last_scan > RESCAN_INTERVAL:
-                    self._register_devices(selector, registered)
+                    self._register_devices(selector, registered,
+                                           again=last_scan > float("-inf"))
                     last_scan = now
                 if not announced:
                     announced = True
@@ -171,8 +196,10 @@ class HotkeyWorker(QThread):
                             if (target_code is not None
                                     and event.type == ecodes.EV_KEY
                                     and event.code == target_code
-                                    and event.value == 1
-                                    and self._focus_matches(window_class)):
+                                    and event.value == 1):
+                                if not self._focus_matches(window_class):
+                                    self._note_ignored(key_name)
+                                    continue
                                 self.fired.emit(
                                     f"hotkey: {key_name} from "
                                     f"{getattr(device, 'name', None) or device.path}")
@@ -181,6 +208,7 @@ class HotkeyWorker(QThread):
                         try:
                             selector.unregister(device)
                             registered.discard(device.path)
+                            self.status.emit(f"input device gone: {_name(device)}")
                         except KeyError:
                             pass
         finally:

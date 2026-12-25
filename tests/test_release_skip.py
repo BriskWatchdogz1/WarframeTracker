@@ -73,6 +73,18 @@ with tempfile.TemporaryDirectory() as tmp:
         record.write_text(text)
         expect(f"{label} runs", sh(repo, cache, "tests_already_passed")[0], 1)
 
+# A real build needs the private word list, or the word that there is none.
+with tempfile.TemporaryDirectory() as tmp:
+    present = pathlib.Path(tmp) / "words.txt"
+    present.write_text("someword\n")
+    for label, listing, args, want in (
+            ("a missing list stops a real build", "none.txt", "no no", 1),
+            ("a dry run goes on without", "none.txt", "yes no", 0),
+            ("the switch goes on without", "none.txt", "no yes", 0),
+            ("a list present", "words.txt", "no no", 0)):
+        expect(label, sh(tmp, pathlib.Path(tmp), f'PRIVATE_WORDS="{tmp}/{listing}"; '
+                                                 f'word_list_ok {args}')[0], want)
+
 # --retest and --dry-run are read by the script's own argument loop; check the
 # wiring without running a build: a bad argument stops at once with exit 2.
 r = subprocess.run(["bash", str(SCRIPT), "--bogus"], capture_output=True, text=True)

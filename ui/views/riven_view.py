@@ -201,6 +201,7 @@ class RivenView(QWidget):
                 # line, not a state. No "will retry" promise: the next
                 # attempt is the next program run.
                 note = QLabel(f"This week could not be fetched: {self.error}")
+                note.setTextFormat(Qt.PlainText)
                 note.setWordWrap(True)
                 note.setStyleSheet(f"color: {theme.WARN};")
                 self.body.addWidget(note)
@@ -222,6 +223,7 @@ class RivenView(QWidget):
 
     def _empty_state(self):
         text = QLabel()
+        text.setTextFormat(Qt.PlainText)
         text.setWordWrap(True)
         if self.error:
             # One attempt per program run, so promising a retry in a couple
@@ -398,11 +400,13 @@ class RivenDetail(QDialog):
         layout.setSpacing(theme.px(0.7))
 
         heading = QLabel(weapon)
+        heading.setTextFormat(Qt.PlainText)
         heading.setObjectName("DialogTitle")
         layout.addWidget(heading)
 
         summary = QLabel(f"{_short_type(item_type)} riven  ·  history grows "
                          f"locally — a week the tool never saw stays a gap")
+        summary.setTextFormat(Qt.PlainText)
         summary.setObjectName("ViewSubtitle")
         summary.setWordWrap(True)
         layout.addWidget(summary)

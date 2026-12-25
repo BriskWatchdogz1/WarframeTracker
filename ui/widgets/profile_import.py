@@ -98,6 +98,7 @@ class ProfileImport(QFrame):
         layout.addLayout(auto_row)
 
         self.state_label = QLabel("")
+        self.state_label.setTextFormat(Qt.PlainText)
         self.state_label.setWordWrap(True)
         self.state_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         layout.addWidget(self.state_label)
@@ -133,6 +134,7 @@ class ProfileImport(QFrame):
             "copy \"user_id\" from its parsed value into the field above. "
             "If the server ever refuses the tool, copy the address, open it "
             "in your browser, save the page as a file and load it here.")
+        self.profile_feedback.setTextFormat(Qt.PlainText)
         self.profile_feedback.setWordWrap(True)
         self.profile_feedback.setStyleSheet(f"color: {theme.TEXT_DIM};")
         layout.addWidget(self.profile_feedback)

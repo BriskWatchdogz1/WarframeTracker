@@ -51,7 +51,10 @@ def emit_log(message: str, now: float, stream=None) -> None:
     log file with the date, both from the same tagged text."""
     from wft import logfile
 
-    print(log_line_for_stderr(message, now), file=stream or sys.stderr, flush=True)
+    # To the real stderr: what goes through the log's copy of it would be
+    # written to the file a second time.
+    stream = stream or getattr(sys.stderr, "original", sys.stderr)
+    print(log_line_for_stderr(message, now), file=stream, flush=True)
     logfile.write(tagged(message), now)
 
 
@@ -459,6 +462,53 @@ def build_scheduler(cfg, app, window):
     return scheduler
 
 
+def _watch_qt_messages() -> None:
+    """Qt's warnings and errors to the log as well, each wording once an
+    hour. They still go to stderr as before."""
+    from PySide6.QtCore import QtMsgType, qInstallMessageHandler
+
+    from wft import logfile
+
+    levels = {QtMsgType.QtWarningMsg: "warning", QtMsgType.QtCriticalMsg: "critical",
+              QtMsgType.QtFatalMsg: "fatal"}
+
+    def handler(kind, _context, message):
+        with logfile.muted():
+            print(message, file=sys.stderr, flush=True)
+        if kind in levels:
+            logfile.noisy(f"qt: {levels[kind]}", message)
+
+    qInstallMessageHandler(handler)
+
+
+def _note_end_signals(app):
+    """A logout or shutdown ends the program with a signal: that is not a crash.
+    The line is written, then the signal does what it did before."""
+    import os
+    import signal
+    import socket
+
+    from PySide6.QtCore import QSocketNotifier
+
+    from wft import logfile
+
+    def ended(number, _frame):
+        logfile.finish(f"ended by {signal.Signals(number).name}")
+        signal.signal(number, signal.SIG_DFL)
+        os.kill(os.getpid(), number)
+
+    # The handler runs only while Python does; the socket wakes the Qt loop.
+    reading, writing = socket.socketpair()
+    reading.setblocking(False)
+    writing.setblocking(False)
+    signal.set_wakeup_fd(writing.fileno(), warn_on_full_buffer=False)
+    notifier = QSocketNotifier(reading.fileno(), QSocketNotifier.Read, app)
+    notifier.activated.connect(lambda *_: reading.recv(64))
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, ended)
+    app._end_signals = (reading, writing)
+
+
 def leave(cfg, code: int) -> int:
     """`code`, once no price lookup is running any more.
 
@@ -471,13 +521,16 @@ def leave(cfg, code: int) -> int:
     import os
 
     from ui.workers import reward_lookup
+    from wft import logfile
 
     if not reward_lookup.wait_for_lookups(cfg):
         print("warning: a price lookup did not end in time; leaving without it",
               file=sys.stderr)
+        logfile.finish(f"closed without waiting for a lookup (exit code {code})")
         for stream in (sys.stdout, sys.stderr):
             stream.flush()
         os._exit(code)
+    logfile.finish(f"closed (exit code {code})")
     return code
 
 
@@ -504,8 +557,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.self_test:
         scratch = _scratch_data_dir(cfg)
     else:
-        from wft import logfile
+        from wft import logfile, startinfo
         logfile.enable(cfg)
+        _watch_qt_messages()
+        for line in startinfo.lines(cfg):
+            logfile.write(f"start: {line}")
     start_page = start_page_for(cfg, requested)
 
     # Asked before the window exists: building it creates the database and the
@@ -517,6 +573,9 @@ def main(argv: list[str] | None = None) -> int:
 
     app, window = build_application(cfg, start_page)
     if not args.self_test:
+        for line in startinfo.screen_lines(app):
+            logfile.write(f"start: {line}")
+        _note_end_signals(app)
         _tidy_kept_pictures(cfg)
     if args.self_test:
         # Offscreen and sized by nobody: storing that would replace the size

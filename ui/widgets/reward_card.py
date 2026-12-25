@@ -220,6 +220,7 @@ class RewardCard(QFrame):
         layout.addLayout(head)
 
         self.name_label = QLabel("")
+        self.name_label.setTextFormat(Qt.PlainText)
         self.name_label.setWordWrap(True)
         # Big, because the card has the whole page and four seconds of
         # attention. At 1.7em the name was a caption on an empty rectangle.
@@ -342,8 +343,8 @@ class RewardCard(QFrame):
     def set_price(self, text: str | None) -> None:
         """The platinum line (`reward_prices.line`), or None for none.
 
-        One look on every card, the recommended one included: the price is no
-        part of the recommendation. Styled here and not when the card is built,
+        One look on every card, the recommended one included: the frame says
+        which to take, whatever the price had to do with it. Styled here and not when the card is built,
         so it follows a change of theme.
         """
         self.price_label.setText(text or "")

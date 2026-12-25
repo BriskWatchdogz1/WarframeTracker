@@ -12,7 +12,7 @@ from __future__ import annotations
 from functools import partial
 from typing import NamedTuple
 
-from PySide6.QtCore import QRect, QTimer
+from PySide6.QtCore import Qt, QRect, QTimer
 from PySide6.QtWidgets import QLabel, QPushButton, QSizePolicy, QWidget
 
 from ui import theme
@@ -171,6 +171,7 @@ class MarketLookup:
         button = self._lookup_button(uniques, key)
         again = self._refresh_button(uniques, key)
         note = QLabel(self._market_age_note(uniques))
+        note.setTextFormat(Qt.PlainText)
         note.setWordWrap(True)  # 870px unwrapped: the page ran sideways at 20pt
         note.setStyleSheet(f"color: {theme.TEXT_DIM};")
         self._market_widgets[key] = MarketRow(button, note, again)

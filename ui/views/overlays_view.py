@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 
 from ui import geometry, settings_io, theme
 from ui.overlay import drawing, looks
+from ui.widgets.messages import plain
 
 ALIGN_HELP = (
     "While aligning: drag the grid with the left mouse button. Drag the yellow "
@@ -328,7 +329,7 @@ class OverlaysView(QWidget):
         try:
             settings_io.save_value(self.cfg, "overlay", "rewards", bool(checked))
         except OSError as exc:
-            QMessageBox.warning(self, "Could not save", str(exc))
+            QMessageBox.warning(self, "Could not save", plain(str(exc)))
         self.click_box.setEnabled(checked)
         self._sync_custom()
         if not checked and self.rewards is not None:
@@ -339,7 +340,7 @@ class OverlaysView(QWidget):
             settings_io.save_value(self.cfg, "overlay", "colours",
                                    str(self.colours_box.currentData()))
         except OSError as exc:
-            QMessageBox.warning(self, "Could not save", str(exc))
+            QMessageBox.warning(self, "Could not save", plain(str(exc)))
         self._sync_custom()
 
     def _sync_custom(self) -> None:
@@ -370,7 +371,7 @@ class OverlaysView(QWidget):
             try:
                 settings_io.save_value(self.cfg, "overlay", f"custom_{key}", colour)
             except OSError as exc:
-                QMessageBox.warning(self, "Could not save", str(exc))
+                QMessageBox.warning(self, "Could not save", plain(str(exc)))
             self._contrast_note()
         self._sync_custom()
 
@@ -397,7 +398,7 @@ class OverlaysView(QWidget):
         try:
             settings_io.save_value(self.cfg, "overlay", "click_to_pick", bool(checked))
         except OSError as exc:
-            QMessageBox.warning(self, "Could not save", str(exc))
+            QMessageBox.warning(self, "Could not save", plain(str(exc)))
         if self.rewards is not None:
             self.rewards.refresh_arming()
 
@@ -456,7 +457,7 @@ class OverlaysView(QWidget):
         try:
             settings_io.save_value(self.cfg, "palette_grid", key, value)
         except OSError as exc:
-            QMessageBox.warning(self, "Could not save", str(exc))
+            QMessageBox.warning(self, "Could not save", plain(str(exc)))
         if self.client.running:
             self.client.send({"cmd": "palette_style", "style": self._style()})
 

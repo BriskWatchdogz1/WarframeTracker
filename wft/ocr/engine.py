@@ -18,6 +18,7 @@ caller decides, per screen, based on measurement rather than a rule.
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -73,6 +74,9 @@ class Engine:
         self.psm = psm
         self.allowlist = allowlist
         self._api = None
+        #: Whether `read` may be called from several threads at once: a process
+        #: per call may, the one tesserocr API object may not.
+        self.concurrent = _BACKEND == "cli"
 
         if _BACKEND == "none":
             raise OcrUnavailable(
@@ -140,8 +144,12 @@ class Engine:
         command = ["tesseract", "stdin", "stdout", "--psm", str(psm), "-l", self.language]
         if self.allowlist:
             command += ["-c", f"tessedit_char_whitelist={self.allowlist}"]
+        # One thread per process: several of these run side by side on the
+        # reward screen, next to the game, and Tesseract's own OpenMP threads
+        # only get in each other's way (see `wft.inventory.ocrpool`).
         result = subprocess.run(command, input=buffer.getvalue(),
-                                capture_output=True, timeout=30)
+                                capture_output=True, timeout=30,
+                                env={**os.environ, "OMP_THREAD_LIMIT": "1"})
         return Reading(result.stdout.decode("utf-8", "replace").strip(), None)
 
 

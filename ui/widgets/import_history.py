@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 
 from ui import theme
 from ui.widgets.tables import fit_height, simple_table
+from ui.widgets.messages import plain
 from wft.data import db as dbq
 
 #: Rows shown for one import. Enough to see the shape of what it did; the
@@ -149,15 +150,15 @@ class ImportHistory(QFrame):
             return
         reply = QMessageBox.question(
             self, f"Take import #{entry['id']} back?",
-            f"Every number this import wrote goes back to what stood there "
-            f"before it — {entry['changed']} of {entry['rows']} rows actually "
-            f"changed.\n\nAnything altered since, by hand or by a later "
-            f"import, is left alone.")
+            plain(f"Every number this import wrote goes back to what stood there "
+                  f"before it — {entry['changed']} of {entry['rows']} rows actually "
+                  f"changed.\n\nAnything altered since, by hand or by a later "
+                  f"import, is left alone."))
         if reply != QMessageBox.Yes:
             return
         restored = dbq.undo_import(self.conn, entry["id"])
         QMessageBox.information(
             self, "Import taken back",
-            f"{restored} row(s) put back as they were.")
+            plain(f"{restored} row(s) put back as they were."))
         self.refresh()
         self.changed.emit()

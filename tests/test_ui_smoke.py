@@ -45,7 +45,10 @@ LEAVE_ALONE = ("update now", "force re-download", "remove everything",
                "test the key", "use this file", "stop testing",
                # Settings, Reset: driven by their own check, with the trash and
                # the restart replaced.
-               "delete my inventory", "delete everything")
+               "delete my inventory", "delete everything",
+               # Settings, Rewards: the report runs the whole doctor, and the
+               # folder button would open a file manager.
+               "create report", "open reports folder")
 
 
 def _offline() -> None:
@@ -2892,12 +2895,23 @@ def _check_the_recommendation_order_in_settings(app, cfg, problems: list) -> Non
                 or [label.text() for label in page.rank_numbers]
                 != [f"{n}." for n in range(1, len(S.CRITERIA) + 1)]):
             problems.append("recommendation order: the list is not numbered "
-                            "1 to 9")
+                            f"1 to {len(S.CRITERIA)}")
         if page.ranking_criteria() != list(S.DEFAULT_CRITERIA):
             problems.append("recommendation order: not the default at the start")
         if {k: s.value() for k, s in page.type_spins.items()} != S.DEFAULT_TYPE_NUMBERS:
             problems.append("recommendation order: the type numbers are not "
                             "the default at the start")
+        if (default_texts[-2:] != ["More ducats", "More platinum"]
+                or len(default_texts) != 10):
+            problems.append(f"recommendation order: platinum is not the tenth "
+                            f"line under ducats: {default_texts}")
+        page.rank_up_btns[-1].click()
+        if page.ranking_criteria()[-2:] != ["platinum", "ducats"]:
+            problems.append("recommendation order: platinum did not move up")
+        page.rank_down_btns[-2].click()
+        if page.ranking_criteria() != list(S.DEFAULT_CRITERIA):
+            problems.append("recommendation order: platinum did not move back")
+        page.rank_reset_btn.click()
         if page.rank_up_btns[0].isEnabled() or page.rank_down_btns[-1].isEnabled():
             problems.append("recommendation order: the first line can move up "
                             "or the last down")
@@ -4628,6 +4642,81 @@ def _check_a_muted_kde_is_said(app, problems: list) -> None:
           "doctor, only where it is on")
 
 
+def _check_what_stays_private(problems: list) -> None:
+    """The home path leaves neither `wf doctor` nor the log, message boxes show
+    text as written, and the overlay's socket and lock sit in a folder of this
+    user alone.
+    """
+    from PySide6.QtGui import Qt as GuiQt
+
+    from ui.overlay import helper, runtime
+    from ui.widgets.messages import plain
+    from wft import doctor, logfile
+    from wft.paths import private_dir, tilde
+
+    patches = _Patches()
+    scratch = pathlib.Path(tempfile.mkdtemp(prefix="wft-private-"))
+    try:
+        home = scratch / "home" / "somebody"
+        home.mkdir(parents=True)
+        patches.env("HOME", str(home))
+        for given, wanted in (
+                (f"{home}/.config/x", "~/.config/x"),
+                (str(home), "~"),
+                (f"kept the screen at {home}/a b.jpg, {home}", "kept the screen at ~/a b.jpg, ~"),
+                (f"{home}ish/x", f"{home}ish/x"),
+                ("/run/media/somebody/disk/Steam", "/run/media/.../disk/Steam")):
+            if tilde(given) != wanted:
+                problems.append(f"private: tilde({given!r}) is {tilde(given)!r}")
+        if str(home) in logfile.file_line(f"error: {home}/x", 0):
+            problems.append("private: the log line holds the home path")
+        patches.set(doctor, "_checks", lambda: [("OK", "config", f"{home}/c.toml")])
+        if doctor.run() != [("OK", "config", "~/c.toml")]:
+            problems.append(f"private: wf doctor says {doctor.run()}")
+
+        new = private_dir(scratch / "data" / "warframe-tracker")
+        if new.stat().st_mode & 0o777 != 0o700:
+            problems.append("private: a new folder is open to others")
+        old = scratch / "old"
+        old.mkdir()
+        old.chmod(0o755)
+        if private_dir(old).stat().st_mode & 0o777 != 0o755:
+            problems.append("private: an existing folder's mode was changed")
+
+        for text in ("Could not read a.png.", "x < 3 & y"):
+            if plain(text) != text:
+                problems.append(f"private: plain() changed {text!r}")
+        marked = "<b>bold</b>.png"
+        if plain(marked) == marked or "&lt;b&gt;" not in plain(marked) \
+                or not GuiQt.mightBeRichText(plain(marked)):
+            problems.append(f"private: markup reaches a message box: {plain(marked)!r}")
+
+        run = scratch / "run"
+        run.mkdir(mode=0o700)
+        patches.env("XDG_RUNTIME_DIR", str(run))
+        if runtime.runtime_dir() != str(run):
+            problems.append(f"private: the runtime folder is {runtime.runtime_dir()}")
+        if pathlib.Path(helper.lock_file().fileName()).parent != run:
+            problems.append("private: the overlay's lock is not in the runtime folder")
+        # Without a usable one: a folder of our own; an open or foreign one is refused.
+        run.chmod(0o755)
+        patches.set(runtime.tempfile, "gettempdir", lambda: str(scratch))
+        own = pathlib.Path(runtime.runtime_dir())
+        if own.parent != scratch or own.stat().st_mode & 0o777 != 0o700:
+            problems.append(f"private: the fallback folder is {own}")
+        own.chmod(0o777)
+        try:
+            runtime.runtime_dir()
+            problems.append("private: a fallback folder open to others was taken")
+        except OSError:
+            pass
+    finally:
+        patches.restore()
+        shutil.rmtree(scratch, ignore_errors=True)
+    print("private            : no home path in doctor and log, plain messages, "
+          "overlay files in a folder of the user's own")
+
+
 def _check_names_for_the_game_and_the_key(problems: list) -> None:
     """The window test and the key names accept what a user would type.
 
@@ -4644,6 +4733,10 @@ def _check_names_for_the_game_and_the_key(problems: list) -> None:
         (("warframe-tracker", "Warframe Tracker"), False),
         (('"warframe-tracker", "warframe-tracker"', '"Warframe Tracker"'), False),
         (("firefox", "Mozilla Firefox"), False),
+        (('"steam_app_230410", "steam_app_230410"', '"Warframe"'), True),
+        (("firefox", "WARFRAME Wiki - Mozilla Firefox"), False),
+        (('"Navigator", "firefox"', '"Warframe - YouTube"'), False),
+        (("helper.py", "warframe-tracker palette grid"), False),
     ]
     for (wm_class, title), expected in cases:
         if is_game(wm_class, title, "warframe") != expected:
@@ -6187,6 +6280,110 @@ def _trigger_result(texts, named):
     return TriggerResult(S.rank(rewards), None, len(texts))
 
 
+def _check_the_reward_layouts_are_read_side_by_side(cfg, problems: list) -> None:
+    """The tiles of the reward row are read together, with the same outcome.
+
+    Read one after another, a screen with two or three rewards took three
+    times as long as one with four. Pinned without a clock: painted screens
+    give the same layout, names and log lines read side by side as one by one,
+    and a barrier only lets a read through once all the others that must run
+    with it have arrived.
+    """
+    import threading
+
+    from ui.workers import relic_trigger as RT
+    from wft.data import db as dbq
+    from wft.ocr import engine as E
+    from wft.relic import match as M
+
+    if E.backend() != "cli":
+        print("SKIPPED: side by side reading needs the tesseract command line "
+              "backend")
+        return
+    connection = dbq.connect(cfg.db_path)
+    parts = [c.name for c in M.all_prime_parts(connection)
+             if c.name.endswith("Prime Stock")]
+    connection.close()
+    if len(parts) < 4:
+        return
+
+    def reading(screen):
+        log: list = []
+        result = RT.run_on_image(cfg, screen, log.append, use_log=False)
+        verdict = result.verdict
+        return (result.reward_count,
+                [(r.position, r.name, r.raw_text) for r in verdict.rewards],
+                verdict.headline, log)
+
+    patches = _Patches()
+    try:
+        original = E.Engine.__init__
+
+        def one_by_one(engine, *args, **kwargs):
+            original(engine, *args, **kwargs)
+            engine.concurrent = False
+
+        for cards in (2, 3, 4):
+            screen = _reward_screen(parts[:cards], 1920, 1080)
+            together = reading(screen)
+            patches.set(E.Engine, "__init__", one_by_one)
+            alone = reading(screen)
+            patches.restore()
+            if together != alone:
+                problems.append(f"side by side: {cards} cards read differently "
+                                f"than one by one: {together} / {alone}")
+            if together[0] != cards or [n for _, n, _ in together[1]] != parts[:cards]:
+                problems.append(f"side by side: {cards} painted cards read as "
+                                f"{together[0]}: {together[1]}")
+
+        # Nine readers whatever this machine has, or the barrier cannot fill.
+        patches.set(RT.os, "cpu_count", lambda: 16)
+        lock = threading.Lock()
+        first_row, others = threading.Barrier(4), threading.Barrier(5)
+        seen: list = []
+        apart: list = []
+
+        def together_or_not(barrier):
+            try:
+                barrier.wait(timeout=10)
+            except threading.BrokenBarrierError:
+                apart.append(barrier.parties)
+
+        def blank(_engine, image, psm=None):
+            # Native crops only wait: the enlarged second looks run beside
+            # the other layouts, not in step with them.
+            if image.shape[1] < 400:
+                with lock:
+                    seen.append(len(seen))
+                    number = len(seen)
+                together_or_not(first_row if number <= 4 else others)
+            return E.Reading("")
+
+        patches.set(E.Engine, "read", blank)
+        RT.run_on_image(cfg, _reward_screen(["", ""], 1920, 1080), use_log=False)
+        if apart:
+            problems.append("side by side: tiles that belong together were not "
+                            f"being read at once ({sorted(set(apart))})")
+        if len(seen) != 9:
+            problems.append(f"side by side: an unreadable screen took {len(seen)} "
+                            f"first looks, not 9")
+
+        # A screen that reads clean at the first try starts no other layout.
+        calls: list = []
+
+        def named(_engine, _image, psm=None):
+            calls.append(1)
+            return E.Reading(parts[0])
+
+        patches.set(E.Engine, "read", named)
+        RT.run_on_image(cfg, _reward_screen(parts[:4], 1920, 1080), use_log=False)
+        if len(calls) != 4:
+            problems.append(f"side by side: four clean tiles took {len(calls)} "
+                            f"readings, not 4")
+    finally:
+        patches.restore()
+
+
 def _check_the_hotkey_keeps_the_last_reward_screen(app, cfg, problems: list) -> None:
     """A press keeps the window's picture and its reading in memory, and only there.
 
@@ -6447,6 +6644,33 @@ def _check_kept_reward_pictures(app, cfg, problems: list) -> None:
         if len(messages) != 2 or not (folder / "2026-09-01").is_dir():
             problems.append(f"kept pictures: a refusing trash was not reported "
                             f"({messages})")
+
+        # A day folder with anything else in it is somebody's own: neither
+        # moved nor counted, and one message says so.
+        mine = root / "mine"
+        for day, names in (("2026-08-01", ["10:00:00:000.jpg", "holiday.jpg"]),
+                           ("2026-08-02", ["10:00:00:000.jpg", "notes.txt"]),
+                           ("2026-08-03", ["10:00:00:000.jpg"]),
+                           ("2026-08-04", [])):
+            (mine / day).mkdir(parents=True)
+            for name in names:
+                (mine / day / name).write_bytes(b"x")
+        (mine / "2026-08-02" / "10:00:01:000.jpg").mkdir()
+        (mine / "family.jpg").write_bytes(b"x")
+        cfg.override("capture.keep_rewards_dir", str(mine))
+        cfg.override("capture.keep_rewards_days", 30)
+        trashed, messages = [], []
+        K.tidy(cfg, lambda p: trashed.append(p.name) or True, today,
+               report=messages.append)
+        if trashed != ["2026-08-03"]:
+            problems.append(f"kept pictures: with foreign files tidy moved {trashed}")
+        if len(messages) != 1 or "2026-08-01, 2026-08-02" not in messages[0]:
+            problems.append(f"kept pictures: folders left in place are told as "
+                            f"{messages}")
+        if K.summarize(mine).count != 3:
+            problems.append(f"kept pictures: {K.summarize(mine).count} counted "
+                            f"where 3 are the tracker's")
+        cfg.override("capture.keep_rewards_dir", str(folder))
 
         # The Settings group: three keys, saved at once.
         cfg.override("capture.keep_rewards", False)
@@ -7421,6 +7645,10 @@ def _check_the_reset_buttons_delete_what_they_say(app, problems: list) -> None:
         (data / "trading").mkdir(exist_ok=True)
         (data / "trading" / "i-want.html").write_text("<html></html>")
         (data / "other-tool.json").write_text("{}")
+        for own in ("profile.json", "profile.json.k3j_x9ab", "droptables.rejected.html",
+                    "droptables.html.part"):
+            (data / own).write_text("x")
+        (data / "profile.json.bak-mine").write_text("x")
         settings_io.set_value("hotkey", "key", "F8")
         glyphs = pathlib.Path(theme.cache_dir()) / "glyphs"
         glyphs.mkdir(parents=True)
@@ -7516,11 +7744,14 @@ def _check_the_reset_buttons_delete_what_they_say(app, problems: list) -> None:
         gone = sorted(path.name for path in trash.iterdir())
         expected = sorted(["config.toml", "warframe-tracker.conf",
                            "warframe.sqlite", "manifests", "droptables.html",
-                           "trading", "warframe-tracker", saved[0].name if saved else ""])
+                           "trading", "warframe-tracker", saved[0].name if saved else "",
+                           "profile.json", "profile.json.k3j_x9ab",
+                           "droptables.rejected.html", "droptables.html.part"])
         if gone != expected:
             problems.append(f"reset: Delete everything moved {gone}, "
                             f"expected {expected}")
-        if not (data / "other-tool.json").exists():
+        if not ((data / "other-tool.json").exists()
+                and (data / "profile.json.bak-mine").exists()):
             problems.append("reset: another tool's file in the data folder was "
                             "deleted")
         if restarted != [True]:
@@ -8212,6 +8443,13 @@ def _check_the_private_word_check_finds_whole_words(app, problems: list) -> None
           "pictures and PDF pages; vexation is not vexa; exit status 0, 1 and 2")
 
 
+def _stub_the_user_name(stubs: pathlib.Path, name: str = "tester") -> None:
+    """An `id` whose `-un` answers `name`: install.sh asks it, not $USER."""
+    (stubs / "id").write_text(f'#!/bin/sh\n[ "$*" = -un ] && {{ echo {name}; exit 0; }}\n'
+                              f'exec {shutil.which("id")} "$@"\n')
+    (stubs / "id").chmod(0o755)
+
+
 def _check_the_installer_ends_with_the_start_question(problems: list) -> None:
     """The end of install.sh: start now?, where to find it, the login note, the guide.
 
@@ -8253,6 +8491,7 @@ def _check_the_installer_ends_with_the_start_question(problems: list) -> None:
         for name, body in scripts.items():
             (stubs / name).write_text(body)
             (stubs / name).chmod(0o755)
+        _stub_the_user_name(stubs)
 
         def run(label, answers, members="", no_terminal=False, guide=False, tty=True):
             marker.unlink(missing_ok=True)
@@ -8262,7 +8501,7 @@ def _check_the_installer_ends_with_the_start_question(problems: list) -> None:
             if guide:
                 guide_file.write_bytes(b"%PDF-1.4\n")
             env = {"PATH": f"{stubs}:{os.environ['PATH']}", "HOME": str(base / "home"),
-                   "USER": "tester", "DISPLAY": ":99", "GROUP_MEMBERS": members,
+                   "USER": "not-the-login", "DISPLAY": ":99", "GROUP_MEMBERS": members,
                    "WFT_START_COMMAND": f"{stubs}/start placeholder-for-the-program"}
             if no_terminal:
                 env["WFT_NO_TERMINAL"] = "1"
@@ -8469,6 +8708,7 @@ def _check_the_installer_puts_the_new_folder_in_place_of_the_old(problems: list)
                 "start": "#!/bin/sh\nexit 0\n"}.items():
             (stubs / name).write_text(body)
             (stubs / name).chmod(0o755)
+        _stub_the_user_name(stubs)
 
         # Yes, yes: closed, old folder in the trash, the new one in its place.
         home, old, new = scene()
@@ -8680,6 +8920,7 @@ def _check_the_installer_and_doctor_speak_to_a_newcomer(problems: list) -> None:
                 "sudo": '#!/bin/sh\nexec "$@"\n'}.items():
             (stubs / name).write_text(body)
             (stubs / name).chmod(0o755)
+        _stub_the_user_name(stubs)
         env = {"PATH": f"{stubs}:{os.environ['PATH']}", "HOME": str(base / "home"),
                "USER": "tester", "WFT_NO_TERMINAL": "1"}
         (base / "home").mkdir()
@@ -12385,6 +12626,145 @@ def _check_the_reward_prices(app, problems: list) -> None:
                == f"Prices from warframe.market, checked {day:%Y-%m-%d}. "
                   "1 price(s) here are older than 7 days.",
                f"the Ducats page says {notes}")
+
+        # -- the price as a criterion of the recommendation --------------------
+        from wft.relic import score as S
+
+        patches.set(reward_lookup, "start", start)
+        logged: list = []
+        panel.log_line.connect(logged.append)
+
+        def duplicates():
+            """Two duplicates level on ducats: only the price can tell them
+            apart, and without one card 1 is taken."""
+            result = _trigger_result(["Gauss Prime Blueprint",
+                                      "Lavos Prime Chassis Blueprint",
+                                      "Forma Blueprint", "zzz"], 2)
+            for reward in result.verdict.rewards[:2]:
+                reward.owned_count, reward.ducats = 1, 15
+            result.verdict = S.rank(result.verdict.rewards)
+            return result
+
+        def stored_prices(first, second):
+            """Current prices in the database, or none at all for None."""
+            connection = dbq.connect(cfg.db_path)
+            try:
+                connection.execute("DELETE FROM market_prices WHERE slug LIKE 'slug_%'")
+                for index, price in enumerate((first, second)):
+                    if price is not None:
+                        connection.execute(
+                            "INSERT INTO market_prices(slug, sell_min, sell_count, "
+                            "sell_median, fetched_at, sell_median_at) VALUES("
+                            "?,?,1,?,datetime('now'),datetime('now'))",
+                            (f"slug_{index}", price, price))
+                connection.commit()
+            finally:
+                connection.close()
+
+        def changes():
+            return [line for line in logged
+                    if line.startswith("rewards: a platinum price changed")]
+
+        def taken():
+            return panel.verdict_banner.text().split()[1]
+
+        def framed():
+            return [card.styleSheet() for card in panel.cards[:2]]
+
+        dear_second = (RewardPrice(PRICED, 10), RewardPrice(PRICED, 90))
+
+        # A stored price counts in the first recommendation.
+        stored_prices(10, 90)
+        logged.clear()
+        read(duplicates())
+        expect(taken() == "2" and fake.sent[0].get("best") == 1
+               and lookups[-1].banner.split()[1] == "2"
+               and card_lines()[:2] == ["platinum: 10", "platinum: 90"],
+               f"stored prices: card {taken()}, overlay {fake.sent[0].get('best')}, "
+               f"lines {card_lines()}")
+        fake.sent.clear()
+        lookups[-1].answer(*dear_second)
+        expect(not fake.sent and not changes(),
+               f"known prices answered again: {fake.sent}, {changes()}")
+
+        # A price that arrives later moves banner, frames and overlay.
+        stored_prices(None, None)
+        read(duplicates())
+        before = framed()
+        expect(taken() == "1", f"without a price card {taken()} is taken")
+        fake.sent.clear()
+        lookups[-1].answer(*dear_second)
+        expect(taken() == "2" and framed() == before[::-1]
+               and panel._last_result.verdict.best.position == 2,
+               f"a late price: card {taken()}, frames {framed() != before}")
+        expect([c["cmd"] for c in fake.sent] == ["reward_lines"]
+               and fake.sent[0].get("best") == 1,
+               f"a late price sent {fake.sent}")
+        expect(len(changes()) == 1 and "Lavos Prime" in changes()[0],
+               f"a late price logged {logged}")
+
+        # An answer that changes nothing moves no frame and logs nothing.
+        read(duplicates())
+        logged.clear()
+        fake.sent.clear()
+        lookups[-1].answer(RewardPrice(PRICED, 90), RewardPrice(PRICED, 10))
+        expect(taken() == "1" and not changes() and "best" not in fake.sent[0],
+               f"an answer for the pick: card {taken()}, {fake.sent}, {logged}")
+
+        # Before the helper confirmed: the frame moves with the waiting lines.
+        read(duplicates(), confirm=False)
+        token = fake.sent[-1]["token"]
+        lookups[-1].answer(*dear_second)
+        shown(token)
+        expect(fake.sent[-1]["cmd"] == "reward_lines"
+               and fake.sent[-1].get("best") == 1,
+               f"before the confirmation: {fake.sent}")
+
+        # After a choice nothing is ranked again: the click in the game ...
+        read(duplicates())
+        tx, ty, tw, th = overlay._tiles[0]
+        overlay.on_click(int((tx + tw / 2) * 3840), int((ty + th / 2) * 2160))
+        fake.sent.clear()
+        lookups[-1].answer(*dear_second)
+        expect(taken() == "1" and overlay.picked == 0 and "best" not in fake.sent[0]
+               and card_lines()[1] == "platinum: 90",
+               f"after a click: card {taken()}, {fake.sent}")
+
+        # ... and the button.
+        read(duplicates())
+        panel._confirm_pick(0)
+        before = framed()
+        lookups[-1].answer(*dear_second)
+        expect(taken() == "1" and framed() == before and panel._answered,
+               f"after the button: card {taken()}")
+
+        # An old answer ranks nothing again.
+        read(duplicates())
+        old = lookups[-1]
+        read(duplicates())
+        old.answer(*dear_second)
+        expect(taken() == "1", f"an old answer ranked the next screen: {taken()}")
+
+        # Switched off, a stored price has no effect.
+        stored_prices(10, 90)
+        cfg.override("sources.market_reward_prices", False)
+        read(duplicates())
+        expect(taken() == "1" and card_lines() == [None] * 4,
+               f"switched off: card {taken()}, {card_lines()}")
+        cfg.override("sources.market_reward_prices", True)
+
+        # The helper moves its frame when told to.
+        controller.handle(R.show_command({"x": 0, "y": 0, "w": 800, "h": 450},
+                                         _OVERLAY_TILES, 0, None, [["a"]] * 4, 8))
+        controller.handle({"cmd": "reward_lines", "token": 8, "lines": [["b"]] * 4,
+                           "best": 1})
+        expect(window.best == 1, f"the helper's frame stayed on {window.best}")
+        controller.handle({"cmd": "reward_lines", "token": 8, "lines": [["c"]] * 4})
+        expect(window.best == 1, f"lines without best moved the frame: {window.best}")
+        controller.handle({"cmd": "reward_hide"})
+        overlay.hide()
+        # The last cards are still fading in, on timers; let them before they go.
+        _wait(app, lambda: False, 0.5)
     except Exception as exc:  # noqa: BLE001
         import traceback
 
@@ -14851,6 +15231,12 @@ def _check_the_reference_card_has_a_saved_switch_and_says_when(app, problems: li
         page.close()
 
 
+def _release_page(cfg, tag: str) -> str:
+    """A page of the repository the configured update address asks about."""
+    owner, name = str(cfg.get("updates.url")).split("/repos/")[1].split("/")[:2]
+    return f"https://github.com/{owner}/{name}/releases/tag/{tag}"
+
+
 def _check_the_update_notice_button_and_switch(app, problems: list) -> None:
     """The button asks once, the notice shows a newer release, the switch is saved."""
     import json as _json
@@ -14867,7 +15253,7 @@ def _check_the_update_notice_button_and_switch(app, problems: list) -> None:
     asked = []
     answer = {}
 
-    def fake(url):
+    def fake(url, *_limit):
         asked.append(url)
         return fetch_mod.Fetched(200, _json.dumps(answer).encode(), {})
 
@@ -14889,7 +15275,7 @@ def _check_the_update_notice_button_and_switch(app, problems: list) -> None:
             problems.append("update notice: switching off was not stored")
         # Up to date: said on the page, no notice.
         answer.update(tag_name="v" + version_mod.number(),
-                      html_url="https://example.invalid/releases/tag/same")
+                      html_url=_release_page(cfg, "same"))
         page.update_check_btn.click()
         page.update_checker.wait()
         for _ in range(20):
@@ -14900,20 +15286,20 @@ def _check_the_update_notice_button_and_switch(app, problems: list) -> None:
         if window.update_banner.isVisible():
             problems.append("update notice: shown for the version in use")
         # Newer: the notice with its number, the link and the guide's heading.
-        answer.update(tag_name="v99.1", html_url="https://example.invalid/releases/tag/new")
+        answer.update(tag_name="v99.1", html_url=_release_page(cfg, "new"))
         page.update_check_btn.click()
         page.update_checker.wait()
         for _ in range(20):
             app.processEvents()
         banner = window.update_banner
         if not (banner.isVisible() and "99.1" in banner.text()
-                and "https://example.invalid/releases/tag/new" in banner.text()
+                and _release_page(cfg, "new") in banner.text()
                 and "How to update" in banner.text()):
             problems.append(f"update notice, newer: {banner.isVisible()} {banner.text()!r}")
         if "99.1" not in page.update_check_label.text():
             problems.append(f"update notice, page: {page.update_check_label.text()!r}")
         # A failure keeps the notice and says so on the page.
-        fetch_mod.request = lambda url: fetch_mod.Fetched(404, b"", {}, "HTTP 404")
+        fetch_mod.request = lambda url, *_limit: fetch_mod.Fetched(404, b"", {}, "HTTP 404")
         page.update_check_btn.click()
         page.update_checker.wait()
         for _ in range(20):
@@ -15079,6 +15465,7 @@ def main() -> int:
     _timed(_check_page_argument, problems)
     _timed(_check_focus_does_not_change_the_page, app, problems)
     _timed(_check_names_for_the_game_and_the_key, problems)
+    _timed(_check_what_stays_private, problems)
     _timed(_check_a_redirected_config_home_is_the_only_one, problems)
     _timed(_check_the_mastery_list_can_be_hit, app, problems)
     _timed(_check_a_cut_table_cell_shows_its_text, app, problems)
@@ -15162,6 +15549,7 @@ def main() -> int:
         (_check_a_doubted_word_sends_its_names_last, ("app", "cfg")),
         (_check_relic_panel_reads_a_screen, ("cfg",)),
         (_check_read_at_reads_the_squad_screen, ("cfg",)),
+        (_check_the_reward_layouts_are_read_side_by_side, ("cfg",)),
         (_check_the_hotkey_keeps_the_last_reward_screen, ("app", "cfg")),
         (_check_kept_reward_pictures, ("app", "cfg")),
         (_check_1080p_reads_the_reward_row_with_the_default_regions, ("cfg",)),

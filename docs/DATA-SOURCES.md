@@ -386,9 +386,10 @@ the same check.
 
 ## 10. Item pictures — DE's content host
 
-`http://content.warframe.com/PublicExport<path>`, where `<path>` is the texture
-location from `ExportManifest.json` (kept in the `textures` table; it carries its
-own content hash). One GET per picture, 30 s timeout, a 0.12 s pause between
+`https://content.warframe.com/PublicExport<path>` (`sources.pictures_base`),
+where `<path>` is the texture location from `ExportManifest.json` (kept in the
+`textures` table; it carries its own content hash). Only PNG and JPEG answers of
+a limited size are taken, and a redirect to another host is not followed. One GET per picture, 30 s timeout, a 0.12 s pause between
 requests, only for things the inventory holds and that have no stored picture
 yet (`wft/data/pictures.py`). A picture is stored once, scaled to 128
 px wide.

@@ -57,6 +57,7 @@ BASE = "https://api.warframe.market/v2"
 #: forbid disguising a tool as a browser: undefined browser-like traffic is
 #: expensive for them to investigate and easy to mistake for a scraper.
 from wft import USER_AGENT  # noqa: E402,F401
+from wft import net  # noqa: E402
 
 #: Seconds between requests. The documented limit is three a second; this is
 #: two, which keeps a margin to the limit because a ban would hit the player's
@@ -65,6 +66,8 @@ MIN_INTERVAL = 0.5
 
 #: Seconds one request may take when nobody is waiting on a countdown.
 TIMEOUT = 20
+#: The largest answer read; the item list, the largest, is a few MiB.
+MAX_BYTES = 32 << 20
 
 #: How long a price counts as current, in hours: seven days. The default of
 #: `sources.market_price_max_age_hours`. Only "Refresh all prices" asks for a
@@ -178,8 +181,10 @@ def _get(path: str, timeout: float = TIMEOUT) -> dict:
         f"{BASE}{path}", headers={"User-Agent": USER_AGENT,
                                   "Accept": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            body = response.read()
+        with net.recorded(request.full_url, "market") as made, \
+                urllib.request.urlopen(request, timeout=timeout) as response:
+            body = net.read_capped(response, MAX_BYTES)
+            made.got(response, body)
     except urllib.error.HTTPError as exc:
         # 429 and 509 are the two the documentation names. For how long nothing
         # is asked now is a setting, so the caller says that.

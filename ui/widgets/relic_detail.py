@@ -88,6 +88,7 @@ def fill(layout, connection, relic_name: str, with_heading: bool = True):
     """Build one relic's detail into `layout`; returns its rewards table."""
     if with_heading:
         heading = QLabel(relic_name)
+        heading.setTextFormat(Qt.PlainText)
         heading.setObjectName("DialogTitle")
         layout.addWidget(heading)
 

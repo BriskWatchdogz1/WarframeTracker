@@ -17,6 +17,7 @@ import re
 from pathlib import Path
 
 from wft import config as config_mod
+from wft.paths import private_dir
 
 
 _NEW_FILE_HEADER = """\
@@ -98,7 +99,7 @@ def set_value(section: str, key: str,
             body = body.rstrip("\n") + f"\n{line}\n"
         text = text[:body_start] + body + text[body_end:]
 
-    target.parent.mkdir(parents=True, exist_ok=True)
+    private_dir(target.parent)
     target.write_text(text)
     return target
 

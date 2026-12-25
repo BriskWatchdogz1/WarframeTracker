@@ -14,18 +14,23 @@ Two details cost the previous attempt some grief and are handled explicitly:
 from __future__ import annotations
 
 import json
-import lzma
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable
 
+from wft import net
 from wft.config import Config
 
 # The shared agent string (see wft.USER_AGENT); kept under this name for the
 # modules that import it from here.
 from wft import USER_AGENT  # noqa: E402,F401
 TIMEOUT = 60
+#: The largest answers read. The index is under 1 KiB, the largest manifest
+#: about 4 MiB.
+MAX_INDEX_BYTES = 1 << 20
+MAX_INDEX_TEXT_BYTES = 8 << 20
+MAX_MANIFEST_BYTES = 64 << 20
 
 
 @dataclass
@@ -40,16 +45,21 @@ class ManifestRef:
         return f"{self.filename}!{self.hash}"
 
 
-def _fetch(url: str) -> bytes:
+def _fetch(url: str, limit: int = MAX_MANIFEST_BYTES) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-        return response.read()
+    with net.recorded(url, "game data") as made, \
+            urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+        body = net.read_capped(response, limit)
+        made.got(response, body)
+        return body
 
 
 def fetch_index(cfg: Config) -> dict[str, ManifestRef]:
     """Download and parse the index into {filename: ManifestRef}."""
     raw = _fetch(str(cfg.get("sources.index_url")))
-    text = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(raw).decode("utf-8")
+    if len(raw) > MAX_INDEX_BYTES:
+        raise net.ResponseTooLarge(f"the index is larger than {MAX_INDEX_BYTES} bytes")
+    text = net.unlzma(raw, MAX_INDEX_TEXT_BYTES).decode("utf-8")
 
     refs: dict[str, ManifestRef] = {}
     for line in text.splitlines():

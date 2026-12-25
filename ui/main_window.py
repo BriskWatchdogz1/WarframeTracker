@@ -171,7 +171,8 @@ class MainWindow(QMainWindow):
         try:
             connection = dbq.connect(self.cfg.db_path)
             try:
-                found = updatecheck.available(connection, version_mod.number())
+                found = updatecheck.available(connection, version_mod.number(),
+                                              updatecheck.url(self.cfg))
             finally:
                 connection.close()
         except Exception:  # noqa: BLE001 - no database yet: no notice

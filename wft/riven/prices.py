@@ -37,6 +37,7 @@ program run and no more, however often the page is opened.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import sqlite3
@@ -46,12 +47,15 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
+from wft import net
 from wft.data import db as dbq
 #: Imported rather than copied. The string identifies this tool to the same
 #: publisher; a second copy is a second truth waiting to drift.
 from wft.world.fissures import USER_AGENT
 
 TIMEOUT = 20
+#: The largest answer read; a week's file is well under 1 MiB.
+MAX_BYTES = 32 << 20
 
 #: A normal week carries ~800 rows (801 counted in one week). A parse that
 #: comes back smaller than this is format drift or a truncated answer, not a
@@ -177,12 +181,15 @@ def fetch(cfg) -> tuple[str, list[dict]]:
         _url(cfg), headers={"User-Agent": USER_AGENT,
                             "Accept": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-            body = response.read()
+        with net.recorded(request.full_url, "riven prices") as made, \
+                urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+            body = net.read_capped(response, MAX_BYTES)
+            made.got(response, body)
             last_modified = response.headers.get("Last-Modified")
     except urllib.error.HTTPError as exc:
         raise RivenError(f"{request.host} answered {exc.code}") from exc
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+    except (urllib.error.URLError, TimeoutError, OSError,
+            http.client.HTTPException) as exc:
         raise RivenError(f"could not reach {request.host}: {exc}") from exc
     week = _week_from_last_modified(last_modified) or _current_week()
     return week, _parse(_decode(body))

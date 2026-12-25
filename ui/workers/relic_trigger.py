@@ -10,10 +10,15 @@ failed signal plumbing every worker in this app uses.
 """
 from __future__ import annotations
 
+import os
+import queue
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from wft.paths import tilde
 from wft.relic.score import Verdict
 
 
@@ -198,7 +203,7 @@ def _keep_the_screen(cfg, image, report) -> Path | None:
         return None
     try:
         path = kept_pictures.save(folder, image)
-        report(f"  kept the screen at {path}")
+        report(f"  kept the screen at {tilde(path)}")
         return path
     except Exception as exc:  # noqa: BLE001 - a picture is never worth the read
         report(f"  could not keep the screen: {exc}")
@@ -293,10 +298,12 @@ def _read_and_rank(cfg, connection, candidates, reward_count, report, grab,
 
     attempts: list[tuple[int, int, list]] = []
     try:
-        with E.Engine(psm=E.PSM_BLOCK) as engine:
+        with E.Engine(psm=E.PSM_BLOCK) as engine, \
+                _ReadAhead(counts, engine, grab, candidates, wide) as ahead:
             for attempt in counts:
                 rewards, clean = _read_at(attempt, engine, grab, candidates,
-                                          connection, report, wide)
+                                          connection, report, wide,
+                                          ahead.tiles(attempt))
                 attempts.append((attempt, clean, rewards))
                 # Every tile read as a name; nothing to gain by trying a layout
                 # that fits fewer of them.
@@ -373,28 +380,23 @@ def _enlarged(image):
         return None
 
 
-def _read_at(reward_count, engine, grab, candidates, connection, report,
-             wide):
-    """One pass over the row, laid out for `reward_count` tiles.
+def _identified(found, anything) -> bool:
+    return bool(found.part_unique or anything.part_unique)
 
-    Returns the rewards and how many of the tiles read as a reward name at all
-    — which is not the same as how many were identified, and the difference is
-    what tells one layout from another.
+
+def _read_tile(engine, image, candidates, wide, first_look=None, stop=None):
+    """OCR and match one crop: `(raw, found, anything)`.
+
+    No database and no report, so it may run off the reading thread.
+    `first_look` is told once, after the first pass, whether that pass
+    identified the tile (False too when it raised). A set `stop` means nobody
+    will ask for the answer any more, so the second look is left out.
     """
     from wft.ocr import engine as E
-    from wft.data import db as dbq
-    from wft.relic import match as M, regions as R, score as S
+    from wft.relic import match as M
 
-    # Once per screen, not per card.
-    retained = dbq.retained_counts(connection)
-    rewards = []
-    clean = 0
-    for position in range(1, reward_count + 1):
-        image = grab(R.name_region(position - 1, reward_count))
-        if image is None or getattr(image, "size", 1) == 0:
-            report(f"  reward {position}: nothing to read there")
-            rewards.append(S.Reward(position=position, raw_text=""))
-            continue
+    identified = False
+    try:
         raw = E.read_lines(engine.read(image))
         found = M.match(raw, candidates)
         # Does this look like a reward name at all? Asked of every prime part
@@ -404,23 +406,127 @@ def _read_at(reward_count, engine, grab, candidates, connection, report,
         # candidates already are every prime part, and then `found` is that
         # answer.
         anything = M.match(raw, wide) if wide is not None else found
+        identified = _identified(found, anything)
+    finally:
+        if first_look is not None:
+            first_look(identified)
 
-        # A tile neither list identified gets one more look, enlarged. The
-        # name is usually there and legible - the Daikyu screen's first tile
-        # was, to a person - but at native size the text sits at the bottom
-        # of what the model resolves, and one bad pass turns a real reward
-        # into NOT RECOGNISED for the whole fifteen seconds. Adopted only
-        # when the second reading identifies something; wreckage stays
-        # wreckage, so the layout scores keep their meaning.
-        if not (found.part_unique or anything.part_unique):
-            second = _enlarged(image)
-            if second is not None:
-                raw2 = E.read_lines(engine.read(second))
-                found2 = M.match(raw2, candidates)
-                anything2 = (M.match(raw2, wide) if wide is not None
-                             else found2)
-                if found2.part_unique or anything2.part_unique:
-                    raw, found, anything = raw2, found2, anything2
+    # A tile neither list identified gets one more look, enlarged. The name is
+    # usually there and legible - the Daikyu screen's first tile was, to a
+    # person - but at native size the text sits at the bottom of what the model
+    # resolves, and one bad pass turns a real reward into NOT RECOGNISED for
+    # the whole fifteen seconds. Adopted only when the second reading
+    # identifies something; wreckage stays wreckage, so the layout scores keep
+    # their meaning.
+    if not identified and not (stop is not None and stop.is_set()):
+        second = _enlarged(image)
+        if second is not None:
+            raw2 = E.read_lines(engine.read(second))
+            found2 = M.match(raw2, candidates)
+            anything2 = M.match(raw2, wide) if wide is not None else found2
+            if _identified(found2, anything2):
+                raw, found, anything = raw2, found2, anything2
+    return raw, found, anything
+
+
+class _ReadAhead:
+    """The tiles of the reward row, read side by side instead of one by one.
+
+    One `tesseract` call is mostly its own start-up, and a screen with two or
+    three rewards needed all three layouts - a dozen calls in a row, three
+    seconds of the fifteen. The tiles of the first layout are started
+    together; the moment one of them misses on its first look, the other
+    layouts are started too, without waiting for its second one. A screen
+    that reads clean at the first try costs the same calls as before.
+
+    Only the reading runs on the threads. Grabbing, the database and the log
+    lines stay on the caller's thread, in the old order. An engine that is not
+    `concurrent` (tesserocr keeps one API object) reads one by one as before.
+    """
+
+    def __init__(self, counts, engine, grab, candidates, wide):
+        self._counts = list(counts)
+        self._engine = engine
+        self._grab = grab
+        self._lists = (candidates, wide)
+        self._stop = threading.Event()
+        self._started: dict[int, list] = {}
+        self._pool = None
+
+    def __enter__(self) -> "_ReadAhead":
+        if getattr(self._engine, "concurrent", False):
+            workers = min(sum(self._counts), os.cpu_count() or 1)
+            self._pool = ThreadPoolExecutor(max_workers=max(1, workers))
+        return self
+
+    def __exit__(self, *_) -> None:
+        self._stop.set()
+        if self._pool is not None:
+            # Not waited for: what still runs is a layout nobody will use.
+            self._pool.shutdown(wait=False, cancel_futures=True)
+
+    def _start(self, reward_count, first_look=None) -> None:
+        from wft.relic import regions as R
+
+        futures = []
+        for position in range(reward_count):
+            image = self._grab(R.name_region(position, reward_count))
+            if image is None or getattr(image, "size", 1) == 0:
+                futures.append(None)
+                if first_look is not None:
+                    first_look(False)
+                continue
+            futures.append(self._pool.submit(
+                _read_tile, self._engine, image, *self._lists,
+                first_look=first_look, stop=self._stop))
+        self._started[reward_count] = futures
+
+    def tiles(self, reward_count):
+        """One future per tile of that layout (None where there is nothing to
+        read), or None when `_read_at` is to read them itself."""
+        if self._pool is None:
+            return None
+        if reward_count not in self._started:
+            if reward_count != self._counts[0]:
+                self._start(reward_count)
+            else:
+                looks: queue.Queue = queue.Queue()
+                self._start(reward_count, first_look=looks.put)
+                if not all(looks.get() for _ in range(reward_count)):
+                    for other in self._counts[1:]:
+                        self._start(other)
+        return self._started[reward_count]
+
+
+def _read_at(reward_count, engine, grab, candidates, connection, report,
+             wide, tiles=None):
+    """One pass over the row, laid out for `reward_count` tiles.
+
+    Returns the rewards and how many of the tiles read as a reward name at all
+    — which is not the same as how many were identified, and the difference is
+    what tells one layout from another. `tiles` are readings already under way
+    (`_ReadAhead.tiles`); without them each tile is grabbed and read here.
+    """
+    from wft.data import db as dbq
+    from wft.relic import match as M, regions as R, score as S
+
+    # Once per screen, not per card.
+    retained = dbq.retained_counts(connection)
+    rewards = []
+    clean = 0
+    for position in range(1, reward_count + 1):
+        if tiles is None:
+            image = grab(R.name_region(position - 1, reward_count))
+            read = (None if image is None or getattr(image, "size", 1) == 0
+                    else _read_tile(engine, image, candidates, wide))
+        else:
+            future = tiles[position - 1]
+            read = None if future is None else future.result()
+        if read is None:
+            report(f"  reward {position}: nothing to read there")
+            rewards.append(S.Reward(position=position, raw_text=""))
+            continue
+        raw, found, anything = read
 
         # The relics in play are an accuracy aid, not a guest list: on a
         # four-player screen the log holds only this player's relic, and

@@ -9,7 +9,12 @@ options against what you already own: does the part finish a set, is it
 worth ducats, can you get it another way. The answer shows in the tool's own
 window and, drawn over the reward screen itself, in the game.
 
-![The Rewards page after a hotkey press: a green banner names the best reward and one card per reward gives the reasons.](guide/rewards-result.png)
+![The reward screen of a Void Fissure run in the game, with four rewards to choose from. The player names are blacked out.](guide/reward-screen.png)
+
+That is the reward screen in the game (the player names are blacked out for
+this guide). One key press later the tool has read it:
+
+![The Rewards page after the hotkey was pressed on that screen: a green banner names the best reward and one card per reward gives the reasons.](guide/rewards-result.png)
 
 This guide is for people who are new to Linux. It starts from the archive you
 received or downloaded and ends with your first reward screen and your inventory in the
@@ -70,6 +75,18 @@ You got a file called `warframe-tracker.tar.gz`. It is an
    folder (the one Dolphin shows as **Home**, named after your user). The
    installer remembers where the folder is, so **do not move it later
    without running the installer again**.
+
+**Check the download** (worth the minute). The release page where you got
+the archive shows its **SHA-256**, a long row of letters and digits that is
+different for every file. In a terminal, type this and press Enter:
+
+```
+cd ~/Downloads
+sha256sum warframe-tracker.tar.gz
+```
+
+The row it prints must be the same as the one on the release page. If it is
+not, do not run anything from the archive: delete it and download it again.
 
 ### 2. Open a terminal in that folder
 
@@ -311,8 +328,11 @@ hotkey again while the reward screen is still up.
 
 **The platinum price.** The recommendation comes first. The tool then asks
 warframe.market for the prices it does not have yet, one after the other, and
-fills them in as the answers arrive, usually within a few seconds. The price is
-there for you to weigh; it never changes which card the tool recommends. The
+fills them in as the answers arrive, usually within a few seconds. A price the
+tool fetched in the last 7 days is there at once. The price also counts in the
+recommendation (see **How the recommendation decides**): when a price arrives
+and another card is now the better one, the green banner and the frame move to
+it. Once you have said which card you took, nothing moves any more. The
 number is the middle one (the median) of up to 5 offers from sellers who are
 online, so one very cheap offer does not set it. Instead of a number the line
 can say:
@@ -340,7 +360,8 @@ The recommendation is also drawn over the game itself (see **Reward overlay**
 below). When that is switched off, or the tool cannot draw it, it appears as a
 desktop notification instead (for example `TAKE 2 — Gauss Prime Blueprint`,
 with the card's badges below it, without prices), so you can see it without
-switching windows. While the overlay is shown, the notification is not sent. A reading that failed or found
+switching windows. It is sent once: a price that arrives later changes the
+**Rewards** page, not the notification. While the overlay is shown, the notification is not sent. A reading that failed or found
 no name shows **Could not read the reward screen** instead. To turn this off,
 clear **Show the recommendation as a desktop notification** under Settings,
 Capture.
@@ -369,13 +390,20 @@ order:
 7. Do fewer relics drop it?
 8. Is it a rarer drop?
 9. Is it worth more ducats?
+10. Does it sell for more platinum?
 
 With this order, questions 2 to 8 only apply to a piece you still need, and
-question 9 only to an option that adds nothing to a set (a duplicate, or a
+questions 9 and 10 only to an option that adds nothing to a set (a duplicate, or a
 piece of a set you already mastered). An option a question does not apply to
 comes after the ones it applies to. Among options that add nothing to a set,
-the ducats decide first, then a piece you do not have before a duplicate, then
-the item type. Forma is always last.
+the ducats decide first, then the platinum price, then a piece you do not have
+before a duplicate, then the item type. Forma is always last.
+
+The platinum question uses the price on the card. While a card shows no number,
+it counts as 0. Because it is the last question, it only matters between two
+options that are level on everything before it. If you care more about
+platinum, move **More platinum** up in Settings. With the price lookup switched
+off, this question never decides anything.
 
 If you move a question above question 1, it counts for every option: with
 ducats first, the card worth the most ducats wins whether you still need it or
@@ -813,9 +841,13 @@ window stops a lookup too.
 
 **After the update from 1.5.2 or older** the Ducats page shows a dash where a price
 was. Nothing is lost: the older version did not store the middle price, so the tool
-wants each price once more. Press **Look up platinum prices** once under each of the
-two tables, spare parts and mastered sets. I want and I offer go on showing the old
-prices until then.
+wants each price once more. Press **Look up platinum prices** once under the spare
+parts table, and once under the mastered sets table if that section lists a set
+(without one it has no table and no button). A price is stored once for the whole
+tool: a part looked up on one page is current on every page that lists it, so I
+offer follows Ducats where the two show the same parts. Parts that only I want or I
+offer lists keep their old price, shown with its age, until you press the button
+there.
 
 **When warframe.market refuses.** The site can turn a request down, for example
 because it gets too many. The tool then stops at once and does not try again. For
@@ -951,7 +983,7 @@ or mouse clicks, and it does not stay around when the tool is closed. It
 needs the game to be an ordinary window of your desktop's X11 part (on
 the tested system, Garuda with KDE Plasma on Wayland, Steam's Warframe is one).
 If **Start** shows a red message instead, send it to whoever gave you
-the tool, or to the place you downloaded it from, together with the output of `wf doctor`. Other desktops (GNOME,
+the tool, or to the place you downloaded it from, together with a report (see **How to debug**). Other desktops (GNOME,
 Hyprland, Sway) and screens with a fractional scale have not been tried.
 
 ### Reward pictures
@@ -973,7 +1005,8 @@ are, how much space they take and which days they cover.
 **Move pictures older than ... days to the trash** cleans up for you: when the
 tool starts, every day folder older than that goes to the trash, where you can
 still take it back. The default is 30 days; **never** keeps them all. Only
-folders named like a date are touched, nothing else in that folder.
+folders named like a date that hold nothing but these pictures are moved. A
+folder with any other file in it stays where it is.
 
 ### When to refresh
 
@@ -1017,8 +1050,9 @@ asks once more before it deletes anything; **Cancel** is the default there.
   **Add and correct**, and choose that file. That brings back the parts,
   items, mastery, relics and dismissed readings, not the import history.
 - **Delete everything...** deletes all of that and also your settings
-  (hotkey, reward regions, theme), the downloaded game data, the prices, the
-  pages **Open in browser** wrote, and the riven history. The riven history cannot be downloaded again: the
+  (hotkey, reward regions, theme), the downloaded game data, the saved
+  profile, the log files, the reports, the prices, the pages **Open in browser** wrote, and
+  the riven history. The riven history cannot be downloaded again: the
   source only offers the current week. The files go to the trash. Your own
   recordings and screenshots stay, and so does the program. The tool then
   starts again and opens the Setup page, as on its first start.
@@ -1040,7 +1074,9 @@ When whoever gave you the tool, or the place you downloaded it from, offers a ne
    tool where it is. Only if `Downloads` already holds a folder called
    `warframe-tracker` (left over from unpacking), move that one to the
    trash, so the new one can be unpacked.
-2. Right-click the archive, choose **Extract**, then **Extract here**.
+2. Compare the archive with the release page, as under **Install**, step 1
+   (**Check the download**). Then right-click the archive, choose **Extract**,
+   then **Extract here**.
 3. Open the new `warframe-tracker` folder, right-click an empty spot and
    choose **Open Terminal Here**. Type `./install.sh` and press Enter.
 4. The installer finds the installed version and asks up to three
@@ -1071,33 +1107,46 @@ When something does not work, go through these in order.
 
 1. **Look at the Setup page.** It shows what is missing. A card that says
    **To do** tells you what to do.
-2. **Run `wf doctor`.** Open a terminal (it can be any folder) and type:
+2. **Make a report.** Open Settings, tab **Rewards**, and press **Create
+   report**. It writes one text file and shows its name; **Open reports
+   folder** shows the file in your file manager. If the tool does not start,
+   open a terminal (it can be any folder) and type:
 
-        wf doctor
+        wf report
 
-    It checks the packages, the input group, the hotkey, the game log, the
-    data and the game window. It changes nothing and sends nothing. Each check
-    line starts with `OK`, `INFO`, `WARN` or `FAIL`. `INFO` lines are notes.
-    Before the first start, `WARN` lines about the hotkey, the game data, the
-    game log and the game window are normal: the Setup page deals with them.
-    Fix the other `WARN` and the `FAIL` lines first.
+    It prints where the file is. The last 5 reports are kept.
 
-3. **Send the whole output** of `wf doctor` to whoever gave you the
-   tool, or to the place you downloaded it from. Select all of it, copy it, paste it into your message. The first
-   line says which version number you have (for example `1.2`), which helps.
-   Also send the **log file of the current week**. The tool writes one text
-   file per week, such as `2026-W43.log`, and keeps the last 4. The `log file`
-   line of `wf doctor` gives the path; or open Settings, tab **Rewards**,
-   and press its **Open folder**, then attach the newest file. It holds the
-   readings, the hotkey with the name of the device it came from, clicks in
-   the game (without where on the screen), what was recorded, and errors. It
-   holds no player names: the tool reads only the name strip of the reward
-   cards.
+3. **Send that file** to whoever gave you the tool, or to the place you
+   downloaded it from. Nothing is sent by the tool itself. You can open the
+   file and read it first: it is plain text.
+
+    It holds: the result of `wf doctor` (below), what your computer and
+    screens are, the settings you changed, facts about the game window and
+    the game's log `EE.log` (never its text), how many rows the database has
+    (not what you own), the last requests to servers, errors, the last lines
+    of the tool's own log and traces of crashes. It also names your input
+    devices. Blacked out are your home folder (written as `~`), your login
+    name, your account id, your player name, mail addresses and IP addresses.
 
 4. **Also tell them** what you did, what you expected, and what happened
-   instead. A screenshot of the tool's window helps.
+   instead, and roughly when. A screenshot of the tool's window helps.
 
-If `wf` is "command not found", type `~/.local/bin/wf doctor`. The command
+**To look for yourself**, type `wf doctor` in a terminal. It checks the
+packages, the input group, the hotkey, the game log, the data and the game
+window. It changes nothing and sends nothing. Each check line starts with `OK`,
+`INFO`, `WARN` or `FAIL`. `INFO` lines are notes. Before the first start,
+`WARN` lines about the hotkey, the game data, the game log and the game window
+are normal: the Setup page deals with them. Fix the other `WARN` and the `FAIL`
+lines first.
+
+**The tool's own log** is one text file per week, such as `2026-W43.log`; the
+last 4 are kept. Settings, tab **Rewards**, **Open folder** shows them. It
+holds each start and end, the readings, the hotkey with the name of the device
+it came from, clicks in the game (without where on the screen), what was
+recorded, requests to servers, inventory imports and errors. The report already
+contains its last lines.
+
+If `wf` is "command not found", type `~/.local/bin/wf report` (or `~/.local/bin/wf doctor`). The command
 works after your next login.
 
 ### Common cases
@@ -1123,8 +1172,9 @@ works after your next login.
   the button again. The card shows the error.
 - **The game is not found (card 5).** The game must run in a windowed mode.
   Under Settings, tab Capture, **Detect...** lists the open windows. The setting
-  **Game window class** holds the word `warframe`. Put part of the window's
-  class or title there if yours differs.
+  **Game window class** holds the word `warframe`. It counts as a part of the
+  window's class or as its whole title. If yours differs, pick the window in
+  the **Detect...** list.
 - **Names come out wrong on a reward screen.** Check that the game is in
   English, in a windowed mode, and that the interface scale in the game is
   the default. Then calibrate (see **Your first reward screen**). On a
@@ -1155,7 +1205,8 @@ yours. To remove the tool, see **Remove the tool**.
 | The database: items, your inventory, import history, prices | `~/.local/share/warframe-tracker/warframe.sqlite` |
 | Downloaded game data | `~/.local/share/warframe-tracker/` |
 | The page that **Open in browser** writes on the Trading pages (`i-want.html`, `i-offer.html`) | `~/.local/share/warframe-tracker/trading/` |
-| The log, one file per week (`2026-W43.log`), the last 4 are kept | `~/.local/share/warframe-tracker/logs/` |
+| The log, one file per week (`2026-W43.log`), the last 4 are kept; also the trace of a crash | `~/.local/share/warframe-tracker/logs/` |
+| Reports from **Create report** or `wf report`, the last 5 are kept | `~/.local/share/warframe-tracker/reports/` |
 | Small images the colour theme draws | `~/.cache/warframe-tracker/glyphs/` |
 | Reward pictures, only if you turned them on | the folder under Settings, tab Capture, **Reward pictures** (by default `~/Pictures/warframe-rewards`) |
 

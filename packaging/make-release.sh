@@ -44,14 +44,15 @@
 #
 # The private word list is a file outside the repository, one word per line, `#`
 # for comments: ${WFT_PRIVATE_WORDS:-~/.config/warframe-tracker/release-private-words.txt}.
-# Without it the script still builds, but says loudly that nothing was checked.
+# Without it a real build stops, unless --without-word-list is given; then, and
+# in a dry run, the script says loudly that nothing was checked.
 # WFT_GUIDE_DB names another reference database for the pictures (default: the
 # one the configuration names; it is only copied, never changed).
 set -euo pipefail
 
 TESTS=(test_badges.py test_droptables.py test_inventory_fixtures.py
        test_ranking.py test_riven.py test_release_skip.py test_trading.py test_reward_prices.py test_profile_fetch.py test_picture_fetch.py
-       test_reference_update.py test_update_check.py test_ui_smoke.py)
+       test_reference_update.py test_update_check.py test_report.py test_ui_smoke.py)
 # Must match the export-ignore lines in .gitattributes.
 EXCLUDED=(docs/GUIDE.md docs/guide docs/UI-LAYOUT.md tests
           packaging/make-release.sh packaging/guide_shots.py
@@ -92,7 +93,14 @@ tests_record_pass() {
 
 tests_forget() { rm -f "$(tests_record)"; }
 
-# Sourced (by the test of the decision above), the script only defines the functions.
+# Whether the build may go on: with the private word list, in a dry run, or when
+# the builder said there is none to check against (somebody building the public
+# repository for themselves).  $1 = dry run (yes/no), $2 = that switch (yes/no).
+word_list_ok() {
+    [ -f "$PRIVATE_WORDS" ] || [ "$1" = yes ] || [ "$2" = yes ]
+}
+
+# Sourced (by the test of the decisions above), the script only defines the functions.
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 
 cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.."
@@ -101,12 +109,14 @@ ROOT=$PWD
 RETEST=no
 DRY_RUN=no
 ALLOW_SKIPS=auto
+NO_WORD_LIST=no
 for arg in "$@"; do
     case "$arg" in
         --retest) RETEST=yes ;;
         --dry-run) DRY_RUN=yes ;;
         --allow-skips) ALLOW_SKIPS=yes ;;
-        *) printf 'unknown argument: %s (use --dry-run, --retest or --allow-skips)\n' "$arg" >&2; exit 2 ;;
+        --without-word-list) NO_WORD_LIST=yes ;;
+        *) printf 'unknown argument: %s (use --dry-run, --retest, --allow-skips or --without-word-list)\n' "$arg" >&2; exit 2 ;;
     esac
 done
 # Skipped checks fail the run where the material exists. expected.json is the
@@ -116,6 +126,13 @@ if [ "$ALLOW_SKIPS" = auto ]; then
     if [ -f tests/fixtures/inventory/expected.json ]; then ALLOW_SKIPS=no; else ALLOW_SKIPS=yes; fi
 fi
 [ "$RETEST$DRY_RUN" != yesyes ] || { echo "--retest and --dry-run exclude each other" >&2; exit 2; }
+# Before the tests: the check that needs the list comes after them.
+if ! word_list_ok "$DRY_RUN" "$NO_WORD_LIST"; then
+    printf 'FAIL: no private word list at %s\n' "$PRIVATE_WORDS" >&2
+    printf '      Create it (WFT_PRIVATE_WORDS names another file), or pass --without-word-list\n' >&2
+    printf '      if you build for yourself and have no names to keep out of the archive.\n' >&2
+    exit 1
+fi
 started=$SECONDS
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
@@ -372,7 +389,14 @@ fi
 mkdir -p "$ROOT/dist"
 for old in "$ROOT"/dist/warframe-tracker*.tar.gz; do
     [ -e "$old" ] || continue
-    gio trash "$old" 2>/dev/null || rm -f "$old"
+    # Say which of the two happened: at the 1.6 build the trash did not take
+    # the 1.5.2 archive, and nothing said that it had been deleted instead.
+    if gio trash "$old" 2>/dev/null; then
+        echo "previous archive moved to the trash: $old"
+    else
+        rm -f "$old"
+        echo "previous archive DELETED, the trash did not take it: $old"
+    fi
 done
 mv "$archive" "$ROOT/dist/warframe-tracker.tar.gz"
 archive="$ROOT/dist/warframe-tracker.tar.gz"

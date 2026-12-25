@@ -16,8 +16,10 @@ until Apply, and what Apply writes is journalled and reversible.
 """
 from __future__ import annotations
 
+import time
 from collections import defaultdict
 from dataclasses import dataclass
+from pathlib import Path
 
 import shiboken6 as _shiboken
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
@@ -34,7 +36,8 @@ from ui.widgets import tables
 from ui.widgets.accepted_row import AcceptedRow
 from ui.widgets.review_widget import ReviewWidget, review_chord
 from ui.workers.task import TaskWorker
-from wft import readiness
+from ui.widgets.messages import plain
+from wft import logfile, readiness
 from wft.data import db as dbq
 from wft.inventory import frames as frames_mod, quantity as quantity_mod
 from wft.relic import match as match_mod
@@ -251,7 +254,7 @@ class Cluster:
         return None
 
 
-def _run_scan(video_path, db_path, movement_step,
+def _run_scan(video_path, db_path, movement_step, max_image_pixels,
               report=lambda _m: None, value=lambda _p: None, cancel=None):
     """Run a scan, reporting progress and honouring a cancel request.
 
@@ -286,7 +289,8 @@ def _run_scan(video_path, db_path, movement_step,
 
     try:
         return scan_mod.scan(video_path, connection, movement_step=movement_step,
-                             progress=show, cancel=cancel)
+                             progress=show, cancel=cancel,
+                             max_image_pixels=max_image_pixels)
     finally:
         connection.close()
 
@@ -582,9 +586,9 @@ class ImportView(QWidget):
         if not found:
             QMessageBox.warning(
                 self, "Nothing to read",
-                f"That folder holds no recordings or screenshots.\n\n"
-                f"Looked for: "
-                f"{', '.join(frames_mod.IMAGE_SUFFIXES + frames_mod.VIDEO_SUFFIXES)}")
+                plain(f"That folder holds no recordings or screenshots.\n\n"
+                      f"Looked for: "
+                      f"{', '.join(frames_mod.IMAGE_SUFFIXES + frames_mod.VIDEO_SUFFIXES)}"))
             return False
         videos = sum(1 for p in found if frames_mod.is_video(p))
         pictures = len(found) - videos
@@ -658,8 +662,17 @@ class ImportView(QWidget):
         self.cancel_btn.setEnabled(True)
         self.cancel_btn.setText("Cancel scan")
 
+        source = self.video_path
+        found = (frames_mod.media_files(source) if Path(source).is_dir() else [source])
+        videos = sum(1 for p in found if frames_mod.is_video(p))
+        self._scan_began = time.monotonic()
+        logfile.write(f"import: scan started, {videos} recording(s), "
+                      f"{len(found) - videos} screenshot(s)")
+
         worker = TaskWorker(_run_scan, self.video_path, self.cfg.db_path,
-                            frames_mod.MOVEMENT_STEP)
+                            frames_mod.MOVEMENT_STEP,
+                            int(self.cfg.get("inventory.max_image_pixels",
+                                             frames_mod.MAX_IMAGE_PIXELS)))
         worker.progress.connect(self.processing_log.appendPlainText)
         worker.progress_value.connect(self._on_progress)
         worker.finished_ok.connect(self._on_scan_finished)
@@ -704,7 +717,8 @@ class ImportView(QWidget):
                 "stopping — the frame being read has to finish first")
 
     def _on_scan_failed(self, message: str):
-        QMessageBox.warning(self, "Scan failed", message)
+        logfile.write(f"import: scan failed: {message}")
+        QMessageBox.warning(self, "Scan failed", plain(message))
         self.stack.setCurrentIndex(PAGE_SELECT)
 
     def _on_scan_finished(self, result):
@@ -716,19 +730,23 @@ class ImportView(QWidget):
         it is what a five-element tuple unpacked into four names produced for
         several hours.
         """
+        logfile.write(
+            f"import: scan {'cancelled' if result.cancelled else 'ended'} after "
+            f"{time.monotonic() - self._scan_began:.0f} s: {result.frames_read} "
+            f"frame(s), {result.cells_found} tile(s), {len(result.confident)} read "
+            f"surely, {len(result.needs_review)} to check"
+            + ("" if result.grid is not None else ", no inventory grid found"))
         try:
             self._hand_over(result)
         except Exception as exc:  # noqa: BLE001 - never leave the page stuck
-            import traceback
-
-            traceback.print_exc()
+            logfile.exception("import: preparing the review failed")
             QMessageBox.critical(
                 self, "Could not open the review",
-                f"The scan finished but preparing the review failed:\n\n"
-                f"{type(exc).__name__}: {exc}\n\n"
-                f"The scan itself is not lost — nothing has been written, and "
-                f"running it again after the fault is fixed will not cost "
-                f"anything else.")
+                plain(f"The scan finished but preparing the review failed:\n\n"
+                      f"{type(exc).__name__}: {exc}\n\n"
+                      f"The scan itself is not lost — nothing has been written, and "
+                      f"running it again after the fault is fixed will not cost "
+                      f"anything else."))
             self.stack.setCurrentIndex(PAGE_SELECT)
 
     def _hand_over(self, result):
@@ -736,8 +754,8 @@ class ImportView(QWidget):
         if result.grid is None:
             QMessageBox.warning(
                 self, "No grid found",
-                "Could not find a six-column inventory grid in this recording. "
-                "Notes:\n" + "\n".join(result.notes or ["(none)"]))
+                plain("Could not find a six-column inventory grid in this recording. "
+                      "Notes:\n" + "\n".join(result.notes or ["(none)"])))
             self.stack.setCurrentIndex(PAGE_SELECT)
             return
         self._prepare_review()
@@ -1570,8 +1588,8 @@ class ImportView(QWidget):
         if unanswered:
             reply = QMessageBox.question(
                 self, "Unreviewed readings",
-                f"{len(unanswered)} reading(s) were never opened and will be skipped "
-                "rather than guessed at. Continue?")
+                plain(f"{len(unanswered)} reading(s) were never opened and will be skipped "
+                      "rather than guessed at. Continue?"))
             if reply != QMessageBox.Yes:
                 return
         self._build_apply_table(unresolved)
@@ -1811,11 +1829,11 @@ class ImportView(QWidget):
         if unresolved_manual:
             QMessageBox.warning(
                 self, "Some typed names matched nothing",
-                "These were typed by hand but do not match anything in the "
-                "database, so they cannot be written:\n\n  "
-                + "\n  ".join(unresolved_manual)
-                + "\n\nGo back and correct them, or leave them — everything "
-                  "else on this page is unaffected.")
+                plain("These were typed by hand but do not match anything in the "
+                      "database, so they cannot be written:\n\n  "
+                      + "\n  ".join(unresolved_manual)
+                      + "\n\nGo back and correct them, or leave them — everything "
+                        "else on this page is unaffected."))
 
         # What the reviewer typed into a row wins over what the scan counted.
         # The count field sits beside the tile on the review page because that
@@ -2291,11 +2309,13 @@ class ImportView(QWidget):
             "SELECT COUNT(*) FROM observations WHERE import_id = ? "
             "AND COALESCE(before, 0) <> COALESCE(after, 0)",
             (journal,)).fetchone()[0]
+        logfile.write(f"import: applied {written} of {len(self.apply_rows)} row(s), "
+                      f"{moved} a change")
         QMessageBox.information(
             self, "Import applied",
-            f"Wrote {written} record(s), {moved} of them a change.\n\n"
-            f"Recorded as import #{journal}. The Import page lists it with "
-            f"what it moved, and can take it back.")
+            plain(f"Wrote {written} record(s), {moved} of them a change.\n\n"
+                  f"Recorded as import #{journal}. The Import page lists it with "
+                  f"what it moved, and can take it back."))
         if hasattr(self, "history"):
             self.history.refresh()
         if hasattr(self, "pictures"):

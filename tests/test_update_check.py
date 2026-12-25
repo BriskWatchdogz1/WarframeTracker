@@ -77,7 +77,10 @@ def release(tag, page="https://github.com/example/repo/releases/tag/x"):
     return json.dumps({"tag_name": tag, "html_url": page}).encode()
 
 
-def make(*, auto=True, address="https://api.example.invalid/releases/latest"):
+SOURCE = "https://api.github.com/repos/example/repo/releases/latest"
+
+
+def make(*, auto=True, address=SOURCE):
     directory = pathlib.Path(tempfile.mkdtemp())
     cfg = config_mod.load()
     cfg.override("paths.data_dir", str(directory))
@@ -125,21 +128,49 @@ for label, step in (("no network", ("net", "down")), ("403", ("http", 403)),
 check(ask(cfg, ("http", 404))["message"] == "no release is published yet",
       "a 404 is not explained as a missing release")
 
+# --- 2b. only a release page of the repository that was asked is linked -----------
+for page in ("https://boese.example/warframe-tracker-1.7.tar.gz",
+             "https://github.com" + "@boese.example/x",   # in 2 parts: no address in this file
+             "https://user" + "@github.com/example/repo/releases/tag/1",
+             "https://github.com:443/example/repo/releases/tag/1",
+             "https://github.com.boese.example/example/repo/releases/tag/1",
+             "https://github.com/other/repo/releases/tag/1",
+             "https://github.com/example/repository/releases/tag/1",
+             "https://github.com/example/repo/../../other/repo",
+             "https://github.com/example/repo/%2e%2e/%2e%2e/other",
+             "https://github.com\\@boese.example/example/repo/",
+             "http://github.com/example/repo/releases/tag/1",
+             "javascript:alert(1)", "file:///etc/passwd"):
+    r = ask(cfg, ("ok", release("9.9", page)))
+    check(r["kind"] == "failed" and not r["url"], f"page accepted: {page}: {r}")
+check(updatecheck.is_release_page(SOURCE, "https://github.com/Example/Repo/releases/tag/1"),
+      "the repository's own page, other capitals, is refused")
+other = "https://forge.example.invalid/api/releases/latest"
+check(updatecheck.is_release_page(other, "https://forge.example.invalid/r/1"),
+      "another source: a page on its own host is refused")
+check(not updatecheck.is_release_page(other, "https://github.com/example/repo/releases/tag/1"),
+      "another source: a page on another host is accepted")
+cfg_old, conn_old = make()
+for key, value in ((updatecheck.LATEST_KEY, "9.9"), (updatecheck.URL_KEY, "https://boese.example/x")):
+    conn_old.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)", (key, value))
+check(updatecheck.available(conn_old, "1.5.1", SOURCE) is None,
+      "a foreign page stored by an earlier version is shown")
+
 # --- 3. what is kept, and the notice -------------------------------------------
 cfg, conn = make()
-check(updatecheck.available(conn, "1.5.1") is None, "a notice with nothing found")
+check(updatecheck.available(conn, "1.5.1", SOURCE) is None, "a notice with nothing found")
 newer = ask(cfg, ("ok", release("1.6", "https://github.com/example/repo/releases/tag/1.6")))
 updatecheck.finish(conn, newer, "auto", T0)
-check(updatecheck.available(conn, "1.5.1") == ("1.6", "https://github.com/example/repo/releases/tag/1.6"),
+check(updatecheck.available(conn, "1.5.1", SOURCE) == ("1.6", "https://github.com/example/repo/releases/tag/1.6"),
       "the newer release is not kept")
-check(updatecheck.available(conn, "1.6") is None, "a notice for the version you have")
-check(updatecheck.available(conn, "1.7") is None, "a notice for an older release")
+check(updatecheck.available(conn, "1.6", SOURCE) is None, "a notice for the version you have")
+check(updatecheck.available(conn, "1.7", SOURCE) is None, "a notice for an older release")
 failed = ask(cfg, ("net", "down"))
 updatecheck.finish(conn, failed, "manual", T0 + timedelta(hours=25))
-check(updatecheck.available(conn, "1.5.1") is not None, "a failure cleared the notice")
+check(updatecheck.available(conn, "1.5.1", SOURCE) is not None, "a failure cleared the notice")
 current = ask(cfg, ("ok", release("1.5.1")))
 updatecheck.finish(conn, current, "manual", T0 + timedelta(hours=26))
-check(updatecheck.available(conn, "1.5.1") is None, "up to date did not clear the notice")
+check(updatecheck.available(conn, "1.5.1", SOURCE) is None, "up to date did not clear the notice")
 check(updatecheck.last(conn)["detail"].startswith("up to date"), "the log row says nothing")
 
 # --- 4. the schedule: one in 24 hours, a failure waits a day, the button counts ----
@@ -175,7 +206,7 @@ check(box.due(T0), "switch on, never asked: not due")
 cfg.override("updates.url", "")
 check(not box.due(T0), "no address: due")
 check(not box.start("manual"), "no address: the button started a request")
-cfg.override("updates.url", "https://api.example.invalid/releases/latest")
+cfg.override("updates.url", SOURCE)
 cfg.override("updates.auto_check", False)
 check(not box.due(T0 + timedelta(days=9)), "switch off: due later on")
 before = len(calls)
@@ -193,7 +224,7 @@ check(seen and seen[0]["kind"] == "newer" and seen[0]["manual"] is True,
 conn2 = dbq.connect(cfg.db_path)
 row = updatecheck.last(conn2)
 check(row["kind"] == "manual" and row["status"] == 200, f"the button's log row: {dict(row)}")
-check(updatecheck.available(conn2, "1.5.1") == ("9.0", "https://github.com/example/repo/releases/tag/x"),
+check(updatecheck.available(conn2, "1.5.1", SOURCE) == ("9.0", "https://github.com/example/repo/releases/tag/x"),
       "the button's answer left no notice")
 cfg.override("updates.auto_check", True)
 box.clock = lambda: T0 + timedelta(hours=1)

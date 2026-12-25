@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 from ui import file_dialogs, settings_io, theme
 from ui.widgets import dialog_size
 from ui.widgets.region_picker import BAND, CARD, RegionPicker
+from ui.widgets.messages import plain
 from wft.capture import window as cap
 from wft.relic import last_screen, shape
 
@@ -304,13 +305,13 @@ class CalibrateDialog(QDialog):
             if game is None:
                 QMessageBox.warning(
                     self, "Game not found",
-                    f"No window of class {window_class!r} is open.\n\n"
-                    f"Open Warframe on a reward screen, or load a screenshot "
-                    f"instead.")
+                    plain(f"No window of class {window_class!r} is open.\n\n"
+                          f"Open Warframe on a reward screen, or load a screenshot "
+                          f"instead."))
                 return
             frame = cap.grab(game)
         except cap.CaptureError as exc:
-            QMessageBox.warning(self, "Capture failed", str(exc))
+            QMessageBox.warning(self, "Capture failed", plain(str(exc)))
             return
         image = cap.to_bgr(frame)
         self._set_image(self._pixmap_of(image), image,
@@ -324,10 +325,18 @@ class CalibrateDialog(QDialog):
             return
         import cv2
 
-        pixmap = QPixmap(path)
-        frame = cv2.imread(path)
+        from wft.inventory import frames as frames_mod
+
+        try:
+            fits = frames_mod.picture_fits(path, int(self.cfg.get(
+                "inventory.max_image_pixels", frames_mod.MAX_IMAGE_PIXELS)))
+        except frames_mod.ImageTooLarge as exc:
+            QMessageBox.warning(self, "Image too large", plain(str(exc)))
+            return
+        pixmap = QPixmap(path) if fits else QPixmap()
+        frame = cv2.imread(path) if fits else None
         if pixmap.isNull() or frame is None:
-            QMessageBox.warning(self, "Not an image", f"Could not read {path}.")
+            QMessageBox.warning(self, "Not an image", plain(f"Could not read {path}."))
             return
         self._set_image(pixmap, frame, f"Loaded from {path}.",
                         check_shape=True)
@@ -446,8 +455,8 @@ class CalibrateDialog(QDialog):
         lines = settings_io.lines_with_keys("regions.reward", keys)
         answer = QMessageBox.question(
             self, "Use the measured values?",
-            f"These lines are removed from [regions.reward] in\n"
-            f"{settings_io.target_config_path()}:\n\n" + "\n".join(lines),
+            plain(f"These lines are removed from [regions.reward] in\n"
+                  f"{settings_io.target_config_path()}:\n\n" + "\n".join(lines)),
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         if answer != QMessageBox.Yes:
             return
@@ -638,7 +647,7 @@ class CalibrateDialog(QDialog):
             # 32:9 monitor is a legitimate window. But the default answer is no.
             answer = QMessageBox.question(
                 self, "This picture may not be the game window",
-                f"{self.shape_warning}\n\nSave these regions anyway?",
+                plain(f"{self.shape_warning}\n\nSave these regions anyway?"),
                 QMessageBox.Save | QMessageBox.Cancel, QMessageBox.Cancel)
             if answer != QMessageBox.Save:
                 return

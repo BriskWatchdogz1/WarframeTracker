@@ -46,6 +46,9 @@ manifests = [
     "ExportRecipes_en.json",
     "ExportRelicArcane_en.json",
     "ExportSentinels_en.json",
+    # Which picture belongs to which item; without it no item picture is ever
+    # fetched.
+    "ExportManifest.json",
     # Everything below is loaded to be recognised and then dismissed. An
     # inventory screen is mostly things this tool has no opinion about, and a
     # tile with no right answer in the list goes to the nearest wrong one:
@@ -76,6 +79,11 @@ manifests = [
 # The URL is the one DE's patch notes link to (Update 44, 2026-09-23); it
 # rarely changes, and a page that is not the drop tables is refused unwritten.
 droptables_url = "https://warframe-web-assets.nyc3.cdn.digitaloceanspaces.com/uploads/cms/hnfvc0o3jnfvc873njb03enrf56.html"
+
+# Where the item pictures come from: Digital Extremes' content host. The
+# texture path of the game's export manifest is added to this address. Only PNG
+# and JPEG answers are taken, and a redirect to another host is not followed.
+pictures_base = "https://content.warframe.com/PublicExport"
 
 # Which Void Fissures are open right now. Digital Extremes publish the world
 # state, but their documented endpoint answers 404 from here, so this reads
@@ -163,6 +171,12 @@ market_pause_hours = 6
 # Mobile Defense, Void Flood ...).
 quick_missions = ["Capture", "Extermination"]
 
+[inventory]
+# The largest picture or video frame an inventory import (and "Load a
+# screenshot..." of the calibration) decodes, in pixels. A file claiming more is
+# refused with a message. An 8K screenshot has about 33 million.
+max_image_pixels = 80000000
+
 [ranking]
 # In what order the Rewards page weighs the options on a reward screen. Set in
 # Settings -> Rewards; the first criterion that tells two options apart decides.
@@ -170,7 +184,7 @@ quick_missions = ["Capture", "Extermination"]
 # "Reset to default" in Settings takes the keys out of your own file again.
 #
 # criteria = ["collection", "reach", "completes", "progress", "type",
-#             "set_size", "relics", "rarity", "ducats"]
+#             "set_size", "relics", "rarity", "ducats", "platinum"]
 #   collection  a missing piece of a set whose mastery is not banked yet
 #   reach       hard to get any other way
 #   completes   finishes a set
@@ -180,9 +194,11 @@ quick_missions = ["Capture", "Extermination"]
 #   relics      fewer relics drop it
 #   rarity      a rarer drop
 #   ducats      more ducats
+#   platinum    a higher platinum price (needs market_reward_prices; without a
+#               known price it counts as 0)
 #
 # A line below "collection" only tells options of its own kind apart (the
-# farming questions only pieces you still need, ducats only options that add
+# farming questions only pieces you still need, ducats and platinum only options that add
 # nothing to a set). A line above "collection" compares every option by its
 # real value.
 #
@@ -217,8 +233,8 @@ remind_after_days = 14
 auto_fetch = true
 
 [game]
-# How the game window is recognised. Matched as a substring against both the
-# window class and the title, case-insensitively.
+# How the game window is recognised, case-insensitively: a window whose class
+# contains this value, or whose title is exactly this value.
 #
 # "warframe" rather than a class name on purpose: launched through Steam the
 # window's class is the app id (steam_app_230410), not the executable, so a

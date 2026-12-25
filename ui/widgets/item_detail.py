@@ -113,6 +113,7 @@ class ItemDetail(QDialog):
         layout.setSpacing(theme.px(0.7))
 
         heading = QLabel(item_name)
+        heading.setTextFormat(Qt.PlainText)
         heading.setObjectName("DialogTitle")
         layout.addWidget(heading)
 

@@ -22,6 +22,8 @@ import os
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPolygonF
 
+from wft.paths import private_dir
+
 #: Every theme defines the same keys. A missing one is a bug rather than a
 #: fallback: a half-painted interface is harder to spot than a wrong colour.
 _KEYS = ("bg", "bg_elevated", "bg_card", "border", "text", "text_dim",
@@ -156,6 +158,7 @@ def _glyph(shape: str, colour: str, width: int, height: int | None = None) -> st
     try:
         if _glyph_dir is None:
             folder = os.path.join(cache_dir(), "glyphs")
+            private_dir(cache_dir())
             os.makedirs(folder, exist_ok=True)
             _glyph_dir = folder
         path = os.path.join(

@@ -26,15 +26,19 @@ import json
 import re
 import sqlite3
 from datetime import datetime
+from urllib.parse import unquote, urlsplit
 
 from wft import whatsnew
 from wft.profile import fetch
 
 JOB = "update"
+#: The largest answer read; a release with its notes is a few KiB.
+MAX_BYTES = 4 << 20
 LATEST_KEY = "update_latest_version"
 URL_KEY = "update_latest_url"
 
 _TAG = re.compile(r"^[vV]?(\d+(?:\.\d+)*)$")
+_API_REPOSITORY = re.compile(r"^/repos/([\w.-]+)/([\w.-]+)/releases/latest/?$")
 
 
 def url(cfg) -> str:
@@ -46,8 +50,39 @@ def enabled(cfg) -> bool:
     return bool(cfg.get("updates.auto_check", True)) and bool(url(cfg))
 
 
-def parse(body: bytes) -> tuple[str, str]:
-    """(version, release page) out of the answer; ValueError when it is not one."""
+def is_release_page(source: str, page: str) -> bool:
+    """Whether `page` may be shown as a link when `source` was asked.
+
+    For GitHub's "latest release" address: a page of that repository on
+    github.com. For any other address: a page on the same host. Https only,
+    without user name or port.
+    """
+    if not page.isascii() or any(c <= " " or c == "\\" for c in page):
+        return False
+    try:
+        asked, shown = urlsplit(source), urlsplit(page)
+    except ValueError:
+        return False
+    # The whole network location is compared, so "user@" and ":port" fail.
+    if shown.scheme != "https" or not asked.hostname:
+        return False
+    host = shown.netloc.lower()
+    repository = _API_REPOSITORY.match(asked.path)
+    if asked.hostname != "api.github.com" or repository is None:
+        return host == asked.hostname
+    segments = unquote(shown.path).split("/")
+    if "." in segments or ".." in segments:
+        return False  # a browser would walk out of the repository
+    owner, name = repository.groups()
+    return (host == "github.com"
+            and shown.path.casefold().startswith(f"/{owner}/{name}/".casefold()))
+
+
+def parse(body: bytes, source: str) -> tuple[str, str]:
+    """(version, release page) out of the answer; ValueError when it is not one.
+
+    `source` is the address that was asked: it says which pages may be linked.
+    """
     try:
         data = json.loads(body.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as exc:
@@ -58,8 +93,8 @@ def parse(body: bytes) -> tuple[str, str]:
     if match is None:
         raise ValueError("the release has no version number as its tag")
     page = str(data.get("html_url", "")).strip()
-    if not page.startswith("https://"):
-        raise ValueError("the release has no web address")
+    if not is_release_page(source, page):
+        raise ValueError("the release has no web address of this project")
     return match.group(1), page
 
 
@@ -75,7 +110,8 @@ def check(cfg, current: str) -> dict:
 
     {'kind': 'newer'|'current'|'failed', 'status', 'version', 'url', 'message'}
     """
-    got = fetch.request(url(cfg))
+    source = url(cfg)
+    got = fetch.request(source, MAX_BYTES)
     if got.status != 200:
         message = got.error or f"HTTP {got.status}"
         if got.status == 404:
@@ -83,7 +119,7 @@ def check(cfg, current: str) -> dict:
         return {"kind": "failed", "status": got.status, "version": "",
                 "url": "", "message": message}
     try:
-        version, page = parse(got.body)
+        version, page = parse(got.body, source)
     except ValueError as exc:
         return {"kind": "failed", "status": got.status, "version": "",
                 "url": "", "message": str(exc)}
@@ -117,12 +153,18 @@ def finish(connection: sqlite3.Connection, result: dict, kind: str,
     return result
 
 
-def available(connection: sqlite3.Connection, current: str) -> tuple[str, str] | None:
-    """(version, release page) of a newer release already found, else None."""
+def available(connection: sqlite3.Connection, current: str,
+              source: str) -> tuple[str, str] | None:
+    """(version, release page) of a newer release already found, else None.
+
+    The stored page is checked against `source` again: an earlier version
+    stored any https address.
+    """
     rows = dict(connection.execute(
         "SELECT key, value FROM meta WHERE key IN (?, ?)", (LATEST_KEY, URL_KEY)))
     version, page = rows.get(LATEST_KEY), rows.get(URL_KEY)
-    if version and page and is_newer(version, current):
+    if (version and page and is_newer(version, current)
+            and is_release_page(source, page)):
         return version, page
     return None
 

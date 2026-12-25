@@ -12,12 +12,17 @@ drawn over the reward screen, in the game.
 > commercial use, nothing to pay, no Warframe or Digital Extremes logos. The
 > GPL covers the code only.
 
-![The Rewards page after a hotkey press: a green banner names the best reward and one card per reward gives the reasons.](docs/guide/rewards-result.png)
+![The reward screen of a Void Fissure run in the game, with four rewards to choose from. The player names are blacked out.](docs/guide/reward-screen.png)
+
+The reward screen in the game, player names blacked out. One key press later
+the tool has read it:
+
+![The Rewards page after the hotkey was pressed on that screen: a green banner names the best reward and one card per reward gives the reasons.](docs/guide/rewards-result.png)
 
 ## What it does
 
 - **Rewards**: which reward to take, with the platinum price sellers ask for
-  each on warframe.market, and between runs the relics worth opening and the
+  each on warframe.market (it can count in the pick), and between runs the relics worth opening and the
   sets closest to finished.
 - **Fissures**: the open Void Fissures with the time left, and which of your
   relics suits each one, sorted by the chance of a part you still need.
@@ -47,6 +52,12 @@ clicks go through them. What it fetches from the network, and how often, is
 listed in [docs/GUIDE.md](docs/GUIDE.md#what-the-tool-sends-over-the-network)
 and [docs/DATA-SOURCES.md](docs/DATA-SOURCES.md).
 
+## When something goes wrong
+
+**Create report** in the settings, or `wf report` in a terminal, writes one
+text file to pass on, with names, account id and addresses blacked out. Nothing
+is sent by itself. See **How to debug** in [docs/GUIDE.md](docs/GUIDE.md#how-to-debug).
+
 ## Requirements
 
 - An Arch-based Linux (it installs its packages with `pacman`). Tested on
@@ -65,6 +76,15 @@ unpack it and follow `GUIDE.pdf` inside (made from
 [docs/GUIDE.md](docs/GUIDE.md)). It is written for people new to Linux and goes
 from the archive to the first reward screen.
 
+**Check the download** before you run anything from it. The release page shows
+the SHA-256 of the archive. In the folder you saved it to, run
+
+```bash
+sha256sum warframe-tracker.tar.gz
+```
+
+and compare: the two rows of letters and digits must be the same.
+
 From a clone:
 
 ```bash
@@ -74,7 +94,8 @@ cd warframe-tracker
 ```
 
 The installer installs missing packages (the only step that uses `sudo`),
-offers to add you to the `input` group for the hotkey, writes a desktop entry
+offers to add you to the `input` group for the hotkey (every program you run can
+then read all keystrokes), writes a desktop entry
 and links `wf` and `wf-gui` into `~/.local/bin`. On the first start the Setup
 page walks through the rest. To update a clone, `git pull`; to remove the tool,
 `./install.sh --uninstall`. Configuration and file locations are in

@@ -11,6 +11,8 @@ carry no information at all.
 """
 from __future__ import annotations
 
+from datetime import datetime
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
@@ -27,6 +29,7 @@ from ui.widgets.name_suggest import suggest_on_typing
 from ui.widgets.tables import (
     Sort, fit_height as _fit_height, order_by, simple_table as _table, sortable,
 )
+from ui.widgets.messages import plain
 from wft.data import db as dbq
 
 #: Categories held as currency or consumables rather than equipment. They have
@@ -363,6 +366,7 @@ class InventoryView(QWidget):
 
         names = ", ".join(sorted(row["name"] for row, _h, _t, _b in ready))
         body = QLabel(names)
+        body.setTextFormat(Qt.PlainText)
         body.setWordWrap(True)
         body.setObjectName("ReadyBody")
         layout.addWidget(body)
@@ -737,6 +741,7 @@ class InventoryView(QWidget):
             "Parts, built items, mastery, relics and the readings you have "
             "dismissed — everything you put in, and nothing that can be "
             "rebuilt from the manifests. Restoring replaces what is recorded.")
+        self.backup_feedback.setTextFormat(Qt.PlainText)
         self.backup_feedback.setWordWrap(True)
         self.backup_feedback.setStyleSheet(f"color: {theme.TEXT_DIM};")
         backup_layout.addWidget(self.backup_feedback)
@@ -796,22 +801,31 @@ class InventoryView(QWidget):
             return
 
         current = backup_mod.export_holdings(self.conn)["counts"]
-        incoming = data.get("counts", {})
+        # Counted from the rows: what the file says about itself is not used.
+        incoming = backup_mod.counts(data)
+        try:
+            written_at = datetime.fromisoformat(str(data.get("written_at"))) \
+                .strftime("%Y-%m-%d %H:%M")
+        except ValueError:
+            written_at = "at an unknown time"
         reply = QMessageBox.question(
             self, "Replace what is recorded?",
-            f"Recorded now: {current['parts']} part(s), {current['items']} "
-            f"item(s), {current['relics']} relic(s).\n"
-            f"In the backup: {incoming.get('parts', '?')} part(s), "
-            f"{incoming.get('items', '?')} item(s), "
-            f"{incoming.get('relics', '?')} relic(s), written "
-            f"{data.get('written_at', 'at an unknown time')}.\n\n"
-            f"Restoring replaces what is recorded. Mastery cannot be "
-            f"re-scanned, so save a backup first if you are unsure.",
+            plain(f"Recorded now: {current['parts']} part(s), {current['items']} "
+                  f"item(s), {current['relics']} relic(s).\n"
+                  f"In the backup: {incoming['parts']} part(s), "
+                  f"{incoming['items']} item(s), "
+                  f"{incoming['relics']} relic(s), written {written_at}.\n\n"
+                  f"Restoring replaces what is recorded. Mastery cannot be "
+                  f"re-scanned, so save a backup first if you are unsure."),
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         if reply != QMessageBox.Yes:
             return
 
-        written = backup_mod.restore(self.conn, data)
+        try:
+            written = backup_mod.restore(self.conn, data)
+        except ValueError as exc:
+            self.backup_feedback.setText(f"Nothing was restored. {exc}")
+            return
         self.refresh()
         self.backup_feedback.setText(
             f"Restored {written['parts']} part(s), {written['items']} item(s), "
@@ -976,12 +990,12 @@ class InventoryView(QWidget):
         source = self.clear_combo.currentText()
         reply = QMessageBox.question(
             self, "Confirm",
-            f"Remove every part and item recorded with source {source!r}?")
+            plain(f"Remove every part and item recorded with source {source!r}?"))
         if reply != QMessageBox.Yes:
             return
         parts, items = dbq.clear_source(self.conn, source)
         QMessageBox.information(
-            self, "Removed", f"Removed {parts} part record(s) and {items} item record(s).")
+            self, "Removed", plain(f"Removed {parts} part record(s) and {items} item record(s)."))
         self.refresh()
 
     def _render_sources(self):

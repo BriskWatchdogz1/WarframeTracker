@@ -109,7 +109,7 @@ Settings worth knowing:
 - **`game.window_class`.** Run `wf windows` with the game open and it lists what
   is there. Launched through Steam the window's class is the app id
   (`steam_app_230410`), not the executable name, so `"warframe"` is the sensible
-  setting: it is matched as a substring against both the class and the title.
+  setting: it is matched as a part of the class, or as the whole title.
 - **`paths.ee_log`.** Where Warframe writes its log. The default is the standard
   Steam/Proton location. When the file is not there, the Setup page searches
   the Steam libraries (`libraryfolders.vdf` of each folder in `paths.steam_roots`:
@@ -301,6 +301,11 @@ own for the same reason: under Wayland it could only ask, and KWin decides.
 check line is OK, INFO, WARN or FAIL, and the account id is only reported as set or not
 set. Its exit status is 1 when any line is FAIL.
 
+`wf report` writes the diagnostic report: one text file under `reports` in the
+data folder with the doctor's output, the settings that differ, recent log
+lines, errors and crash traces, with names, ids and addresses blacked out
+(`wft/report.py`, `wft/redact.py`). It asks no server.
+
 Then start the interface, put the game in focus and press the hotkey. The log
 under Settings, Rewards page should show a line and the Rewards page should fill.
 In a menu the contents will be nonsense, since there are no reward names to
@@ -330,7 +335,9 @@ packages, on the building machine only:
 - a private word list, `~/.config/warframe-tracker/release-private-words.txt` or
   the file `WFT_PRIVATE_WORDS` names: one word per line, `#` for comments. The
   words are looked for in the archive's text files, in the pictures and on the
-  PDF pages. Without the list the script builds but says that nothing was checked.
+  PDF pages. Without the list a real build stops; `--without-word-list` builds
+  anyway (for somebody who builds the public repository for themselves) and says
+  that nothing was checked, as a dry run always does.
 
 The pictures and the PDFs are not in git (`/docs/guide/` and `/GUIDE.pdf` are
 ignored): they are made for every archive. The archive holds the two PDFs only;

@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Callable
 
 from wft import readiness, version
+from wft.paths import tilde
 from wft.readiness import input_group_state  # noqa: F401 - re-exported, install.sh's twin
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -353,6 +354,11 @@ def _guard(name: str, fn: Callable[[], list[Result]]) -> list[Result]:
 
 
 def run() -> list[Result]:
+    """Every check, with the home folder written as `~` in what was found."""
+    return [(level, name, tilde(detail)) for level, name, detail in _checks()]
+
+
+def _checks() -> list[Result]:
     results: list[Result] = []
     for name, fn in (("python", check_python), ("modules", check_modules),
                      ("tools", check_tools), ("packages", check_packages),
@@ -375,13 +381,23 @@ def run() -> list[Result]:
     return results
 
 
-def main() -> int:
-    print(f"warframe-tracker doctor - version {version.number()} "
-          f"({version.describe()}), committed {version.committed_at()}")
-    results = run()
+def _render(results: list[Result]) -> str:
+    lines = [f"warframe-tracker doctor - version {version.number()} "
+             f"({version.describe()}), committed {version.committed_at()}"]
     width = max(len(name) for _, name, _ in results)
-    for level, name, detail in results:
-        print(f"{level:<5}{name:<{width}}  {detail}".rstrip())
-    print("\nIf something is wrong, send this whole output to whoever gave you the tool,"
-          "\nor to the place you downloaded it from.")
+    lines += [f"{level:<5}{name:<{width}}  {detail}".rstrip()
+              for level, name, detail in results]
+    return "\n".join(lines)
+
+
+def text() -> str:
+    """What `wf doctor` prints, without the closing hint; the report uses it too."""
+    return _render(run())
+
+
+def main() -> int:
+    results = run()
+    print(_render(results))
+    print("\nIf something is wrong, run `wf report` and send the file it names to"
+          "\nwhoever gave you the tool, or to the place you downloaded it from.")
     return 1 if any(level == "FAIL" for level, _, _ in results) else 0

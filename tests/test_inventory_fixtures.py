@@ -14,9 +14,14 @@ confirm that the implementation still does what it did.
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
+
+# The refused files below would make OpenCV and FFmpeg explain themselves.
+os.environ.setdefault("OPENCV_LOG_LEVEL", "SILENT")
+os.environ.setdefault("OPENCV_FFMPEG_LOGLEVEL", "-8")
 
 import cv2
 
@@ -174,7 +179,75 @@ def check_pitch(names) -> int:
     return 0
 
 
+def check_untrusted_files() -> list[str]:
+    """What an import refuses to do with a file from elsewhere.
+
+    Silent when all is well, so the measurement's output stays comparable.
+    """
+    import socket
+    import struct
+    import threading
+    import zlib
+
+    from wft.inventory import frames
+
+    problems = []
+    folder = Path(tempfile.mkdtemp())
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(5)
+    hits: list = []
+
+    def serve():
+        while True:
+            try:
+                connection, _ = server.accept()
+            except OSError:
+                return
+            hits.append(1)
+            connection.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    playlist = folder / "x.mp4"
+    playlist.write_text(
+        "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\n"
+        f"http://127.0.0.1:{server.getsockname()[1]}/a.ts\n#EXT-X-ENDLIST\n")
+    frames.total_frames(str(playlist))
+    for walk in (frames.sample, frames.probe):
+        try:
+            list(walk(str(playlist)))
+        except FileNotFoundError:
+            pass
+    server.close()
+    if hits:
+        problems.append(f"a text file named .mp4 caused {len(hits)} request(s)")
+
+    def chunk(tag, data):
+        return (struct.pack(">I", len(data)) + tag + data
+                + struct.pack(">I", zlib.crc32(tag + data)))
+
+    big = folder / "big.png"
+    big.write_bytes(b"\x89PNG\r\n\x1a\n"
+                    + chunk(b"IHDR", struct.pack(">IIBBBBB", 24000, 24000, 1, 0, 0, 0, 0))
+                    + chunk(b"IEND", b""))
+    try:
+        list(frames.sample_images([str(big)]))
+        problems.append("a picture of 576 million pixels was not refused")
+    except frames.ImageTooLarge:
+        pass
+    small = folder / "8k.png"
+    cv2.imwrite(str(small), __import__("numpy").zeros((4320, 7680, 3), "uint8"))
+    if not frames.picture_fits(str(small)):
+        problems.append("an 8K screenshot is refused")
+    return problems
+
+
 def main() -> int:
+    refused = check_untrusted_files()
+    for problem in refused:
+        print(f"FAILED: {problem}")
+    if refused:
+        return 1
     expected_path = FIXTURES / "expected.json"
     if not expected_path.is_file():
         # The screenshots and their expected values come from a real game and

@@ -3,6 +3,18 @@
 The changes worth knowing about, newest first. How everything works now is in
 GUIDE.pdf.
 
+## 1.6.1 — 2026-12-25
+
+Replaces 1.6 (2026-12-25).
+
+- **You set how much the platinum price counts in the recommendation.**
+- **Screens with 2 or 3 rewards are read about 3 times as fast.**
+- **A report to pass on when something is wrong: `wf report`, or a button in Settings.**
+- **The log also records starts, crashes, requests to servers and imports.**
+- **Hardening after a security review: downloads, backups, the installer, the overlay.**
+- **Tidying reward pictures leaves folders alone that hold anything else.**
+- **Only the game's own window counts as the game, not a browser page about it.**
+
 ## 1.6 — 2026-12-25
 
 Replaces 1.5.2 (2026-12-23).

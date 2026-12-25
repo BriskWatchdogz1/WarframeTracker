@@ -13,6 +13,8 @@ from PySide6.QtCore import QRect, QTimer, Qt
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QLabel, QSizePolicy
 
+from ui.widgets.elided_label import plain_tooltip
+
 
 class TickerLabel(QLabel):
     #: Speed in pixels per second, and how often the position is advanced.
@@ -24,6 +26,7 @@ class TickerLabel(QLabel):
     def __init__(self, text: str = "", parent=None):
         super().__init__(parent)
         self._full = ""
+        self.setTextFormat(Qt.PlainText)
         self._offset = 0.0
         self._hovered = False
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -37,7 +40,7 @@ class TickerLabel(QLabel):
     def setText(self, text: str) -> None:  # noqa: N802 - Qt override
         self._full = text
         self._offset = 0.0
-        self.setToolTip(text)
+        self.setToolTip(plain_tooltip(text))
         super().setText(text)
         self._sync()
 

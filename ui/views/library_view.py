@@ -277,6 +277,7 @@ class LibraryView(QWidget):
             return
 
         header = QLabel(item_row["name"])
+        header.setTextFormat(Qt.PlainText)
         header.setStyleSheet(theme.text("title", weight=600))
         sub = QLabel(_CATEGORY_LABELS.get(item_row["category"], item_row["category"]))
         sub.setStyleSheet(theme.text("body", theme.TEXT_DIM))

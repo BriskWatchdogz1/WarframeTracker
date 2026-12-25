@@ -350,6 +350,24 @@ cfg.override("paths.data_dir", tempfile.mkdtemp())
 check(doctor._reference_update_line(cfg) == "off (switched off); no database yet"
       and not cfg.db_path.is_file(), "doctor created a database or missed its absence")
 
+# --- 4. an answer or an unpacked index past its limit is a failed request -----------
+import io  # noqa: E402
+import lzma  # noqa: E402
+
+from wft import net  # noqa: E402
+
+check(net.read_capped(io.BytesIO(b"x" * 100), 100) == b"x" * 100, "an answer at the limit")
+packed = lzma.compress(b"\0" * 100_000, format=lzma.FORMAT_ALONE)
+check(len(net.unlzma(packed, 100_000)) == 100_000, "an index at the limit")
+for label, call in (("answer", lambda: net.read_capped(io.BytesIO(b"x" * 101), 100)),
+                    ("index", lambda: net.unlzma(packed, 99_999))):
+    try:
+        call()
+    except net.ResponseTooLarge as exc:
+        check(isinstance(exc, OSError), f"{label}: not an ordinary fetch error")
+    else:
+        check(False, f"{label} past the limit was taken")
+
 print("reference update   :", "OK" if not problems else f"{len(problems)} problem(s)")
 for text in problems:
     print("   ", text)

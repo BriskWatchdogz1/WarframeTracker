@@ -9,8 +9,13 @@ the end says which file. The whole text is the tooltip.
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QPainter
+from PySide6.QtGui import QPainter, Qt as GuiQt
 from PySide6.QtWidgets import QLabel, QSizePolicy
+
+
+def plain_tooltip(text: str) -> str:
+    """`text` for a tooltip, which would read markup as markup."""
+    return GuiQt.convertFromPlainText(text) if GuiQt.mightBeRichText(text) else text
 
 
 class ElidedLabel(QLabel):
@@ -19,6 +24,7 @@ class ElidedLabel(QLabel):
     def __init__(self, text: str = "", parent=None):
         super().__init__(parent)
         self._full = ""
+        self.setTextFormat(Qt.PlainText)
         # Ignored horizontally: the label takes the width it is given and
         # never asks for the width of the full text.
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -26,7 +32,7 @@ class ElidedLabel(QLabel):
 
     def setText(self, text: str) -> None:  # noqa: N802 - Qt override
         self._full = text
-        self.setToolTip(text)
+        self.setToolTip(plain_tooltip(text))
         super().setText(text)
 
     def fullText(self) -> str:  # noqa: N802 - Qt-style name

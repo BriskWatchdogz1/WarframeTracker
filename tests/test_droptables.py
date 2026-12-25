@@ -25,6 +25,7 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
@@ -336,6 +337,23 @@ def _check_refresh_failure_keeps_everything() -> list[str]:
         if isinstance(page, str) and not list(home.glob("droptables.rejected.html")):
             problems.append(f"failure: {label} did not keep the refused page")
         shutil.rmtree(home)
+    # A refused page above the limit is not kept, and nothing of it stays.
+    home, cfg, fake = _sandbox("<html><body>" + "x" * 2000 + "</body></html>")
+    real, vaulted._download = vaulted._download, fake
+    limit, vaulted.MAX_REJECTED_BYTES = vaulted.MAX_REJECTED_BYTES, 1000
+    notes: list[str] = []
+    try:
+        vaulted.apply(cfg, notes)
+        problems.append("failure: a large refused page did not raise")
+    except DropTableError:
+        pass
+    finally:
+        vaulted._download, vaulted.MAX_REJECTED_BYTES = real, limit
+    if list(home.glob("*.part")) or list(home.glob("*.rejected.*")):
+        problems.append("failure: a refused page above the limit was kept")
+    if not any("too large to be kept" in note for note in notes):
+        problems.append(f"failure: the dropped page was not told: {notes}")
+    shutil.rmtree(home)
     return problems
 
 
@@ -405,6 +423,19 @@ def _check_rebuild_keeps_vault_status() -> list[str]:
     return []
 
 
+def _check_unclosed_tags_do_not_stall() -> list[str]:
+    """40,000 unclosed tags took more than half a minute."""
+    started = time.perf_counter()
+    for filler in ("<td>", "<td", "<", '<h3 id="'):
+        page = '<h3 id="missionRewards">' + filler * 40000 + '<h3 id="relicRewards">'
+        try:
+            vaulted.parse(page)
+        except DropTableError:
+            pass
+    took = time.perf_counter() - started
+    return [] if took < 5 else [f"unclosed tags: parsed in {took:.1f} s"]
+
+
 def main() -> int:
     checks = [
         ("the fixture parses", _check_parse),
@@ -417,6 +448,7 @@ def main() -> int:
         ("a missing URL is named", _check_unconfigured_url),
         ("a missing database is named", _check_missing_database),
         ("a rebuild keeps vault status", _check_rebuild_keeps_vault_status),
+        ("unclosed tags do not stall", _check_unclosed_tags_do_not_stall),
     ]
     problems = []
     for label, check in checks:

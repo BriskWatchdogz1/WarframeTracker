@@ -22,6 +22,8 @@ from datetime import datetime, timezone
 
 #: Bumped when the shape changes in a way an older reader would misread.
 FORMAT = 1
+#: A backup of a full inventory is well under 1 MB.
+MAX_BYTES = 16 << 20
 
 
 def export_holdings(connection: sqlite3.Connection) -> dict:
@@ -69,22 +71,70 @@ def write(connection: sqlite3.Connection, path: str) -> dict:
     return data["counts"]
 
 
+def _rows(data: dict, key: str) -> list:
+    rows = data.get(key, [])
+    if not isinstance(rows, list):
+        raise ValueError(f"That backup is damaged: '{key}' is not a list.")
+    return rows
+
+
+def _number(value) -> bool:
+    return value is None or (isinstance(value, int) and abs(value) < 2 ** 62)
+
+
+def validate(data) -> None:
+    """Every row of a backup, before any of it is written."""
+    if not isinstance(data, dict) or "parts" not in data or "items" not in data:
+        raise ValueError("That JSON is not an inventory backup.")
+    version = data.get("format", 0)
+    if not isinstance(version, int):
+        raise ValueError("That backup is damaged: its format is not a number.")
+    if version > FORMAT:
+        raise ValueError(
+            f"That backup is format {version} and this build reads "
+            f"{FORMAT}. Update the tool rather than restoring it half-read.")
+    for key, identifier in (("parts", "part_unique"), ("items", "item_unique"),
+                            ("relics", "relic_unique")):
+        for position, row in enumerate(_rows(data, key), start=1):
+            if not (isinstance(row, dict)
+                    and isinstance(row.get(identifier), str) and row[identifier]
+                    and _number(row.get("count"))
+                    and _number(row.get("mastered"))
+                    and all(row.get(text) is None or isinstance(row[text], str)
+                            for text in ("source", "updated_at"))):
+                raise ValueError(
+                    f"That backup is damaged: entry {position} of '{key}' is "
+                    f"incomplete or has a value of the wrong kind.")
+    for key in ("dismissed", "kept"):
+        if not all(isinstance(entry, str) and entry for entry in _rows(data, key)):
+            raise ValueError(f"That backup is damaged: '{key}' holds something "
+                             f"that is not a name.")
+
+
+def counts(data: dict) -> dict:
+    """What a validated backup holds, counted from its rows."""
+    return {key: len(data.get(key, []))
+            for key in ("parts", "items", "relics", "dismissed", "kept")}
+
+
 def read(path: str) -> dict:
     """Load a backup, or raise with something a person can act on."""
     try:
-        with open(path, encoding="utf-8") as handle:
-            data = json.load(handle)
+        # Read to the limit rather than asking for the size first: not every
+        # path has one that means anything.
+        with open(path, "rb") as handle:
+            raw = handle.read(MAX_BYTES + 1)
+        if len(raw) <= MAX_BYTES:
+            data = json.loads(raw.decode("utf-8"))
     except OSError as exc:
         raise ValueError(f"Could not read that file: {exc}") from exc
-    except json.JSONDecodeError as exc:
+    except (ValueError, RecursionError) as exc:  # not JSON, not UTF-8
         raise ValueError("That file is not a backup written by this tool.") from exc
 
-    if not isinstance(data, dict) or "parts" not in data or "items" not in data:
-        raise ValueError("That JSON is not an inventory backup.")
-    if int(data.get("format", 0)) > FORMAT:
-        raise ValueError(
-            f"That backup is format {data.get('format')} and this build reads "
-            f"{FORMAT}. Update the tool rather than restoring it half-read.")
+    if len(raw) > MAX_BYTES:
+        raise ValueError(f"That file is larger than {MAX_BYTES >> 20} MB, which "
+                         f"no backup of this tool is.")
+    validate(data)
     return data
 
 
@@ -98,7 +148,19 @@ def restore(connection: sqlite3.Connection, data: dict, replace: bool = True) ->
     copies follow the same split: replaced with the file when
     `replace`, added to otherwise. A backup from before them has no `kept`
     key; restoring it with `replace` clears the marks like every other table.
+
+    All or nothing: the whole file is checked first and written as one
+    transaction. ValueError when nothing was changed.
     """
+    validate(data)
+    try:
+        with connection:  # commits, or rolls back on any error
+            return _write(connection, data, replace)
+    except sqlite3.Error as exc:
+        raise ValueError(f"The database did not take the backup: {exc}") from exc
+
+
+def _write(connection: sqlite3.Connection, data: dict, replace: bool) -> dict:
     written = {"parts": 0, "items": 0, "relics": 0, "dismissed": 0, "kept": 0}
     if replace:
         for table in ("owned_parts", "owned_items", "owned_relics",
@@ -153,5 +215,4 @@ def restore(connection: sqlite3.Connection, data: dict, replace: bool = True) ->
             "VALUES(?, datetime('now'))", (unique,))
         written["kept"] += 1
 
-    connection.commit()
     return written

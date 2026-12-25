@@ -699,8 +699,95 @@ def check_other_orders() -> list[str]:
     return problems
 
 
+def check_platinum() -> list[str]:
+    """The platinum price as a criterion of its own."""
+    problems = []
+
+    def expect(label, got, want):
+        if got != want:
+            problems.append(f"{label}\n      wanted {want}, got {got}")
+
+    def priced(reward, platinum):
+        reward.platinum = platinum
+        return reward
+
+    def best(screen, order=DEFAULT_ORDER):
+        return order_of(screen, order)[1].best.name
+
+    def moved(above):
+        """The default with "platinum" directly above `above`."""
+        rest = [c for c in DEFAULT_CRITERIA if c != "platinum"]
+        rest.insert(rest.index(above), "platinum")
+        return RankingOrder(tuple(rest))
+
+    expect("platinum is the last line, under ducats",
+           DEFAULT_CRITERIA[-2:], ("ducats", "platinum"))
+
+    # Last: only decides when everything above it is level.
+    def dups(first, second, ducats=(15, 15)):
+        return [priced(owned("Braton Prime Stock", ducats=ducats[0],
+                             category="primary", position=1), first),
+                priced(owned("Limbo Prime Blueprint", ducats=ducats[1],
+                             category="primary", position=2), second)]
+
+    expect("last: the higher price among equal duplicates",
+           best(dups(10, 20)), "Limbo Prime Blueprint")
+    expect("last: the other way round", best(dups(20, 10)), "Braton Prime Stock")
+    expect("last: ducats still decide first",
+           best(dups(5, 90, ducats=(45, 15))), "Braton Prime Stock")
+    expect("last: an unknown price is 0", best(dups(None, 1)),
+           "Limbo Prime Blueprint")
+    expect("last: no price at all leaves the old order",
+           best(dups(None, None)), "Braton Prime Stock")
+
+    # A collection piece is not weighed by platinum below "collection".
+    def pieces():
+        return [priced(missing("Khora Prime Chassis", ducats=15, set_owned=2,
+                               position=1), 5),
+                priced(missing("Grendel Prime Systems", ducats=15, set_owned=2,
+                               position=2), 500)]
+
+    expect("default: the price does not tell two pieces of the collection apart",
+           best(pieces()), "Khora Prime Chassis")
+
+    # Directly above "ducats": before the ducats, still the duplicates only.
+    screen = dups(5, 90, ducats=(45, 15))
+    expect("above ducats: the price beats the ducats",
+           best(screen, moved("ducats")), "Limbo Prime Blueprint")
+    screen = [priced(missing("Khora Prime Chassis", ducats=15, set_owned=2,
+                             position=1), None),
+              priced(owned("Limbo Prime Blueprint", ducats=15, position=2), 500)]
+    expect("above ducats: the needed piece still beats a dear duplicate",
+           best(screen, moved("ducats")), "Khora Prime Chassis")
+    expect("above ducats: two pieces of the collection keep their order",
+           best(pieces(), moved("ducats")), "Khora Prime Chassis")
+
+    # Above "collection": every reward.
+    expect("above collection: a dear duplicate beats the needed piece",
+           best(screen, moved("collection")), "Limbo Prime Blueprint")
+    expect("above collection: the dearer piece of the collection",
+           best(pieces(), moved("collection")), "Grendel Prime Systems")
+
+    # Forma stays last.
+    forma_screen = [priced(forma(1), 999),
+                    owned("Larkspur Prime Blueprint", ducats=15, position=2)]
+    expect("Forma is last with any price",
+           best(forma_screen, moved("collection")), "Larkspur Prime Blueprint")
+
+    # A list saved before the criterion existed gets it at the end.
+    from wft.config import Config
+
+    saved = [c for c in DEFAULT_CRITERIA if c != "platinum"]
+    saved.reverse()
+    got = score.order_from_config(
+        Config({"ranking": {"criteria": saved}}, pathlib.Path("x")))
+    expect("a saved list of nine gets platinum last", got.criteria,
+           tuple(saved) + ("platinum",))
+    return problems
+
+
 def main() -> int:
-    problems = check_offer_choice() + check_needed_rule()
+    problems = check_offer_choice() + check_needed_rule() + check_platinum()
     problems += check_default_is_the_old_key() + check_order_from_config()
     problems += check_other_orders()
     for label, rewards, expected in CASES:

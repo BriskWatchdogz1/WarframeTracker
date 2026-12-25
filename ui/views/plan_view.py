@@ -35,6 +35,7 @@ from ui.widgets.section import Section
 from ui.widgets.tables import (
     Sort, fit_height, order_by, simple_table as _table, sortable,
 )
+from ui.widgets.messages import plain
 
 #: Chip keys for the missing-pieces table. Three views of one list, which is
 #: what they always were - they had three sections, three caps and three sorts
@@ -539,10 +540,10 @@ class PlanView(QWidget):
             in pieces)
         answer = QMessageBox.question(
             self, f"{entry['name']} — built it?",
-            f"The foundry takes these:\n\n{listing}\n\n"
-            f"{entry['name']} goes into the arsenal. Mastery comes later — a "
-            f"fresh build is rank 0 and the profile import notices when it "
-            f"reaches 30.",
+            plain(f"The foundry takes these:\n\n{listing}\n\n"
+                  f"{entry['name']} goes into the arsenal. Mastery comes later — a "
+                  f"fresh build is rank 0 and the profile import notices when it "
+                  f"reaches 30."),
             QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
         if answer != QMessageBox.Yes:
             return

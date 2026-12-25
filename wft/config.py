@@ -15,6 +15,8 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+from wft.paths import private_dir
+
 APP_NAME = "warframe-tracker"
 DB_NAME = "warframe.sqlite"
 
@@ -100,9 +102,7 @@ class Config:
         Deliberately outside the repository: this is machine-specific state and
         contains the user's own inventory.
         """
-        base = self.data_dir_path()
-        base.mkdir(parents=True, exist_ok=True)
-        return base
+        return private_dir(self.data_dir_path())
 
     @property
     def db_path(self) -> Path:

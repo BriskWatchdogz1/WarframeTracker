@@ -20,9 +20,11 @@ What keeps private things out of the pictures:
 * The time is frozen where it reaches a picture (the age of the game data) and
   the commit shown on the Settings page is a placeholder.
 
-The pictures that need something from the running game are drawn: a reward
-screen painted with Qt (`draw_reward_screen`), read by the same code that reads
-the real ones.
+The Rewards pictures read one stored reward screen from the game
+(`REWARD_SCREEN`), with the player names and the squad glyphs blacked out, and
+the part of it with the cards is a picture of its own. The Setup cards only
+need a game window to be there and get a screen painted with Qt
+(`draw_reward_screen`).
 """
 from __future__ import annotations
 
@@ -68,6 +70,11 @@ PARTS = {
     "Nikana Prime": {"Nikana Prime Blueprint": 1, "Nikana Prime Blade": 1},
     "Soma Prime": {"Soma Prime Barrel": 2},
     "Braton Prime": {"Braton Prime Stock": 1, "Braton Prime Receiver": 2},
+    # The rewards of the stored reward screen (`REWARD_SCREEN`): one completes
+    # a set, one is held twice already, one belongs to something mastered.
+    "Hydroid Prime": {"Hydroid Prime Blueprint": 1, "Hydroid Prime Chassis": 1,
+                      "Hydroid Prime Systems": 1},
+    "Caliban Prime": {"Caliban Prime Systems": 2},
 }
 #: item name -> (built copies, mastered)
 ITEMS = {
@@ -75,13 +82,52 @@ ITEMS = {
     "Soma Prime": (1, True),
     "Braton Prime": (1, False),
     "Ash Prime": (0, True),
+    "Daikyu Prime": (1, True),
 }
 #: part name -> copies of the first relic that drops it.
 RELICS = {
     "Ember Prime Systems": 3, "Volt Prime Blueprint": 2,
     "Mesa Prime Chassis": 5, "Loki Prime Neuroptics": 1,
     "Nikana Prime Hilt": 2, "Mesa Prime Systems": 4,
+    "Hydroid Prime Neuroptics": 3,
 }
+
+
+#: The tables of the copy that hold the game, not the person: kept. All others
+#: are emptied; of `meta` only the keys below stay.
+REFERENCE_TABLES = ("items", "parts", "relics", "relic_rewards", "ignored_names",
+                    "textures", "market_items")
+REFERENCE_META = ("counts", "vaulted_source", "droptables_fetched_at",
+                  "droptables_last_update", "market_catalogue_at")
+
+#: The riven trade numbers of the pictures: made up, so the page does not show
+#: how long the build machine has been collecting. Weeks are Mondays.
+RIVEN_WEEKS = ("2026-09-21", "2026-09-28", "2026-10-05", "2026-10-12")
+#: (item type, weapon, rerolled, median price of the newest week, trades).
+#: The empty weapon is the category's veiled riven.
+RIVEN_SAMPLE = (
+    ("Rifle Riven Mod", "Rubico", 0, 95, 42), ("Rifle Riven Mod", "Rubico", 1, 210, 37),
+    ("Rifle Riven Mod", "Soma", 0, 40, 18), ("Rifle Riven Mod", "Soma", 1, 75, 25),
+    ("Pistol Riven Mod", "Lex", 0, 35, 16), ("Pistol Riven Mod", "Lex", 1, 90, 21),
+    ("Melee Riven Mod", "Nikana", 0, 70, 29), ("Melee Riven Mod", "Nikana", 1, 150, 33),
+    ("Shotgun Riven Mod", "Tigris", 0, 30, 11), ("Shotgun Riven Mod", "Tigris", 1, 65, 14),
+    ("Rifle Riven Mod", "", 0, 45, 120), ("Pistol Riven Mod", "", 0, 30, 88),
+    ("Melee Riven Mod", "", 0, 55, 140), ("Shotgun Riven Mod", "", 0, 20, 61),
+)
+
+
+def sample_rivens(db: sqlite3.Connection) -> None:
+    """The made-up riven history, the older weeks a little cheaper."""
+    for age, week in enumerate(reversed(RIVEN_WEEKS)):
+        for item_type, weapon, rerolled, median, trades in RIVEN_SAMPLE:
+            price = round(median * (1 - 0.06 * age))
+            db.execute(
+                "INSERT INTO riven_prices(week, item_type, weapon, rerolled, "
+                "avg, stddev, price_min, price_max, pop, median, fetched_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (week, item_type, weapon, rerolled, round(price * 1.15),
+                 round(price * 0.4), max(1, price // 3), price * 4,
+                 trades - age, price, f"{week} 12:00:00"))
 
 
 def prepare_reference(source: Path, target: Path) -> None:
@@ -96,22 +142,19 @@ def prepare_reference(source: Path, target: Path) -> None:
     db = sqlite3.connect(target)
     db.row_factory = sqlite3.Row
     try:
-        for table in ("owned_parts", "owned_items", "owned_relics", "imports",
-                      "observations", "learned_ignores", "kept_items"):
-            db.execute(f"DELETE FROM {table}")
+        # Turned round on purpose: what is not named here is emptied, so a table
+        # that holds something of the builder's, today or in a later version,
+        # cannot reach a picture.
+        tables = [row[0] for row in db.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' "
+            "AND name NOT LIKE 'sqlite_%'")]
+        for table in tables:
+            if table not in REFERENCE_TABLES and table != "meta":
+                db.execute(f"DELETE FROM {table}")
         db.execute("DELETE FROM sqlite_sequence")
-        # Item pictures are fetched for what the build machine's inventory
-        # holds, so they say what that is; a newcomer has none until the first
-        # import.
-        db.execute("DELETE FROM thumbnails")
-        # Prices looked up for that inventory say what it is, and a refusal on
-        # the build machine would grey out "Refresh all prices" in the pictures.
-        db.execute("DELETE FROM market_prices")
-        db.execute("DELETE FROM meta WHERE key IN ('market_refused_at', "
-                   "'market_catalogue_failed_at')")
-        # The remembered grid and the scan revision belong to the build machine's
-        # screen; a newcomer starts without them.
-        db.execute("DELETE FROM meta WHERE key IN ('tile_grid', 'scan_revision')")
+        db.execute(f"DELETE FROM meta WHERE key NOT IN "
+                   f"({','.join('?' * len(REFERENCE_META))})", REFERENCE_META)
+        sample_rivens(db)
         # The sample import was read by the reader that is installed, so the
         # Import page does not call it out of date.
         sys.path.insert(0, str(ROOT))
@@ -168,11 +211,6 @@ def prepare_reference(source: Path, target: Path) -> None:
         db.execute("INSERT INTO imports(written_at, source, kind, scan_revision, "
                    "tiles, questions) VALUES(?, 'sample', 'scan', ?, 40, 2)",
                    (LAST_IMPORT, SCAN_REVISION))
-        # The build machine's own request and import times would date the
-        # pictures by the day they are made; the sample has its own.
-        if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'fetch_log'").fetchone():
-            db.execute("DELETE FROM fetch_log")
-        db.execute("DELETE FROM meta WHERE key = 'profile_snapshot_at'")
         for key, stamp in (("mastery_imported_at", MASTERY_IMPORT),
                            ("vaulted_updated_at", VAULT_REFRESH)):
             db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)", (key, stamp))
@@ -187,8 +225,22 @@ def prepare_reference(source: Path, target: Path) -> None:
 REWARD_NAMES = ["Ember Prime Systems Blueprint", "Frost Prime Neuroptics Blueprint",
                 "Mesa Prime Chassis Blueprint", "Volt Prime Blueprint"]
 
-#: The platinum prices under them, card by card. Made up: the sample asks nobody.
-REWARD_PLATINUM = [28, 6, 15, 9]
+#: The reward screen the Rewards pictures read: one real screen from the game,
+#: 1920 x 1080, with the player names under the cards and the squad glyphs
+#: blacked out. The painted screen stays for the Setup cards, which only
+#: need a game window to be there.
+REWARD_SCREEN = ROOT / "tests" / "fixtures" / "rewards" / "reward-screen.jpg"
+
+#: The part of it the guide and the README show: left, top, right, bottom.
+REWARD_SCREEN_CROP = (292, 20, 1640, 560)
+
+#: What the reader has to find on it, and the platinum price shown under each
+#: reward that is traded. Sample prices: the build asks nobody.
+REWARD_SCREEN_NAMES = ["Hydroid Prime Neuroptics Blueprint", "Forma Blueprint",
+                       "Daikyu Prime String", "Caliban Prime Systems Blueprint"]
+REWARD_PLATINUM = {"Hydroid Prime Neuroptics Blueprint": 9,
+                   "Daikyu Prime String": 3,
+                   "Caliban Prime Systems Blueprint": 15}
 
 
 # -- outer stage: prepare, then render inside the namespace ---------------------
@@ -459,6 +511,25 @@ class Shots:
         T._fake_game(self.patches, screen)
         return screen
 
+    def real_screen(self):
+        """The game window answers with the stored reward screen; the part of
+        it the reader looks at is saved as a picture of its own."""
+        import cv2
+
+        import test_ui_smoke as T
+
+        screen = cv2.imread(str(REWARD_SCREEN))
+        if screen is None:
+            raise SystemExit(f"no reward screen at {REWARD_SCREEN}")
+        T._fake_game(self.patches, screen)
+        left, top, right, bottom = REWARD_SCREEN_CROP
+        name = "reward-screen.png"
+        if not cv2.imwrite(str(self.out / name), screen[top:bottom, left:right]):
+            raise SystemExit(f"could not save {name}")
+        self.made.append(name)
+        print(f"  {name}  {right - left}x{bottom - top}")
+        return screen
+
     # -- windows and pictures -----------------------------------------------------
     def window(self, cfg, page: str):
         from ui import app as app_mod
@@ -602,21 +673,25 @@ class Shots:
         window = self.window(cfg, "Rewards")
         self.save(window, "rewards-ready.png")
 
-        # A read: the game window is answered from a painted reward screen.
+        # A read: the game window is answered from the stored reward screen.
         self.patches.restore()
         self.machine("active", 4)
-        screen = self.game_screen(REWARD_NAMES)
+        screen = self.real_screen()
         panel = window.relic_panel
         result = RT.run_trigger(cfg)
         if result.error:
-            raise SystemExit(f"the painted reward screen was not read: {result.error}")
+            raise SystemExit(f"the reward screen was not read: {result.error}")
+        read = [reward.name for reward in result.verdict.rewards]
+        if read != REWARD_SCREEN_NAMES:
+            raise SystemExit(f"the reward screen was read as {read}, not as "
+                             f"{REWARD_SCREEN_NAMES}")
         # What the page holds after the last answer of its price lookup. That
         # lookup starts with the page's own trigger, which is not used here.
         result.prices = reward_prices.initial(result.verdict, cfg)
-        for reward, platinum in zip(result.verdict.rewards, REWARD_PLATINUM):
-            if reward.part_unique in result.prices:
+        for reward in result.verdict.rewards:
+            if reward.name in REWARD_PLATINUM and reward.part_unique in result.prices:
                 result.prices[reward.part_unique] = reward_prices.RewardPrice(
-                    reward_prices.PRICED, platinum)
+                    reward_prices.PRICED, REWARD_PLATINUM[reward.name])
         panel.show_result(result)
         self.wait_for_fades(panel)
         recognised = last_screen.current().reading

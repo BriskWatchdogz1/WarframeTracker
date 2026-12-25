@@ -19,6 +19,9 @@ from PySide6.QtCore import (
 )
 from PySide6.QtNetwork import QLocalServer
 
+from ui.overlay.runtime import runtime_dir
+from wft import logfile
+
 #: The folder `ui` lies in; the helper needs it on its import path, the way
 #: `bin/wf-gui` puts it on the tracker's.
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -123,9 +126,15 @@ class OverlayClient(QObject):
 
     # -- starting ------------------------------------------------------------
     def _spawn(self) -> bool:
-        name = f"wft-overlay-{os.getuid()}-{os.getpid()}"
+        try:
+            folder = runtime_dir()
+        except OSError as exc:
+            self.failed.emit(f"The overlay could not open its socket: {exc}")
+            return False
+        name = os.path.join(folder, f"wft-overlay-{os.getuid()}-{os.getpid()}")
         QLocalServer.removeServer(name)
         server = QLocalServer(self)
+        server.setSocketOptions(QLocalServer.UserAccessOption)
         if not server.listen(name):
             self.failed.emit(f"The overlay could not open its socket: {server.errorString()}")
             server.deleteLater()
@@ -147,6 +156,7 @@ class OverlayClient(QObject):
         self._stopping = False
         process.start(program, arguments)
         self._timer.start()
+        logfile.write("overlay: helper started")
         return True
 
     def _connected(self) -> None:
@@ -190,7 +200,8 @@ class OverlayClient(QObject):
     # -- ending -------------------------------------------------------------------
     def _collect_stderr(self) -> None:
         if self._process is not None and len(self._stderr) < 8000:
-            self._stderr += bytes(self._process.readAllStandardError()).decode(errors="replace")
+            new = bytes(self._process.readAllStandardError()).decode(errors="replace")
+            self._stderr += new
 
     def _process_error(self, error) -> None:
         if error == QProcess.FailedToStart and self._process is not None:
@@ -211,6 +222,7 @@ class OverlayClient(QObject):
         process = self._process
         if process is None:
             return
+        logfile.limited(f"overlay: {message}")
         self.failed.emit(message)
         self._stopping = True
         if process.state() == QProcess.NotRunning:
@@ -226,6 +238,14 @@ class OverlayClient(QObject):
         expected = self._stopping
         connected = self._socket is not None
         line = first_line(self._stderr)
+        how = f"exit code {code}" if status == QProcess.NormalExit else "killed or crashed"
+        logfile.write(f"overlay: helper ended ({how}, "
+                      f"{'as asked' if expected else 'by itself'})")
+        # A traceback is kept even when the helper was told to end.
+        if "Traceback" in self._stderr:
+            logfile.error("overlay helper", self._stderr)
+        elif line and not expected:
+            logfile.limited(f"overlay: helper said: {line}")
         self._cleanup()
         if not expected:
             if line:

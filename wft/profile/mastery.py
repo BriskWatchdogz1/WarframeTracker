@@ -72,6 +72,10 @@ RANK_40_PREFIXES = ("Kuva ", "Tenet ", "Coda ")
 RANK_40_NAMES = {"Paracesis"}
 
 
+#: The same ceiling as for the fetched profile (`wft.profile.fetch`).
+MAX_FILE_BYTES = 64 << 20
+
+
 def threshold(name: str, category: str) -> int:
     """Cumulative affinity at which this item counts as mastered."""
     if category == "necramech":
@@ -109,14 +113,24 @@ def player_rank(data: dict) -> int | None:
         return None
 
 
+def _read_file(path: str) -> bytes:
+    """The bytes of a profile file, or `ValueError`; never more than the limit."""
+    try:
+        with open(path, "rb") as handle:
+            raw = handle.read(MAX_FILE_BYTES + 1)
+    except OSError as exc:
+        raise ValueError(f"Could not read that file: {exc}") from exc
+    if len(raw) > MAX_FILE_BYTES:
+        raise ValueError(f"That file is larger than {MAX_FILE_BYTES >> 20} MB, "
+                         f"which a profile is not.")
+    return raw
+
+
 def load_profile(path: str) -> dict:
     """The whole profile document, for the callers that want more than XPInfo."""
     try:
-        with open(path, encoding="utf-8") as handle:
-            return json.load(handle)
-    except OSError as exc:
-        raise ValueError(f"Could not read that file: {exc}") from exc
-    except json.JSONDecodeError as exc:
+        return json.loads(_read_file(path).decode("utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError, RecursionError) as exc:
         raise ValueError("That file is not the profile JSON.") from exc
 
 
@@ -152,12 +166,7 @@ def parse(raw: bytes, source: str = "That file") -> list[dict]:
 
 def load(path: str) -> list[dict]:
     """The XP entries from a profile file saved out of a browser."""
-    try:
-        with open(path, "rb") as handle:
-            raw = handle.read()
-    except OSError as exc:
-        raise ValueError(f"Could not read that file: {exc}") from exc
-    return parse(raw)
+    return parse(_read_file(path))
 
 
 def resolve(connection: sqlite3.Connection, entries: list[dict]) -> dict:

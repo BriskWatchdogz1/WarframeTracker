@@ -37,6 +37,7 @@ under two hours and is worthless the moment the application is closed.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import time
 import urllib.error
@@ -44,6 +45,7 @@ import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
+from wft import logfile, net
 #: The shared agent string, wft.USER_AGENT (see there for why it is sent).
 from wft import USER_AGENT  # noqa: E402,F401
 
@@ -51,6 +53,8 @@ from wft import USER_AGENT  # noqa: E402,F401
 CACHE_SECONDS = 120
 
 TIMEOUT = 15
+#: The largest answer read, board, world state or node names.
+MAX_BYTES = 32 << 20
 
 #: The Duviri fissure. It takes a relic of any era, so it is not an era of its
 #: own on the board - it is a plus-one against every row. Confirmed in play
@@ -163,11 +167,14 @@ def _ask(url: str):
         url, headers={"User-Agent": USER_AGENT,
                       "Accept": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-            body = response.read()
+        with net.recorded(url, "fissure board") as made, \
+                urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+            body = net.read_capped(response, MAX_BYTES)
+            made.got(response, body)
     except urllib.error.HTTPError as exc:
         raise FissureError(f"{request.host} answered {exc.code}") from exc
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+    except (urllib.error.URLError, TimeoutError, OSError,
+            http.client.HTTPException) as exc:
         raise FissureError(f"could not reach {request.host}: {exc}") from exc
     try:
         return json.loads(body.decode("utf-8"))
@@ -326,11 +333,15 @@ def active(cfg, force: bool = False) -> list[Fissure]:
 
     try:
         fresh = _from_primary(cfg)
-    except FissureError:
+    except FissureError as exc:
         # warframestat could not produce a live board. Before showing its
         # error, ask the game's own feed — seen carrying a fresh board while
         # warframestat's poller was a day behind.
         fresh = _stand_in(cfg)
+        logfile.limited(
+            f"fissures: {exc}; " + ("showing the game's own world state instead"
+                                    if fresh else "no board from the game either"),
+            key=("fissure fallback", bool(fresh)), window=3600.0)
         if not fresh:
             raise
     _cache = (now, fresh)

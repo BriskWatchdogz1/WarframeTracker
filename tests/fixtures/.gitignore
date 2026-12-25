@@ -11,3 +11,8 @@
 # of the yellow word "REWARDS" over a moving background, no names, no account.
 !header/
 !header/*.png
+# And one whole reward screen, which the guide and the README show and the guide
+# pictures are read from: 1920 x 1080, the player names under the cards and the
+# squad glyphs blacked out before it came here.
+!rewards/
+!rewards/reward-screen.jpg
