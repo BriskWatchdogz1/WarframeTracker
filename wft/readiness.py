@@ -19,11 +19,20 @@ touches the network.
 from __future__ import annotations
 
 import grp
+import importlib
+import importlib.util
 import os
 import pwd
+import shutil
+import subprocess
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from functools import lru_cache
+from pathlib import Path
+
+from wft import portable
+from wft.i18n import N_, dated, error_text, join, msg
 
 
 @dataclass(frozen=True)
@@ -59,6 +68,168 @@ def input_group_state(user: str | None = None) -> str:
     return "active" if entry.gr_gid in os.getgroups() else "pending"
 
 
+def input_group_command(user: str) -> str:
+    """The command that puts `user` into the group; install.sh runs the same.
+
+    Universal Blue systems (Bazzite, ...) are atomic: their `input` group is
+    not in /etc/group, where `usermod` looks, and their `ujust` recipe copies
+    it there first.
+    """
+    if shutil.which("ujust"):
+        return "ujust add-user-to-input-group add"
+    return f"sudo usermod -aG input {user}"
+
+
+# -- the program's parts ------------------------------------------------------
+# What `wf doctor` lists and, in the portable download, the Setup page and
+# install.sh ask too. Each entry is (level, name, detail), level OK, INFO, WARN
+# or FAIL.
+
+Part = tuple[str, str, str]
+
+
+def _run(cmd: list[str], timeout: float = 10) -> subprocess.CompletedProcess | None:
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def module_parts() -> list[Part]:
+    results: list[Part] = []
+    # (module, package named in the message, level when it is missing)
+    wanted = [("PySide6", "pyside6", "FAIL"), ("cv2", "python-opencv", "FAIL"),
+              ("numpy", "python-numpy", "FAIL"), ("rapidfuzz", "python-rapidfuzz", "FAIL"),
+              ("evdev", "python-evdev", "WARN"), ("PIL", "python-pillow", "FAIL"),
+              ("tesserocr", "tesserocr, optional", "INFO")]
+    for module, package, level in wanted:
+        hint = (portable.package_hint(package)
+                if portable.active() and level != "INFO" else package)
+        try:
+            loaded = importlib.import_module(module)
+        except Exception as exc:  # noqa: BLE001 - a broken install can raise anything
+            results.append((level, f"module {module}",
+                            msg("not importable ({hint}): {error}", hint=hint,
+                                error=type(exc).__name__)))
+            continue
+        results.append(("OK", f"module {module}", str(getattr(loaded, "__version__", "") or "")))
+    return results
+
+
+def tool_parts() -> list[Part]:
+    results: list[Part] = []
+    tesseract = shutil.which("tesseract")
+    if not tesseract:
+        results.append(("FAIL", "tesseract",
+                        msg("not found ({hint})",
+                            hint=portable.package_hint("tesseract"))))
+    else:
+        results.append(("OK", "tesseract", tesseract))
+        langs = _run([tesseract, "--list-langs"])
+        if langs is None:
+            results.append(("FAIL", "tesseract eng", msg("could not run tesseract --list-langs")))
+        elif "eng" in langs.stdout.split():
+            results.append(("OK", "tesseract eng", N_("language data present")))
+        else:
+            results.append(("FAIL", "tesseract eng",
+                            msg("missing ({hint})",
+                                hint=portable.package_hint("tesseract-data-eng"))))
+        if portable.active() and langs is not None:
+            # The download ships German too; the package list of a normal
+            # install does the same, and `check_language` asks when it matters.
+            results.append(("OK", "tesseract deu", N_("language data present"))
+                           if "deu" in langs.stdout.split() else
+                           ("WARN", "tesseract deu",
+                            msg("missing ({hint})",
+                                hint=portable.package_hint("tesseract-data-deu"))))
+    for tool, package in (("xdotool", "xdotool"), ("xprop", "xorg-xprop")):
+        path = shutil.which(tool)
+        results.append(("OK", tool, path) if path
+                       else ("WARN", tool, msg("not found ({hint})",
+                                               hint=portable.system_hint(package))))
+    path = shutil.which("notify-send")
+    results.append(("OK", "notify-send", path) if path
+                   else ("INFO", "notify-send",
+                         msg("not found ({hint}): no desktop notification",
+                             hint=portable.system_hint("libnotify"))))
+    return results
+
+
+def _missing_libraries(library: Path) -> list[str] | None:
+    """The shared libraries `library` asks for and the system does not have,
+    None when that cannot be told."""
+    done = _run(["ldd", str(library)])
+    if done is None or done.returncode != 0:
+        return None
+    return sorted({line.split()[0] for line in done.stdout.splitlines()
+                   if "not found" in line})
+
+
+def library_parts() -> list[Part]:
+    """What the bundled packages borrow from the system: the C libraries of
+    X11 and of Qt's window system plugins."""
+    import ctypes
+    import ctypes.util
+
+    results: list[Part] = []
+    name = ctypes.util.find_library("X11")
+    try:
+        if not name:
+            raise OSError("not found")
+        ctypes.CDLL(name)
+        results.append(("OK", "libX11", name))
+    except OSError:
+        results.append(("FAIL", "libX11",
+                        N_("not found: the game window cannot be captured")))
+    for module in ("PySide6.QtWidgets", "PySide6.QtNetwork"):
+        try:
+            importlib.import_module(module)
+        except Exception as exc:  # noqa: BLE001 - a missing system library
+            results.append(("FAIL", module, msg("does not load: {error}", error=str(exc))))
+    spec = importlib.util.find_spec("PySide6")
+    plugins = (Path(spec.origin).parent / "Qt" / "plugins" / "platforms"
+               if spec and spec.origin else None)
+    for label, filename, level, effect in (
+            ("Qt on Wayland", "libqwayland.so", "WARN",
+             N_("the window may not open on a Wayland desktop")),
+            ("Qt on X11", "libqxcb.so", "WARN",
+             N_("the overlays will not work"))):
+        library = plugins / filename if plugins else None
+        if library is None or not library.is_file():
+            results.append((level, label, msg("{file} is not there: {effect}", file=filename,
+                                       effect=effect)))
+            continue
+        missing = _missing_libraries(library)
+        if missing is None:
+            results.append(("INFO", label, N_("its system libraries cannot be checked (no ldd)")))
+        elif missing:
+            results.append((level, label,
+                            msg("system libraries missing: {libraries} - {effect}",
+                                libraries=" ".join(missing), effect=effect)))
+        else:
+            results.append(("OK", label, N_("system libraries present")))
+    return results
+
+
+@lru_cache(maxsize=1)
+def program_check() -> Check:
+    """The portable download's parts in one answer, for the Setup page.
+
+    Kept for the life of the process: the page asks every two seconds, and
+    what is missing from a system does not change while the program runs.
+    """
+    parts = module_parts() + tool_parts() + library_parts()
+    bad = [part for part in parts if part[0] in ("FAIL", "WARN")]
+    if not bad:
+        return Check("program", "ok", True, N_("all parts present"), "",
+                     {"parts": parts})
+    state = "broken" if any(part[0] == "FAIL" for part in bad) else "limited"
+    detail = join("; ", (msg("{name}: {text}", name=name, text=text)
+                         for _level, name, text in bad))
+    return Check("program", state, False, detail, N_("see wf doctor"),
+                 {"parts": parts})
+
+
 # -- the checks -------------------------------------------------------------
 
 def data_check(cfg) -> Check:
@@ -66,23 +237,24 @@ def data_check(cfg) -> Check:
     from wft.data import status
 
     data = status.read(cfg, read_only=True)
-    todo = "download the game data"
+    todo = N_("download the game data")
     if not data.readable:
         return Check("data", "missing", False,
-                     "not built yet - Setup -> Download game data", todo)
+                     N_("not built yet - Setup -> Download game data"), todo)
     if data.last_update is None:
         # The database file exists (the program creates it on start) but no
         # update ever ran: there is nothing in it to match names against.
         return Check("data", "unrecorded", False,
-                     "built, but no update time recorded", todo)
-    stamp = data.last_update.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+                     N_("built, but no update time recorded"), todo)
+    stamp = dated(data.last_update.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
     days = data.age_days
     remind = int(cfg.get("update.remind_after_days", 14) or 0)
-    detail = f"last update {stamp} ({days} days ago)"
+    detail = msg("last update {stamp} ({days} days ago)", stamp=stamp, days=days)
     info = {"stamp": stamp, "days": days, "remind": remind}
     if remind and days > remind:
         return Check("data", "old", True,
-                     f"{detail}, older than the {remind}-day reminder", "", info)
+                     msg("{detail}, older than the {days}-day reminder",
+                         detail=detail, days=remind), "", info)
     return Check("data", "ok", True, detail, "", info)
 
 
@@ -109,21 +281,24 @@ def input_check(user: str | None = None) -> Check:
     devices = readable_key_devices()
     info = {"group": state, "devices": devices, "user": user or current_user()}
     if devices is None:
-        return Check("input", "no_evdev", False, "python-evdev missing",
-                     "install python-evdev", info)
+        return Check("input", "no_evdev", False, N_("python-evdev missing"),
+                     N_("install python-evdev"), info)
     if devices > 0:
         return Check("input", "active", True,
-                     f"{devices} readable input device(s)", "", info)
+                     msg("{count} readable input device(s)", count=devices),
+                     "", info)
     if state == "pending":
         return Check("input", "pending", False,
-                     "member of 'input', but not active yet - log out and back in",
-                     "log out and back in so keyboard access starts", info)
+                     N_("member of 'input', but not active yet - log out and "
+                        "back in"),
+                     N_("log out and back in so keyboard access starts"), info)
     if state == "missing":
         return Check("input", "missing", False,
-                     "not a member of 'input'; the hotkey cannot read input devices",
-                     "give yourself keyboard access", info)
-    return Check("input", "no_device", False, "no readable key device",
-                 "no keyboard device could be read", info)
+                     N_("not a member of 'input'; the hotkey cannot read input "
+                        "devices"),
+                     N_("give yourself keyboard access"), info)
+    return Check("input", "no_device", False, N_("no readable key device"),
+                 N_("no keyboard device could be read"), info)
 
 
 def hotkey_check(cfg) -> Check:
@@ -133,16 +308,16 @@ def hotkey_check(cfg) -> Check:
     key = str(cfg.get("hotkey.key", "") or "").strip()
     info = {"key": key}
     if not key:
-        return Check("hotkey", "unset", False, "none configured",
-                     "choose a hotkey", info)
+        return Check("hotkey", "unset", False, N_("none configured"),
+                     N_("choose a hotkey"), info)
     if keys.evdev is None:
         return Check("hotkey", "unchecked", False,
-                     f"{key} (not validated, python-evdev missing)",
-                     "install python-evdev", info)
+                     msg("{key} (not validated, python-evdev missing)", key=key),
+                     N_("install python-evdev"), info)
     if keys.key_code(key) is None:
         return Check("hotkey", "unknown", False,
-                     f"{key!r} is not a known evdev key name",
-                     "choose the hotkey again", info)
+                     msg("{key} is not a known evdev key name", key=repr(key)),
+                     N_("choose the hotkey again"), info)
     return Check("hotkey", "ok", True, key, "", info)
 
 
@@ -156,26 +331,29 @@ def ee_log_check(cfg) -> Check:
     except OSError:
         found = gamelog.find_for(cfg)
         return Check("ee_log", "missing", False,
-                     f"not found at {path}", "", {"path": path, "found": found})
+                     msg("not found at {path}", path=path), "",
+                     {"path": path, "found": found})
     age = (time.time() - modified) / 86400
-    when = datetime.fromtimestamp(modified).strftime("%Y-%m-%d %H:%M")
+    when = dated(datetime.fromtimestamp(modified), time=True)
     return Check("ee_log", "found", True,
-                 f"found, last written {when} ({age:.0f} days ago)", "",
+                 msg("found, last written {when} ({days:.0f} days ago)",
+                     when=when, days=age), "",
                  {"path": path, "when": when, "days": age})
 
 
 def window_check(cfg) -> Check:
     """Is the game window there right now (the tool finds it by name)."""
     if not os.environ.get("DISPLAY"):
-        return Check("window", "no_display", False, "no DISPLAY, cannot look")
+        return Check("window", "no_display", False, N_("no DISPLAY, cannot look"))
     try:
         from wft.capture import window
 
         found = window.find_game(str(cfg.get("game.window_class", "")))
     except Exception as exc:  # noqa: BLE001 - CaptureError, or X11 not loadable
-        return Check("window", "error", False, str(exc))
+        return Check("window", "error", False, error_text(exc))
     if found is None:
-        return Check("window", "absent", False, "not found - game not running?")
+        return Check("window", "absent", False,
+                     N_("not found - game not running?"))
     return Check("window", "found", True, f"{found.width}x{found.height} {found.wm_class!r}",
                  "", {"width": found.width, "height": found.height})
 
@@ -186,7 +364,7 @@ def _local_day(stamp: str) -> str | None:
         moment = datetime.strptime(str(stamp)[:19], "%Y-%m-%d %H:%M:%S")
     except ValueError:
         return None
-    return moment.replace(tzinfo=timezone.utc).astimezone().strftime("%Y-%m-%d")
+    return dated(moment.replace(tzinfo=timezone.utc).astimezone())
 
 
 def inventory_check(cfg, connection=None) -> Check:
@@ -215,7 +393,8 @@ def inventory_check(cfg, connection=None) -> Check:
             path = cfg.data_dir_path() / DB_NAME
             if not path.is_file():
                 return Check("inventory", "empty", False,
-                             "nothing imported yet", "import your inventory", info)
+                             N_("nothing imported yet"),
+                             N_("import your inventory"), info)
             own = connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
             connection.row_factory = sqlite3.Row
         summary = dbq.inventory_summary(connection)
@@ -232,17 +411,20 @@ def inventory_check(cfg, connection=None) -> Check:
             pass        # a database from before the journal: no date, not no inventory
     except sqlite3.Error:
         return Check("inventory", "empty", False,
-                     "nothing imported yet", "import your inventory", info)
+                     N_("nothing imported yet"), N_("import your inventory"),
+                     info)
     finally:
         if own is not None:
             own.close()
     if not parts and not items:
         return Check("inventory", "empty", False,
-                     "nothing imported yet", "import your inventory", info)
-    when = info["when"] or "date unknown"
+                     N_("nothing imported yet"), N_("import your inventory"),
+                     info)
+    when = info["when"] or N_("date unknown")
     return Check("inventory", "held", True,
-                 f"{info['parts']} parts, {info['items']} built items, "
-                 f"last import {when}", "", info)
+                 msg("{parts} parts, {items} built items, last import {when}",
+                     parts=info["parts"], items=info["items"], when=when),
+                 "", info)
 
 
 # -- what is required -------------------------------------------------------
@@ -266,7 +448,7 @@ def ready(cfg) -> bool:
 
 #: Where KDE's own switch is, in the words of its settings page (Plasma 6.7.5,
 #: kcm_notifications). Said by `wf doctor` and on the Settings page.
-FULLSCREEN_DND_HINT = (
+FULLSCREEN_DND_HINT = N_(
     "KDE holds notifications back while a fullscreen window has focus, so the "
     "recommendation does not appear while the game is in front. To change "
     "that: System Settings > Notifications, Do Not Disturb mode, Enable "

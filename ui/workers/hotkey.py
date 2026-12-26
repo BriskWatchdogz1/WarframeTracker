@@ -26,6 +26,7 @@ from PySide6.QtCore import QThread, Signal
 
 from wft.capture import keys, window
 from wft.capture.keys import ecodes, evdev  # noqa: F401 - None when not installed
+from wft.i18n import msg
 
 RESCAN_INTERVAL = 5.0
 
@@ -237,7 +238,7 @@ class KeyCaptureWorker(QThread):
     """
 
     pressed = Signal(str)
-    status = Signal(str)
+    status = Signal(object)
 
     def __init__(self, timeout: float = 0.0, parent=None):
         super().__init__(parent)
@@ -245,7 +246,8 @@ class KeyCaptureWorker(QThread):
 
     def run(self) -> None:
         if evdev is None:
-            self.status.emit("python-evdev is not installed, so keys cannot be read")
+            self.status.emit(
+                msg("python-evdev is not installed, so keys cannot be read"))
             return
         selector = selectors.DefaultSelector()
         registered: set = set()
@@ -255,11 +257,12 @@ class KeyCaptureWorker(QThread):
                     selector.register(device, selectors.EVENT_READ, data=device)
                     registered.add(device.path)
             except Exception as exc:  # noqa: BLE001
-                self.status.emit(f"cannot list input devices ({exc})")
+                self.status.emit(
+                    msg("cannot list input devices ({error})", error=exc))
                 return
             if not registered:
-                self.status.emit("no readable input device — is this account "
-                                 "in the 'input' group?")
+                self.status.emit(msg("no readable input device — is this "
+                                     "account in the 'input' group?"))
                 return
             deadline = time.monotonic() + self.timeout if self.timeout else None
             while not self.isInterruptionRequested():

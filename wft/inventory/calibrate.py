@@ -28,6 +28,8 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
+from wft.i18n import msg
+
 #: Words below this OCR confidence are ignored while calibrating. High on
 #: purpose — calibration needs a few reliable anchors, not full coverage.
 MIN_WORD_CONFIDENCE = 40.0
@@ -281,8 +283,9 @@ def calibrate(frame_bgr: np.ndarray) -> Calibration | None:
 
     notes = []
     if len(tiles) < columns:
-        notes.append(f"{columns - len(tiles)} of {columns} columns carried no "
-                     f"readable text in the sampled row")
+        notes.append(msg("{missing} of {columns} columns carried no "
+                         "readable text in the sampled row",
+                         missing=columns - len(tiles), columns=columns))
 
     # The pitch has to be consistent with six columns fitting in the frame. If
     # it is not, the measurement found something other than the item grid.
@@ -317,8 +320,9 @@ def calibrate_stable(frames: list[np.ndarray]) -> Calibration | None:
     spread = float(np.std([c.column_pitch for c in results]))
     notes = [n for c in results for n in c.notes]
     if spread > column_pitch * 0.05:
-        notes.append(f"column pitch varied by {spread:.0f}px across frames — "
-                     f"the recording may be scaled inconsistently")
+        notes.append(msg("column pitch varied by {spread:.0f}px across frames — "
+                         "the recording may be scaled inconsistently",
+                         spread=spread))
 
     return Calibration(
         column_pitch=column_pitch,

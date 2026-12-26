@@ -16,6 +16,9 @@ import subprocess
 from functools import lru_cache
 from pathlib import Path
 
+from wft.i18n import N_
+
+UNKNOWN = N_("unknown")
 _ROOT = Path(__file__).resolve().parent.parent
 _STAMP = Path(__file__).resolve().parent / "release_stamp.txt"
 
@@ -37,7 +40,7 @@ def _stamp() -> tuple[str, str] | None:
         return None  # a checkout: git did not substitute it
     # "%ci" is "2026-10-14 12:34:56 +0200"; keep the date and minutes.
     stamp = lines[1].strip()[:16] if len(lines) > 1 else ""
-    return commit, stamp or "unknown"
+    return commit, stamp or UNKNOWN
 
 
 def number() -> str:
@@ -47,7 +50,7 @@ def number() -> str:
         from wft import whatsnew
         return whatsnew.newest().version
     except Exception:  # noqa: BLE001 - a nuisance, not a reason not to start
-        return "unknown"
+        return UNKNOWN
 
 
 @lru_cache(maxsize=1)
@@ -55,19 +58,19 @@ def describe() -> str:
     """Short commit, with a marker when the tree has uncommitted changes."""
     if not _in_checkout():
         stamped = _stamp()
-        return stamped[0] if stamped else "unknown"
+        return stamped[0] if stamped else UNKNOWN
     try:
         commit = subprocess.run(
             ["git", "-C", str(_ROOT), "rev-parse", "--short", "HEAD"],
             capture_output=True, text=True, timeout=5).stdout.strip()
         if not commit:
-            return "unknown"
+            return UNKNOWN
         dirty = subprocess.run(
             ["git", "-C", str(_ROOT), "status", "--porcelain"],
             capture_output=True, text=True, timeout=5).stdout.strip()
         return f"{commit}+local" if dirty else commit
     except (OSError, subprocess.SubprocessError):
-        return "unknown"
+        return UNKNOWN
 
 
 @lru_cache(maxsize=1)
@@ -75,11 +78,11 @@ def committed_at() -> str:
     """When that commit was made, so "is this current" has an answer."""
     if not _in_checkout():
         stamped = _stamp()
-        return stamped[1] if stamped else "unknown"
+        return stamped[1] if stamped else UNKNOWN
     try:
         return subprocess.run(
             ["git", "-C", str(_ROOT), "log", "-1", "--format=%cd",
              "--date=format:%Y-%m-%d %H:%M"],
-            capture_output=True, text=True, timeout=5).stdout.strip() or "unknown"
+            capture_output=True, text=True, timeout=5).stdout.strip() or UNKNOWN
     except (OSError, subprocess.SubprocessError):
-        return "unknown"
+        return UNKNOWN

@@ -1,0 +1,95 @@
+# The German lines of wft/whatsnew.toml, one entry per version there, with the
+# same number of lines in the same order. The date stands in the English file only.
+
+[[release]]
+version = "1.7"
+lines = [
+    "Die ganze Oberfläche auf Deutsch, mit Anleitung und Installationsprogramm: Einstellungen oder Systemsprache",
+    "Ein deutsches Spiel wird gelesen: Belohnungsbildschirm, Namen auf jeder Seite, Inventar-Import",
+    "Overlay und Belohnungskarten markieren den besten Wert jeder Zeile; jede Farbe des Overlays stellst du selbst ein, mit Vorschau",
+    "Die Spielsprache folgt deinem System, wenn das Log des Spiels keine nennt",
+    "Der Inventar-Import nennt die Reiter zum Aufnehmen und fragt nach, bevor er eine Aufnahme des ganzen Inventars prüft",
+    "Versetzt ein später Platinum-Preis die Empfehlung, sagen die Karten das und markieren die erste Empfehlung",
+]
+
+[[release]]
+version = "1.6.1"
+lines = [
+    "Du stellst ein, wie viel der Platinum-Preis zählt: Mehr Platinum in den Einstellungen",
+    "Bildschirme mit 2 oder 3 Belohnungen werden etwa 3-mal so schnell gelesen",
+    "Bericht erstellen in den Einstellungen schreibt 1 Datei zum Weitergeben, wenn etwas nicht stimmt",
+    "Das Log hält auch Starts, Abstürze, Anfragen und Importe fest",
+    "Abgesichert nach einer Sicherheitsprüfung: Downloads, Sicherungen, Installation, Overlay",
+    "Aufräumen der Belohnungsbilder lässt Ordner mit anderen Dateien in Ruhe",
+]
+
+[[release]]
+version = "1.6"
+lines = [
+    "Platinum-Preise auf dem Belohnungsbildschirm und im Overlay",
+    "Preise gelten 7 Tage, auf jeder Seite",
+    "Alle Preise aktualisieren fragt den Markt erneut, wenn du willst",
+]
+
+[[release]]
+version = "1.5.2"
+lines = [
+    "Preise für neue Primes: Die Gegenstandsliste des Markts wird bei Bedarf neu geholt",
+]
+
+[[release]]
+version = "1.5.1"
+lines = [
+    "Die Belohnungskarte zählt die Exemplare, die die ganze Set-Kette braucht (im Besitz 1/2)",
+    "Ein Hinweis, wenn es eine neuere Version gibt; Nach Updates suchen in den Einstellungen",
+]
+
+[[release]]
+version = "1.5"
+lines = [
+    "Einstellungen in Reitern; du legst die Reihenfolge der Empfehlung fest",
+    "Meisterschaft, Bilder und Spieldaten holen sich einmal am Tag von selbst",
+    "Weniger Fragen nach einem Scan, und eine Prüfung mit einer Hand",
+    "Bestien zählen für die Meisterschaft; Als Nächstes öffnen zeigt eine Chance",
+    "Zwischen den Runden einer endlosen Mission verfeinerte Relikte werden erkannt",
+    "Statuszeile: Alter des letzten Inventar- und Meisterschafts-Imports",
+]
+
+[[release]]
+version = "1.3"
+lines = [
+    "Handel: Ich suche und Ich biete, deine Listen für den Handelschat",
+    "Kopiere die Nachricht für Matrix oder speichere sie als CSV oder HTML",
+    "Filter: fehlende Teile, Meisterschaft, Kategorien, eine Platinum-Grenze",
+    "Habe eins / Ist weg halten die Listen nach einem Handel richtig",
+    "Hinzufügen und korrigieren: einfach den Namen tippen; Suchen verzeihen Tippfehler",
+    "Teile eines gebauten, noch nicht gemeisterten Gegenstands zählen als übrig",
+]
+
+[[release]]
+version = "1.2"
+lines = [
+    "Belohnungs-Overlay über dem Spiel, verschwindet mit dem Bildschirm, Farben wählbar",
+    "Karte im Spiel anklicken, um sie zu wählen; 1 Wahl je Bildschirm, Forma verbraucht das Relikt",
+    "Abgezogen wird das Relikt, das du ausgerüstet hast, aus dem Spiel-Log gelesen",
+    "Pixelgenaues Kalibrieren mit Tasten; eine ältere Kalibrierung wird gezeigt und ist entfernbar",
+    "Seite Overlays mit einem Raster für die Farbpalette im Arsenal",
+    "Belohnungsbilder, wöchentliche Logdateien, Versionsnummern und dieses Fenster",
+]
+
+[[release]]
+version = "1.1"
+lines = [
+    "Seite Einrichtung, die sagt, was fehlt",
+    "Den Hotkey wählst du, indem du ihn drückst",
+    "Lesen der Belohnungen für 16:9 repariert, Kalibrieren mit einem Knopf",
+    "Inventar-Import aus Bildern in 1920x1080",
+    "Empfehlung als Desktop-Benachrichtigung",
+    "Anleitung als PDF, Knöpfe zum Neuanfang, Aktualisieren über install.sh",
+]
+
+[[release]]
+version = "1.0"
+lines = [
+    "Erste Version: Belohnungen per Hotkey geordnet, Inventar-Import, Plan, Dukaten, Rivens",
+]

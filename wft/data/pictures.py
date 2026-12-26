@@ -35,6 +35,7 @@ from urllib.parse import urlsplit
 from wft import net
 from wft.data import db as dbq
 from wft.data.publicexport import USER_AGENT
+from wft.i18n import N_, fill, join, read_back
 from wft.profile import fetch as log
 
 #: The `fetch_log.job` of this fetch.
@@ -184,20 +185,40 @@ def fetch_missing(connection, progress: Callable[[int, int, str], None] | None =
 
 #: How `summary` marks a run the server ended; `refused_recently` looks for it.
 STOPPED = "; stopped: "
+_BY_YOU = "; stopped by you"
+
+#: The pieces of `summary`'s line.
+_FETCHED = N_("{count} fetched")
+_GONE = N_("{count} missing on the server")
+_BAD = N_("{count} could not be read")
+_ENDED = N_("{line}; stopped: {reason}")
+_CANCELLED = N_("{line}; stopped by you")
+
+
+def recall(detail: str) -> str:
+    """A stored line of `summary` with its `Text`, for the interface."""
+    line, stopped, reason = detail.partition(STOPPED)
+    if stopped:
+        return fill(_ENDED, line=recall(line), reason=reason)
+    if detail.endswith(_BY_YOU):
+        return fill(_CANCELLED, line=recall(detail[:-len(_BY_YOU)]))
+    pieces = [read_back(piece, (_FETCHED, _GONE, _BAD, log.NO_ANSWER))
+              for piece in detail.split(", ")]
+    return join(", ", pieces)
 
 
 def summary(counts: dict) -> str:
     """One line for the log and the card: what arrived and how it ended."""
-    parts = [f"{counts.get('fetched', 0)} fetched"]
+    parts = [fill(_FETCHED, count=counts.get('fetched', 0))]
     if counts.get("gone"):
-        parts.append(f"{counts['gone']} missing on the server")
+        parts.append(fill(_GONE, count=counts['gone']))
     if counts.get("failed"):
-        parts.append(f"{counts['failed']} could not be read")
-    text = ", ".join(parts)
+        parts.append(fill(_BAD, count=counts['failed']))
+    text = join(", ", parts)
     if counts.get("stopped"):
-        text += f"{STOPPED}{counts['stopped']}"
-    elif counts.get("cancelled"):
-        text += "; stopped by you"
+        return fill(_ENDED, line=text, reason=counts['stopped'])
+    if counts.get("cancelled"):
+        return fill(_CANCELLED, line=text)
     return text
 
 
@@ -229,7 +250,7 @@ def begin(connection, at, kind: str) -> int | None:
     """Log a run as it starts; None (and no row) when no picture is missing."""
     if not dbq.missing_pictures(connection):
         return None
-    return log.record(connection, at, kind, None, "no answer recorded", JOB)
+    return log.record(connection, at, kind, None, log.NO_ANSWER, JOB)
 
 
 def end(connection, row_id: int, counts: dict) -> str:

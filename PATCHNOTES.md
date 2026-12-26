@@ -3,6 +3,17 @@
 The changes worth knowing about, newest first. How everything works now is in
 GUIDE.pdf.
 
+## 1.7 — 2026-12-26
+
+Replaces 1.6.1 (2026-12-25).
+
+- **The whole interface in German, with the guide and the installer: Settings, or your system's language.**
+- **A game set to German is read: reward screen, names on every page, inventory import.**
+- **The overlay and the reward cards mark the best value of each line; every overlay colour is yours to set, with a preview.**
+- **The game's language follows your system when the game's log names none.**
+- **The inventory import names the tabs to record, and asks before it reviews a recording of the whole inventory.**
+- **When a late platinum price moves the recommendation, the cards say so and keep the first pick marked.**
+
 ## 1.6.1 — 2026-12-25
 
 Replaces 1.6 (2026-12-25).

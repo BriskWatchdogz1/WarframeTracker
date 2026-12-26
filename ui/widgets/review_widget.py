@@ -17,6 +17,7 @@ from PySide6.QtGui import QImage, QPixmap
 from ui import theme
 from ui.widgets.name_suggest import suggest_on_typing
 from ui.widgets.tile_view import TilePicture
+from wft.i18n import t, tn
 from PySide6.QtWidgets import (
     QButtonGroup, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
     QLineEdit, QRadioButton, QSizePolicy, QSpinBox, QWidget,
@@ -85,8 +86,10 @@ class ReviewWidget(QGroupBox):
                  evidence: bytes | None = None, known: list[str] | None = None,
                  reason: str = "", is_repeat: bool = False,
                  frame: bytes | None = None, bbox=None, count: int = 1,
-                 resolve=None, parent=None):
-        super().__init__(f'"{reading}"  —  {occurrences} tile(s)', parent)
+                 resolve=None, game=None, parent=None):
+        super().__init__(tn('"{reading}"  —  {n} tile(s)',
+                            '"{reading}"  —  {n} tile(s)', occurrences,
+                            reading=reading), parent)
         # Its own name, so the roomy padding a settings panel wants does not
         # reach a card that appears two hundred times in a list. Sharing the
         # generic rule took these from 223 pixels to 430 and halved how many
@@ -109,6 +112,9 @@ class ReviewWidget(QGroupBox):
         #: second, looser rule once showed a green tick and a refusal on the
         #: same text.
         self.resolve = resolve
+        #: The `db.GameNames` the offered names are shown with; the answer the
+        #: card gives stays the database's. None shows them as they are.
+        self.game = game
         self.reason = reason
         self.is_repeat = is_repeat
         self._build_ui()
@@ -181,7 +187,8 @@ class ReviewWidget(QGroupBox):
             # actually answers something, because a reading that went wrong
             # usually went wrong because of what is next to the tile.
             picture = TilePicture(self.evidence, self.frame, self.bbox,
-                                  caption=f'read as "{self.reading}"')
+                                  caption=t('read as "{reading}"',
+                                          reading=self.reading))
             image = QImage.fromData(self.evidence)
             if not image.isNull():
                 pixmap = QPixmap.fromImage(image)
@@ -232,7 +239,7 @@ class ReviewWidget(QGroupBox):
         grid.setVerticalSpacing(theme.px(0.15))
         columns = 2 if len(shown) > 3 else 1
         for index, (name, score, *_ids) in enumerate(shown):
-            label = f"{index + 1}.  {name}"
+            label = f"{index + 1}.  {self._shown(name)}"
             if score:
                 label += f"   ({score:.0f})"
             radio = QRadioButton(label)
@@ -245,8 +252,8 @@ class ReviewWidget(QGroupBox):
 
 
         self.ignore_radio = QRadioButton(
-            "Ignore — this tile is not a second one"
-            if self.is_repeat else "Ignore — not a tracked item")
+            t("Ignore — this tile is not a second one")
+            if self.is_repeat else t("Ignore — not a tracked item"))
         self.ignore_radio.toggled.connect(lambda _c: self.decided.emit())
         self.group.addButton(self.ignore_radio, -2)
 
@@ -255,16 +262,17 @@ class ReviewWidget(QGroupBox):
         # it - was left 327px for a hint 939px long.
         answer_row = QHBoxLayout()
         manual_row = QHBoxLayout()
-        self.manual_radio = QRadioButton("Manual:")
+        self.manual_radio = QRadioButton(t("Manual:"))
         self.manual_radio.toggled.connect(self._on_manual_toggled)
         self.manual_edit = ClickableLineEdit()
         # Said here because the reading is where it would otherwise have been
         # learned, and the reading is exactly what lost it: "Meso B9 Relic
         # [Exceptional]" comes back as "Meso B94ReI c" often enough that the
         # bracket has to be typeable.
-        self.manual_edit.setPlaceholderText(
-            "a name — a relic may carry its refinement, e.g. "
-            "Meso B9 Relic [Exceptional]")
+        example = "Meso B9 Relic [Exceptional]"  # i18n: name of the game
+        self.manual_edit.setPlaceholderText(t(
+            "a name — a relic may carry its refinement, e.g. {relic}",
+            relic=self.game(example) if self.game else example))
         # Clicking the field selects its radio. Leaving it disabled until the
         # radio is picked meant the field could not be clicked at all - the
         # only way in was the M shortcut, which is not discoverable and not
@@ -276,18 +284,18 @@ class ReviewWidget(QGroupBox):
             # (the same list logic as Add and correct). Only the user's typing
             # refills it, so the text-changed handler above is not disturbed.
             self._manual_model = suggest_on_typing(
-                self.manual_edit, lambda: self.known)
+                self.manual_edit, lambda: self.known, lambda: self.game)
         self.group.addButton(self.manual_radio, -1)
         # How many of it. The card had no count field at all, which left the
         # one question that is *about* a count - "the stack read 13 in one
         # frame and 15 in another" - with no way to answer the part being
         # asked about. It sits beside the manual field because both are
         # "the tool got this wrong, here is the right answer".
-        count_label = QLabel("How many:")
+        count_label = QLabel(t("How many:"))
         self.count = QSpinBox()
         self.count.setRange(0, 99999)
         self.count.setValue(self.counted_at_scan)
-        self.count.setToolTip("How many of this you actually have")
+        self.count.setToolTip(t("How many of this you actually have"))
         # What five figures and the buttons need at this text size (130px was
         # 230 short at 20pt), the way AcceptedRow's field is sized.
         self.count.setFixedWidth(self.count.minimumSizeHint().width())
@@ -357,9 +365,12 @@ class ReviewWidget(QGroupBox):
             # user types "neo c9 radi" and the answer needed is the whole
             # name it became, refinement included - that is the part that
             # cannot be checked once the review is applied.
+            meant = self.game.english(text) if self.game else text
             self.manual_hint.setText(
-                "matches a known item" if found.exact and found.name == text
-                else f"will be written as \u201c{found.name}\u201d")
+                t("matches a known item")
+                if found.exact and found.name == meant
+                else t("will be written as \u201c{name}\u201d",
+                       name=self._shown(found.name)))
             self.manual_hint.setStyleSheet(
                 f"color: {theme.GOOD}; padding-left: {theme.label_indent()}px;")
             return
@@ -367,14 +378,16 @@ class ReviewWidget(QGroupBox):
         # Suggest against the name without its refinement. Offering
         # "did you mean Meso B9 Relic?" for "Meso B9 Relic [Radiant]" reads as
         # a rejection of the refinement, which is the one part that was right.
-        near = process.extractOne(bare, self.known, scorer=fuzz.ratio,
-                                  processor=str.casefold)
+        near = process.extractOne(
+            bare, {name: self._shown(name) for name in self.known},
+            scorer=fuzz.ratio, processor=str.casefold)
         if near and near[1] >= 70:
             self.manual_hint.setText(
-                f"no such name — did you mean \u201c{near[0]}\u201d?")
+                t("no such name — did you mean \u201c{name}\u201d?",
+                  name=near[0]))
         else:
             self.manual_hint.setText(
-                "no such name — this will not be written")
+                t("no such name — this will not be written"))
         self.manual_hint.setStyleSheet(f"color: {theme.BAD}; padding-left: {theme.label_indent()}px;")
 
     def manual_is_resolvable(self) -> bool:
@@ -389,6 +402,9 @@ class ReviewWidget(QGroupBox):
             # resolve and says so, so an unjudged field loses nothing.
             return True
         return self.resolve(text) is not None
+
+    def _shown(self, name: str) -> str:
+        return self.game(name) if self.game else name
 
     @staticmethod
     def _without_refinement(text: str) -> tuple[str, str | None]:

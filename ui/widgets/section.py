@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 
 from ui import theme
 from ui.widgets.diamond import Diamond
+from wft.i18n import t
 
 
 class Section(QFrame):
@@ -84,7 +85,7 @@ class Section(QFrame):
 
     def _on_toggled(self, shown: bool):
         self.body_host.setVisible(shown)
-        self.hint.setText("" if shown else "click to show")
+        self.hint.setText("" if shown else t("click to show"))
 
     def add(self, widget: QWidget):
         self.body.addWidget(widget)

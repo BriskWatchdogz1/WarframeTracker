@@ -251,3 +251,22 @@ CREATE TABLE IF NOT EXISTS riven_prices (
     fetched_at  TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (week, item_type, weapon, rerolled)
 );
+
+-- What the game calls a part or an item in its own language, when that is not
+-- English: from the manifests of that language, and for a blueprint the
+-- name put together by `wft.data.localnames.compose`. Empty with an English game.
+CREATE TABLE IF NOT EXISTS local_names (
+    unique_name TEXT NOT NULL,
+    language    TEXT NOT NULL,             -- 'de'
+    name        TEXT NOT NULL,
+    PRIMARY KEY (unique_name, language)
+);
+
+-- Every other name of the game's language, and its blueprint: what the
+-- inventory shows that is not tracked, so that the reading of a recording can
+-- recognise and dismiss it (`ignored_names` for a language but English).
+CREATE TABLE IF NOT EXISTS local_decoys (
+    name        TEXT NOT NULL,
+    language    TEXT NOT NULL,
+    PRIMARY KEY (name, language)
+);

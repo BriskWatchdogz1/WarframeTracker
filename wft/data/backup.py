@@ -20,6 +20,8 @@ import json
 import sqlite3
 from datetime import datetime, timezone
 
+from wft.i18n import msg
+
 #: Bumped when the shape changes in a way an older reader would misread.
 FORMAT = 1
 #: A backup of a full inventory is well under 1 MB.
@@ -74,7 +76,8 @@ def write(connection: sqlite3.Connection, path: str) -> dict:
 def _rows(data: dict, key: str) -> list:
     rows = data.get(key, [])
     if not isinstance(rows, list):
-        raise ValueError(f"That backup is damaged: '{key}' is not a list.")
+        raise ValueError(msg("That backup is damaged: '{key}' is not a list.",
+                             key=key))
     return rows
 
 
@@ -85,14 +88,15 @@ def _number(value) -> bool:
 def validate(data) -> None:
     """Every row of a backup, before any of it is written."""
     if not isinstance(data, dict) or "parts" not in data or "items" not in data:
-        raise ValueError("That JSON is not an inventory backup.")
+        raise ValueError(msg("That JSON is not an inventory backup."))
     version = data.get("format", 0)
     if not isinstance(version, int):
-        raise ValueError("That backup is damaged: its format is not a number.")
+        raise ValueError(msg("That backup is damaged: its format is not a number."))
     if version > FORMAT:
-        raise ValueError(
-            f"That backup is format {version} and this build reads "
-            f"{FORMAT}. Update the tool rather than restoring it half-read.")
+        raise ValueError(msg(
+            "That backup is format {version} and this build reads {format}. "
+            "Update the tool rather than restoring it half-read.",
+            version=version, format=FORMAT))
     for key, identifier in (("parts", "part_unique"), ("items", "item_unique"),
                             ("relics", "relic_unique")):
         for position, row in enumerate(_rows(data, key), start=1):
@@ -102,13 +106,14 @@ def validate(data) -> None:
                     and _number(row.get("mastered"))
                     and all(row.get(text) is None or isinstance(row[text], str)
                             for text in ("source", "updated_at"))):
-                raise ValueError(
-                    f"That backup is damaged: entry {position} of '{key}' is "
-                    f"incomplete or has a value of the wrong kind.")
+                raise ValueError(msg(
+                    "That backup is damaged: entry {position} of '{key}' is "
+                    "incomplete or has a value of the wrong kind.",
+                    position=position, key=key))
     for key in ("dismissed", "kept"):
         if not all(isinstance(entry, str) and entry for entry in _rows(data, key)):
-            raise ValueError(f"That backup is damaged: '{key}' holds something "
-                             f"that is not a name.")
+            raise ValueError(msg("That backup is damaged: '{key}' holds "
+                                 "something that is not a name.", key=key))
 
 
 def counts(data: dict) -> dict:
@@ -127,13 +132,15 @@ def read(path: str) -> dict:
         if len(raw) <= MAX_BYTES:
             data = json.loads(raw.decode("utf-8"))
     except OSError as exc:
-        raise ValueError(f"Could not read that file: {exc}") from exc
+        raise ValueError(msg("Could not read that file: {error}",
+                             error=str(exc))) from exc
     except (ValueError, RecursionError) as exc:  # not JSON, not UTF-8
-        raise ValueError("That file is not a backup written by this tool.") from exc
+        raise ValueError(msg("That file is not a backup written by this "
+                             "tool.")) from exc
 
     if len(raw) > MAX_BYTES:
-        raise ValueError(f"That file is larger than {MAX_BYTES >> 20} MB, which "
-                         f"no backup of this tool is.")
+        raise ValueError(msg("That file is larger than {size} MB, which no "
+                             "backup of this tool is.", size=MAX_BYTES >> 20))
     validate(data)
     return data
 
@@ -157,7 +164,8 @@ def restore(connection: sqlite3.Connection, data: dict, replace: bool = True) ->
         with connection:  # commits, or rolls back on any error
             return _write(connection, data, replace)
     except sqlite3.Error as exc:
-        raise ValueError(f"The database did not take the backup: {exc}") from exc
+        raise ValueError(msg("The database did not take the backup: {error}",
+                             error=str(exc))) from exc
 
 
 def _write(connection: sqlite3.Connection, data: dict, replace: bool) -> dict:

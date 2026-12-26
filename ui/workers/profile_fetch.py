@@ -15,6 +15,7 @@ from PySide6.QtCore import QObject, Signal
 
 from ui.workers.task import TaskWorker
 from wft.data import db as dbq
+from wft.i18n import msg
 from wft.profile import fetch
 
 
@@ -63,7 +64,7 @@ class ProfileFetcher(QObject):
                 # Logged before it is made: a request that never comes back
                 # (a crash, a quit) still counts, and the next start waits.
                 self._row = fetch.record(connection, at, kind, None,
-                                         "no answer recorded")
+                                         fetch.NO_ANSWER)
             finally:
                 connection.close()
         except Exception:  # noqa: BLE001 - no database to log in: no request either
@@ -101,7 +102,8 @@ class ProfileFetcher(QObject):
                 connection.close()
         except Exception as exc:  # noqa: BLE001 - shown, not raised into the event loop
             result = {"kind": "failed", "status": outcome.status, "found": None,
-                      "message": f"the answer could not be recorded: {exc}"}
+                      "message": msg("the answer could not be recorded: "
+                                     "{error}", error=str(exc))}
         self.finished.emit(result)
 
     def wait(self) -> None:

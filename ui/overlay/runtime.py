@@ -9,6 +9,8 @@ import os
 import stat
 import tempfile
 
+from wft.i18n import msg
+
 
 def _private(path: str) -> bool:
     """A real folder, ours, closed to everybody else."""
@@ -32,5 +34,6 @@ def runtime_dir() -> str:
     except FileExistsError:
         pass
     if not _private(path):
-        raise OSError(f"{path} is not a folder of your own that only you can open")
+        raise OSError(msg("{path} is not a folder of your own that only you can "
+                          "open", path=path))
     return path

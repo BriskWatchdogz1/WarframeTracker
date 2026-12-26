@@ -13,6 +13,8 @@ import subprocess
 import sys
 import tempfile
 
+import pin_language  # noqa: E402,F401  the interface in English
+
 SCRIPT = pathlib.Path(__file__).resolve().parent.parent / "packaging" / "make-release.sh"
 problems = []
 

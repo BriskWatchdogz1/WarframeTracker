@@ -13,11 +13,17 @@ from PySide6.QtWidgets import (
 )
 
 from ui import theme
+from wft.i18n import N_, shown, t
 
 #: How often to re-check the game window and the log. Fast enough that the page
 #: reflects reality by the time you have finished reading it, slow enough to be
 #: invisible: both checks are a window list and a tail read.
 POLL_MS = 3000
+
+#: The rows of the status grid: their keys, and the captions where shown.
+GAME_WINDOW = N_("Game window")
+RELICS = N_("Relics in play")
+HOTKEY = N_("Hotkey")
 
 
 class RelicControlView(QWidget):
@@ -39,14 +45,14 @@ class RelicControlView(QWidget):
         outer.setSpacing(theme.px(0.7))
 
         if not self.embedded:
-            title = QLabel("Relic")
+            title = QLabel(t("Relic"))
             title.setObjectName("ViewTitle")
             outer.addWidget(title)
 
-        subtitle = QLabel(
+        subtitle = QLabel(t(
             "The Rewards page fills when the hotkey reads a reward screen. "
             "This shows what it is doing and lets you test it without waiting "
-            "for a reward screen.")
+            "for a reward screen."))
         subtitle.setObjectName("ViewSubtitle")
         subtitle.setWordWrap(True)
         outer.addWidget(subtitle)
@@ -63,15 +69,15 @@ class RelicControlView(QWidget):
         status_layout.setSpacing(theme.px(0.55))
 
         if self.relic_panel is None:
-            warning = QLabel(
+            warning = QLabel(t(
                 "The panel could not be created — check the log printed at startup. "
-                "Nothing on this page will work until that is fixed.")
+                "Nothing on this page will work until that is fixed."))
             warning.setStyleSheet(f"color: {theme.BAD};")
             warning.setWordWrap(True)
             status_layout.addWidget(warning)
         else:
-            window_class = str(self.cfg.get("game.window_class", "") or "(not configured)")
-            hotkey = str(self.cfg.get("hotkey.key", "") or "(not set)")
+            window_class = str(self.cfg.get("game.window_class", "") or t("(not configured)"))
+            hotkey = str(self.cfg.get("hotkey.key", "") or t("(not set)"))
             # Live state first, configuration second. The question this page is
             # opened with is "will it work when I press the key", and three
             # things answer it: is the game there, is the log readable, and what
@@ -80,10 +86,10 @@ class RelicControlView(QWidget):
             self.checks.setHorizontalSpacing(theme.px(0.7))
             self.checks.setVerticalSpacing(theme.px(0.4))
             self.check_labels = {}
-            for row, name in enumerate(("Game window", "Relics in play", "Hotkey")):
-                caption = QLabel(name)
+            for row, name in enumerate((GAME_WINDOW, RELICS, HOTKEY)):
+                caption = QLabel(shown(name))
                 caption.setStyleSheet(f"color: {theme.TEXT_DIM};")
-                value = QLabel("checking…")
+                value = QLabel(t("checking…"))
                 value.setWordWrap(True)
                 self.checks.addWidget(caption, row, 0)
                 self.checks.addWidget(value, row, 1)
@@ -91,8 +97,8 @@ class RelicControlView(QWidget):
             self.checks.setColumnStretch(1, 1)
             status_layout.addLayout(self.checks)
 
-            info = QLabel(
-                f"window class {window_class}   ·   hotkey {hotkey}")
+            info = QLabel(t("window class {window_class}   ·   hotkey {hotkey}",
+                            window_class=window_class, hotkey=hotkey))
             info.setStyleSheet(
                 theme.text("small", theme.TEXT_FAINT)
                 + f" font-family: {theme.MONO_FAMILY};"
@@ -100,7 +106,7 @@ class RelicControlView(QWidget):
             status_layout.addWidget(info)
 
             row = QHBoxLayout()
-            self.trigger_btn = QPushButton("Trigger test capture")
+            self.trigger_btn = QPushButton(t("Trigger test capture"))
             self.trigger_btn.setObjectName("Primary")
             self.trigger_btn.clicked.connect(self._trigger)
             row.addWidget(self.trigger_btn)
@@ -117,7 +123,7 @@ class RelicControlView(QWidget):
 
         outer.addWidget(status_frame)
 
-        log_header = QLabel("Log")
+        log_header = QLabel(t("Log"))
         log_header.setObjectName("SectionHeader")
         outer.addWidget(log_header)
         self.log_view = QPlainTextEdit()
@@ -149,55 +155,62 @@ class RelicControlView(QWidget):
         except Exception:  # noqa: BLE001 - a missing X display is a "no", not a crash
             game = None
         if game is not None:
-            self._set_check("Game window", f"found, {game.width}x{game.height}", theme.GOOD)
+            self._set_check(GAME_WINDOW,
+                            t("found, {width}x{height}", width=game.width,
+                              height=game.height), theme.GOOD)
         else:
             self._set_check(
-                "Game window",
-                f"not found — nothing matches {window_class!r}. "
-                f"List what is open with: wf windows", theme.BAD)
+                GAME_WINDOW,
+                t("not found — nothing matches {window_class}. "
+                  "List what is open with: wf windows",
+                  window_class=repr(window_class)), theme.BAD)
 
         try:
             opened = eelog.read(str(self.cfg.get("paths.ee_log", "")))
             if opened:
                 connection = dbq.connect(self.cfg.db_path)
                 marks = ",".join("?" * len(opened.unique_names))
-                names = [row["name"] for row in connection.execute(
+                game = dbq.game_names(self.cfg, connection)
+                names = [game(row["name"]) for row in connection.execute(
                     f"SELECT name FROM relics WHERE unique_name IN ({marks})",
                     opened.unique_names)]
                 if names:
                     self._set_check(
-                        "Relics in play", ", ".join(sorted(names)), theme.GOOD)
+                        RELICS, ", ".join(sorted(names)), theme.GOOD)
                 else:
                     self._set_check(
-                        "Relics in play",
-                        "the log names relics this database does not know — "
-                        "run an update", theme.WARN)
+                        RELICS,
+                        t("the log names relics this database does not know — "
+                          "run an update"), theme.WARN)
             else:
                 self._set_check(
-                    "Relics in play",
-                    "none in the log yet — matching falls back to every prime "
-                    "part, which still works but is less certain", theme.TEXT_DIM)
+                    RELICS,
+                    t("none in the log yet — matching falls back to every prime "
+                      "part, which still works but is less certain"), theme.TEXT_DIM)
         except Exception as exc:  # noqa: BLE001
-            self._set_check("Relics in play", f"log unreadable: {exc}", theme.WARN)
+            self._set_check(RELICS, t("log unreadable: {error}", error=exc),
+                            theme.WARN)
 
         from wft import readiness
 
         hotkey = readiness.hotkey_check(self.cfg)
         if hotkey.ok:
             self._set_check(
-                "Hotkey",
-                f"{hotkey.detail} — Setup tests that the key arrives. If it "
-                f"does nothing in the game, the button below bypasses it.",
+                HOTKEY,
+                t("{detail} — Setup tests that the key arrives. If it "
+                  "does nothing in the game, the button below bypasses it.",
+                  detail=hotkey.detail),
                 theme.TEXT_DIM)
         else:
-            self._set_check("Hotkey", f"{hotkey.detail} — choose it on the "
-                            f"Setup page", theme.WARN)
+            self._set_check(HOTKEY,
+                            t("{detail} — choose it on the Setup page",
+                              detail=hotkey.detail), theme.WARN)
 
     def _trigger(self):
         if self.relic_panel is None:
             return
         self.trigger_btn.setEnabled(False)
-        self.log_view.appendPlainText("--- triggering capture ---")
+        self.log_view.appendPlainText("--- triggering capture ---")  # i18n: stays English, a line of the log
         self.relic_panel.trigger()
 
     def _append_log(self, message: str):

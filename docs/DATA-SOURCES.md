@@ -50,6 +50,26 @@ as a run for the schedule.
 `ExportFusionBundles` are read only so that their names can be recognised and
 dismissed; `ExportManifest.json` gives the icon paths.
 
+### A game that is not in English
+
+The export exists per language (`index_de.txt.lzma`, `…_de.json`). While the
+game is set to another language than English, the same update also fetches the
+manifests that name things (`sources.local_manifests`), and the build stores
+those names in the table `local_names`. A blueprint has no name there:
+the reward screen shows the name of what it builds plus the language's word for
+blueprint (`wft/data/localnames.py`, `compose`). Soft hyphens occur in the
+names and are removed. For the inventory import the build also stores every
+other name of those manifests, and its blueprint, in `local_decoys`: the
+untracked things a tile can show, recognised so that they are dismissed
+(`ignored_names` for English). A tile whose name reads in full as one of them
+is dropped from the review too, where the first reading had lost the first line
+of the name. The pages show those names through one object,
+`db.GameNames`, loaded once per page; it also turns a typed German name back
+into the English one before anything is looked up or written. Relics are not in
+that table: their name is put together from the shape and the refinement words
+in `wft/gamelang.py`. The database, the logs, the command line and everything
+sent to the market stay English.
+
 ### Structure notes
 
 **Every relic has exactly 6 rewards.** Verified: 3088 of 3089 have six, a single
@@ -333,6 +353,12 @@ while it runs; the tool only reads it, from the end (`wft/relic/eelog.py`). Time
 stamps are seconds since the game started. Measured in one session of the
 player's own log (7 MB, 6 reward screens with known outcome) and in 3 further screens; only with the game language English (`-language:en`), other
 languages not tried.
+
+The dialog sentences of section 8 are the only lines of it that depend on the
+game's language. They are kept per language in `wft/gamelang.py`
+(`equip_sentence`, `refine_sentence`, with `{relic}` where the relic stands);
+German has none yet, because they are in no text table of the game and only a
+German log can show them. Until then the loader line names the own relic.
 
 - **Relics of the screen** (`read`): `ResourceLoader ... (/Lotus/Types/
   Game/Projections/T?VoidProjection<Name><Refinement>)`, logged as each player

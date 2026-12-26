@@ -36,6 +36,7 @@ from typing import Callable
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from ui.overlay import drawing, looks
+from wft.i18n import msg
 from wft.relic import header
 
 #: How often the header is looked at while the overlay stands.
@@ -59,13 +60,18 @@ CONFIRM_MS = 3000
 
 def show_command(rect: dict, tiles: list, best: int | None, headline: str | None,
                  lines: list, token: int, picked: int | None = None,
-                 look: dict | None = None, reserve: list | None = None) -> dict:
+                 look: dict | None = None, reserve: list | None = None,
+                 ahead: list | None = None, notes: list | None = None,
+                 first: int | None = None) -> dict:
     """The `reward_show` command (protocol in `ui.overlay.helper`). `look` is
-    `{"frame", "text"}` as "#rrggbb", read from the configuration at every show."""
+    one "#rrggbb" per part of `drawing.DEFAULT_LOOK`, read from the
+    configuration at every show."""
     return {"cmd": "reward_show", "window": dict(rect),
             "tiles": [list(tile) for tile in tiles], "best": best,
             "headline": headline, "lines": [list(card) for card in lines],
+            "ahead": [list(card) for card in ahead or []],
             "reserve": list(reserve or []), "picked": picked, "token": token,
+            "notes": list(notes or []), "first": first,
             "look": drawing.merge_look(look)}
 
 
@@ -208,6 +214,10 @@ class RewardOverlay(QObject):
         self._pending: int | None = None
         #: Info lines that came before the helper confirmed; sent when it does.
         self._late_lines: list | None = None
+        #: Which of those lines are the best of the screen.
+        self._late_ahead: list = []
+        #: The notes and the card recommended first that came with them.
+        self._late_move: tuple = (None, None)
         #: The recommended card that came with them, when it changed.
         self._late_best: int | None = None
         #: A card clicked while the header was missing: counts only if the
@@ -310,9 +320,11 @@ class RewardOverlay(QObject):
         """A card was clicked in the running overlay and is not booked yet."""
         return self.picked is not None or self._held is not None
 
-    def update_lines(self, token: int, lines: list,
-                     best: int | None = None) -> bool:
-        """Replace the info lines of the overlay `token` stands for, and move
+    def update_lines(self, token: int, lines: list, ahead: list,
+                     best: int | None = None, notes: list | None = None,
+                     first: int | None = None) -> bool:
+        """Replace the info lines of the overlay `token` stands for, with
+        `ahead` for the new ones, `notes` and `first` as in `show_command`, and move
         the frame to card `best` when the recommendation changed (None: it did
         not). False when that overlay is over or was replaced.
 
@@ -324,16 +336,20 @@ class RewardOverlay(QObject):
         if self._life is None or token != self._token:
             return False
         if self._pending is not None:
-            self._late_lines = lines
+            self._late_lines, self._late_ahead = lines, ahead
+            self._late_move = (notes, first)
             if best is not None:
                 self._late_best = best
         else:
-            self._send_lines(lines, best)
+            self._send_lines(lines, ahead, best, notes, first)
         return True
 
-    def _send_lines(self, lines: list, best: int | None = None) -> None:
+    def _send_lines(self, lines: list, ahead: list, best: int | None = None,
+                    notes: list | None = None, first: int | None = None) -> None:
         command = {"cmd": "reward_lines", "token": self._token,
-                   "lines": [list(card) for card in lines]}
+                   "lines": [list(card) for card in lines],
+                   "ahead": [list(card) for card in ahead],
+                   "notes": list(notes or []), "first": first}
         if best is not None:
             command["best"] = best
         self.client.send(command)
@@ -466,7 +482,8 @@ class RewardOverlay(QObject):
                 self.refresh_arming()
                 late, self._late_lines = self._late_lines, None
                 if late is not None:
-                    self._send_lines(late, self._late_best)
+                    self._send_lines(late, self._late_ahead, self._late_best,
+                                     *self._late_move)
             self.shown.emit(token)
 
     def _on_failed(self, message: str) -> None:
@@ -477,7 +494,7 @@ class RewardOverlay(QObject):
         self._give_up()
 
     def _confirm_timed_out(self) -> None:
-        self.last_error = "The overlay helper did not confirm in time."
+        self.last_error = msg("The overlay helper did not confirm in time.")
         self._give_up(hide=True)
 
     def _give_up(self, hide: bool = False) -> None:

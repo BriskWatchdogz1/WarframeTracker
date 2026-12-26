@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Render the pictures of the guide (docs/guide/*.png) from the real interface.
 
-    packaging/guide_shots.py [--source-db FILE] [--out DIR]
+    packaging/guide_shots.py [--source-db FILE] [--out DIR] [--lang en|de]
 
 Release-build tool, not part of the release archive. It builds the program's own
 windows offscreen and saves what they look like, so the pictures in docs/GUIDE.md
-are the interface as it is and can be made again at every release.
+are the interface as it is and can be made again at every release. `--lang de`
+takes the same pictures, under the same names, of the German interface (for
+docs/GUIDE.de.md, which shows them from guide-de/). The game's language stays
+English in both: the stored reward screen is an English one.
 
 What keeps private things out of the pictures:
 
@@ -41,6 +44,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 #: The window every page picture is taken of.
 WINDOW = (1600, 900)
+#: The height for the picture of the Overlays page, which is taller than the
+#: window: the preview of the reward overlay, and the palette grid under it.
+OVERLAYS_HEIGHT = 1560
 
 #: The user name inside the namespace. Shown in paths, so it says what it is.
 PLAYER = "player"
@@ -256,11 +262,12 @@ mount -t tmpfs none /home
 mkdir -p /home/%(player)s
 exec env -i PATH="$PATH" HOME=/home/%(player)s USER=%(player)s LOGNAME=%(player)s \
     LC_ALL=C.UTF-8 TZ=UTC QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 \
-    python3 "$work/src/packaging/guide_shots.py" --inner --work "$work" --only "$3"
+    python3 "$work/src/packaging/guide_shots.py" --inner --work "$work" \
+    --only "$3" --lang "$4"
 ''' % {"player": PLAYER}
 
 
-def render(source_db: Path, out: Path, only: str = "") -> list[Path]:
+def render(source_db: Path, out: Path, only: str = "", lang: str = "en") -> list[Path]:
     """Prepare the data, render in the namespace, optimise and return the files."""
     work = Path(tempfile.mkdtemp(prefix="wft-guide-"))
     try:
@@ -275,7 +282,7 @@ def render(source_db: Path, out: Path, only: str = "") -> list[Path]:
                              + probe.stderr.decode(errors="replace").strip())
         done = subprocess.run(
             ["unshare", "-rmn", "sh", "-c", _NAMESPACE_SCRIPT, "sh",
-             str(work), str(ROOT), only])
+             str(work), str(ROOT), only, lang])
         if done.returncode != 0:
             raise SystemExit(f"rendering failed (exit {done.returncode})")
         out.mkdir(parents=True, exist_ok=True)
@@ -390,7 +397,7 @@ def draw_tile(name: str, size: int = 190) -> bytes:
 class Shots:
     """The inner stage: one process, one QApplication, pictures one after another."""
 
-    def __init__(self, work: Path):
+    def __init__(self, work: Path, lang: str = "en"):
         self.work = work
         self.out = work / "out"
         self.home = Path.home()
@@ -404,6 +411,12 @@ class Shots:
         from PySide6.QtWidgets import QApplication
 
         import test_ui_smoke as T
+        from wft import i18n
+
+        # The language of the pictures, on any machine. After the import:
+        # the tests' modules pin English.
+        os.environ["WFT_UI_LANGUAGE"] = lang
+        i18n.activate(lang)
 
         self.app = QApplication.instance() or QApplication([])
         # A dialog nobody answers would wait for ever in a script.
@@ -743,6 +756,8 @@ class Shots:
         self.close(window)
 
     def fake_scan(self, cfg, dbq, scan_mod, pm):
+        from wft.i18n import msg
+
         """A scan result for the review: tiles that read well and two that need an answer."""
         connection = dbq.connect(cfg.db_path)
 
@@ -776,7 +791,7 @@ class Shots:
         # Tiles that need an answer: a damaged reading, and a tie between two names.
         add("Ember Prime Systems", "Ember Prime Syst3ms", score=88.0, lead=2.0,
             part_unique=part("Ember Prime Systems"), quantity=1,
-            doubt="the reading is too damaged to be sure")
+            doubt=msg("the reading is too damaged to be sure"))
         add("Mesa Prime Chassis", "Mesa Prime Chass", score=90.0, lead=1.5,
             part_unique=part("Mesa Prime Chassis"), quantity=1)
         for name in ("Ember Prime Chassis", "Frost Prime Systems", "Loki Prime Blueprint",
@@ -847,6 +862,8 @@ class Shots:
             if name == "Fissures":
                 import test_ui_smoke as T
                 T._wait(self.app, lambda: window._pages["Fissures"].answered)
+            if name == "Overlays":
+                window.resize(WINDOW[0], OVERLAYS_HEIGHT)
             self.settle(20)
             self.save(window, picture)
         self.close(window)
@@ -893,12 +910,14 @@ def main(argv=None) -> int:
     parser.add_argument("--only", default="",
                         help="render only these scenes (setup, rewards, import, "
                              "other; comma separated), for working on one")
+    parser.add_argument("--lang", choices=("en", "de"), default="en",
+                        help="the language of the interface in the pictures")
     parser.add_argument("--inner", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--work", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
 
     if args.inner:
-        Shots(args.work).run(args.only)
+        Shots(args.work, args.lang).run(args.only)
         return 0
 
     source = args.source_db
@@ -910,7 +929,7 @@ def main(argv=None) -> int:
     if not Path(source).is_file():
         raise SystemExit(f"no reference database at {source}; run the program's "
                          f"'Download game data' once, or pass --source-db")
-    files = render(Path(source), args.out, args.only)
+    files = render(Path(source), args.out, args.only, args.lang)
     total = sum(path.stat().st_size for path in files)
     print(f"{len(files)} pictures in {args.out}, {total / 1024:.0f} KiB")
     return 0

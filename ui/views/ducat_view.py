@@ -30,6 +30,8 @@ from ui.widgets.tables import (
     Sort, fit_height, order_by, simple_table as _table, sortable,
 )
 from ui.widgets.messages import plain
+from ui.widgets.words import category_word
+from wft.i18n import N_, grouped, join, msg, shown, t, tn
 from wft.data import db as dbq
 
 
@@ -48,7 +50,8 @@ def _clickable(view, table, entries) -> None:
             return
         if 0 <= row < len(entries) and entries[row] is not None:
             entry = entries[row]
-            dialog = ItemDetail(view.conn, entry["unique"], entry["name"], view)
+            dialog = ItemDetail(view.conn, entry["unique"], entry["name"], view,
+                                names=dbq.game_names(view.cfg, view.conn))
             dialog.exec()
             # The "keep one" mark moves what is spare.
             if dialog.kept_changed:
@@ -61,12 +64,12 @@ def _clickable(view, table, entries) -> None:
 #: pile of spares handed to the kiosk, a set handed to another player and a
 #: second built copy sold are three transactions and one fact: it left the
 #: shelf. Three labels for it made the page read as three features.
-GONE = "It\u2019s gone"
-GONE_HEADER = "Gone?"
+GONE = N_("It\u2019s gone")
+GONE_HEADER = N_("Gone?")
 
 
 def _action(text: str = GONE) -> QTableWidgetItem:
-    cell = QTableWidgetItem(text)
+    cell = QTableWidgetItem(shown(text))
     cell.setForeground(QColor(theme.ACCENT))
     return cell
 
@@ -101,13 +104,13 @@ class DucatView(MarketLookup, QWidget):
         outer.setContentsMargins(*theme.page_margins())
         outer.setSpacing(theme.px(0.55))
 
-        title = QLabel("Ducats")
+        title = QLabel(t("Ducats"))
         title.setObjectName("ViewTitle")
         outer.addWidget(title)
 
-        subtitle = QLabel(
+        subtitle = QLabel(t(
             "Everything you can hand to the kiosk without costing a set a "
-            "piece. Checked against every recipe first.")
+            "piece. Checked against every recipe first."))
         subtitle.setObjectName("ViewSubtitle")
         subtitle.setWordWrap(True)
         outer.addWidget(subtitle)
@@ -237,6 +240,7 @@ class DucatView(MarketLookup, QWidget):
         nobody checked.
         """
         rows = []
+        game = dbq.game_names(self.cfg, self.conn)
         for row in self.conn.execute(
                 "SELECT i.unique_name, i.name, o.count FROM owned_items o "
                 "JOIN items i ON i.unique_name = o.item_unique "
@@ -245,14 +249,16 @@ class DucatView(MarketLookup, QWidget):
             consumers = (dbq.needed_as_ingredient(self.conn, row["unique_name"])
                          if dbq.sale_costs_copies(self.conn, row["unique_name"])
                          else [])
-            names = ", ".join(f"{c['name']} (needs {c['count_needed']}x)"
-                              for c in consumers)
+            names = join(", ", [
+                msg("{item} (needs {count}x)", item=game(c['name']),
+                    count=c['count_needed']) for c in consumers])
             rows.append({
                 "unique": row["unique_name"], "name": row["name"],
                 "count": int(row["count"]), "needed": bool(consumers),
-                "verdict": (f"still needed for {names} — do not sell blindly"
+                "verdict": (msg("still needed for {names} — do not sell blindly",
+                                names=names)
                             if consumers
-                            else "not needed elsewhere — safe ducat fodder")})
+                            else msg("not needed elsewhere — safe ducat fodder"))})
         return rows
 
     # -- rendering --------------------------------------------------------
@@ -341,7 +347,8 @@ class DucatView(MarketLookup, QWidget):
         box = QVBoxLayout(frame)
         box.setContentsMargins(*theme.card_margins())
 
-        total = QLabel(f"{from_spares + only_as_a_set} ducats")
+        total = QLabel(t("{ducats} ducats",
+                         ducats=from_spares + only_as_a_set))
         total.setStyleSheet(
             f"font-family: {theme.DISPLAY_FAMILY}; font-size: 2.2em; "
             f"font-weight: 600; color: {theme.GOOD};")
@@ -349,11 +356,11 @@ class DucatView(MarketLookup, QWidget):
 
         parts = []
         if from_spares:
-            parts.append(f"{from_spares} in spare parts")
+            parts.append(t("{ducats} in spare parts", ducats=from_spares))
         if only_as_a_set:
-            parts.append(f"{only_as_a_set} in mastered sets")
+            parts.append(t("{ducats} in mastered sets", ducats=only_as_a_set))
         detail = QLabel("  ·  ".join(parts) if parts
-                        else "Nothing spare on the shelf.")
+                        else t("Nothing spare on the shelf."))
         detail.setObjectName("ViewSubtitle")
         detail.setWordWrap(True)
         box.addWidget(detail)
@@ -364,10 +371,11 @@ class DucatView(MarketLookup, QWidget):
         # for another player. Naming the overlap is what makes the two lists
         # readable side by side.
         if from_sets and only_as_a_set < from_sets:
-            shared = QLabel(
-                f"{from_sets - only_as_a_set} of those ducats sit in pieces "
-                f"that also form whole mastered sets below. Trade the parts "
-                f"or sell the set — not both, so they count once here.")
+            shared = QLabel(t(
+                "{ducats} of those ducats sit in pieces that also form whole "
+                "mastered sets below. Trade the parts or sell the set — not "
+                "both, so they count once here.",
+                ducats=from_sets - only_as_a_set))
             shared.setWordWrap(True)
             shared.setStyleSheet(f"color: {theme.TEXT_DIM};")
             box.addWidget(shared)
@@ -376,15 +384,21 @@ class DucatView(MarketLookup, QWidget):
     def _spares_section(self, spares, total: int):
         freed = sum(1 for row in spares if row["freed"])
         layout = self._section(
-            f"Spare parts — {total} ducats from {len(spares)} part(s)",
-            "Copies a set no longer has a claim on. A recipe holds its count "
-            "back while the set is still worth building; once its mastery is "
-            "banked, the whole holding is surplus — unless the item is itself "
-            "a piece of something not yet mastered, which keeps its own "
-            "pieces on the shelf.",
+            # Both counts, because a row can hold several copies: the heading
+            # once named only the rows as "part(s)", and a new copy of a part
+            # already listed left it unchanged, which read as a count that
+            # had stopped.
+            t("Spare parts — {total} ducats from {copies} part(s) of {kinds} "
+              "kind(s)", total=total, kinds=len(spares),
+              copies=sum(row["spare"] for row in spares)),
+            t("Copies a set no longer has a claim on. A recipe holds its count "
+              "back while the set is still worth building; once its mastery is "
+              "banked, the whole holding is surplus — unless the item is itself "
+              "a piece of something not yet mastered, which keeps its own "
+              "pieces on the shelf."),
             theme.GOOD)
         if not spares:
-            self._faint(layout, "No part is held beyond what its set needs.")
+            self._faint(layout, t("No part is held beyond what its set needs."))
             return
 
         # Why a row is on offer, in the row itself, before anything is
@@ -394,11 +408,15 @@ class DucatView(MarketLookup, QWidget):
         # re-farm. Both are surplus by the mastery rule; only one of them is
         # a decision, and the page should show which.
         if freed:
-            note = QLabel(
-                f"{freed} of these are free because their set is already "
-                f"mastered, marked below. Nothing comes back from the kiosk, "
-                f"so they are worth a second look if you might still build "
-                f"one for its own sake.")
+            note = QLabel(tn(
+                "{n} of these kinds are free because their set is already mastered, "
+                "marked below. Nothing comes back from the kiosk, so they are "
+                "worth a second look if you might still build one for its own "
+                "sake.",
+                "{n} of these kinds are free because their set is already mastered, "
+                "marked below. Nothing comes back from the kiosk, so they are "
+                "worth a second look if you might still build one for its own "
+                "sake.", freed))
             note.setWordWrap(True)
             note.setStyleSheet(f"color: {theme.TEXT_DIM};")
             layout.addWidget(note)
@@ -406,11 +424,13 @@ class DucatView(MarketLookup, QWidget):
         # "Why" is the sentence, so it is the column that takes the slack and
         # wraps: left at its own width the table was 1320px at 20pt, wider than
         # the page in a 1600x900 window.
-        table = _table(["Spare part", "Spare", "Why", "Each", "Total",
-                        "Platinum", GONE_HEADER], len(spares), stretch=2,
+        table = _table([t("Spare part"), t("Spare"), t("Why"), t("Each"),
+                        t("Total"), t("Platinum"), shown(GONE_HEADER)],
+                       len(spares), stretch=2,
                        wrap=True, scroll_x=True)
+        game = dbq.game_names(self.cfg, self.conn)
         columns = {
-            0: Sort(lambda row: row["name"].lower()),
+            0: Sort(lambda row: game.key(row["name"])),
             1: Sort(lambda row: row["spare"], descending_first=True),
             2: Sort(lambda row: self._why_label(row)),
             3: Sort(lambda row: row["each"], descending_first=True),
@@ -427,13 +447,13 @@ class DucatView(MarketLookup, QWidget):
             order_by(spares, columns, self._order["spares"])
             owners[:] = [row["owner"] for row in spares]
             for index, row in enumerate(spares):
-                table.setItem(index, 0, QTableWidgetItem(row["name"]))
+                table.setItem(index, 0, QTableWidgetItem(game(row["name"])))
                 table.setItem(index, 1, QTableWidgetItem(f"x{row['spare']}"))
                 table.setItem(index, 2, self._why_cell(row))
                 table.setItem(index, 3, QTableWidgetItem(
-                    str(row["each"]) if row["each"] else "—"))
+                    shown(grouped(row["each"])) if row["each"] else "—"))
                 value = QTableWidgetItem(
-                    str(row["total"]) if row["total"] else "—")
+                    shown(grouped(row["total"])) if row["total"] else "—")
                 if row["total"]:
                     value.setForeground(QColor(theme.GOOD))
                 table.setItem(index, 4, value)
@@ -445,8 +465,8 @@ class DucatView(MarketLookup, QWidget):
         table.cellClicked.connect(
             lambda row, column: (self._traded_spare(spares[row])
                                  if column == 6 else None))
-        table.setToolTip("Click a part to see its set, a heading to reorder, "
-                         "or the last column once it has left the shelf")
+        table.setToolTip(t("Click a part to see its set, a heading to reorder, "
+                           "or the last column once it has left the shelf"))
         sortable(table, columns, self._order["spares"], fill)
         layout.addWidget(table)
         # The parts are the reason this button is here: a piece of a vaulted
@@ -467,23 +487,23 @@ class DucatView(MarketLookup, QWidget):
         """
         label = self._why_label(row)
         if label == "spare copy":
-            cell = QTableWidgetItem(label)
+            cell = QTableWidgetItem(shown(label))
             cell.setForeground(QColor(theme.TEXT_DIM))
-            cell.setToolTip(
-                f"{row['held']} held, {row['kept']} kept back for the recipe")
+            cell.setToolTip(t("{held} held, {kept} kept back for the recipe",
+                              held=row['held'], kept=row['kept']))
             return cell
         whole = label == "whole set"
-        cell = QTableWidgetItem(label)
+        cell = QTableWidgetItem(shown(label))
         cell.setForeground(QColor(theme.WARN if whole else theme.ACCENT))
         cell.setToolTip(
-            "The set is complete and mastered — it is offered whole further "
-            "down as well, and it is worth more to a player than to the kiosk"
+            t("The set is complete and mastered — it is offered whole further "
+              "down as well, and it is worth more to a player than to the kiosk")
             if whole else
-            "Its set is built, and a built item is not traded, so nothing is "
-            "kept back. Mastery comes from levelling the one you built."
+            t("Its set is built, and a built item is not traded, so nothing is "
+              "kept back. Mastery comes from levelling the one you built.")
             if row["built"] else
-            "Its set is mastered, so nothing is kept back. Check you will not "
-            "want to build one for its own sake.")
+            t("Its set is mastered, so nothing is kept back. Check you will not "
+              "want to build one for its own sake."))
         return cell
 
     def _why_label(self, row) -> str:
@@ -495,33 +515,36 @@ class DucatView(MarketLookup, QWidget):
         up as rows that sort into a group they are not labelled with.
         """
         if not row["freed"]:
-            return "spare copy"
+            return N_("spare copy")
         if row["built"]:
-            return "set built"
+            return N_("set built")
         whole = any(row["unique"] in pieces
                     for pieces in getattr(self, "_shared", {}).values())
-        return "whole set" if whole else "mastered"
+        return N_("whole set") if whole else N_("mastered")
 
     def _sets_section(self, priced, total: int):
         layout = self._section(
-            f"Mastered sets — {total} ducats from {len(priced)} set(s)",
-            "Every piece held, nothing built, and the mastery already banked. "
-            "Building these earns no points, so the pieces are worth more at "
-            "the kiosk than in the foundry — and the whole set is worth more "
-            "to another player than to the kiosk.",
+            tn("Mastered sets — {total} ducats from {n} set(s)",
+               "Mastered sets — {total} ducats from {n} set(s)", len(priced),
+               total=total),
+            t("Every piece held, nothing built, and the mastery already banked. "
+              "Building these earns no points, so the pieces are worth more at "
+              "the kiosk than in the foundry — and the whole set is worth more "
+              "to another player than to the kiosk."),
             theme.VAULTED)
         if not priced:
-            self._faint(layout, "No mastered set is sitting complete on the "
-                                "shelf.")
+            self._faint(layout, t("No mastered set is sitting complete on the "
+                                  "shelf."))
             return
 
         # Ducats are a fact of the game and platinum is a market, so the two
         # columns are read differently: one says what the kiosk pays, the other
         # what another player might.
-        table = _table(["Set", "Category", "Pieces", "Ducats", "Platinum",
-                        GONE_HEADER], len(priced))
+        table = _table([t("Set"), t("Category"), t("Pieces"), t("Ducats"),
+                        t("Platinum"), shown(GONE_HEADER)], len(priced))
+        game = dbq.game_names(self.cfg, self.conn)
         columns = {
-            0: Sort(lambda pair: pair[0]["name"].lower()),
+            0: Sort(lambda pair: game.key(pair[0]["name"])),
             1: Sort(lambda pair: pair[0]["category"].lower()),
             2: Sort(lambda pair: pair[0]["total"], descending_first=True),
             3: Sort(lambda pair: pair[1], descending_first=True),
@@ -534,10 +557,11 @@ class DucatView(MarketLookup, QWidget):
             order_by(priced, columns, self._order["sets"])
             entries[:] = [entry for entry, _ducats in priced]
             for index, (entry, ducats) in enumerate(priced):
-                table.setItem(index, 0, QTableWidgetItem(entry["name"]))
-                table.setItem(index, 1, QTableWidgetItem(entry["category"]))
+                table.setItem(index, 0, QTableWidgetItem(game(entry["name"])))
+                table.setItem(index, 1, QTableWidgetItem(
+                    shown(category_word(entry["category"]))))
                 table.setItem(index, 2, QTableWidgetItem(str(entry["total"])))
-                price = QTableWidgetItem(str(ducats))
+                price = QTableWidgetItem(shown(grouped(ducats)))
                 price.setForeground(QColor(theme.GOOD))
                 table.setItem(index, 3, price)
                 table.setItem(index, 4, self._platinum_cell(entry["unique"]))
@@ -548,8 +572,8 @@ class DucatView(MarketLookup, QWidget):
         table.cellClicked.connect(
             lambda row, column: (self._gave_away(priced[row][0])
                                  if column == 5 else None))
-        table.setToolTip("Click a set to see it, a heading to reorder, or the "
-                         "last column once it has left the shelf")
+        table.setToolTip(t("Click a set to see it, a heading to reorder, or the "
+                           "last column once it has left the shelf"))
         sortable(table, columns, self._order["sets"], fill)
         layout.addWidget(table)
         layout.addWidget(self._market_row(
@@ -559,9 +583,9 @@ class DucatView(MarketLookup, QWidget):
         if not doubles:
             return
         layout = self._section(
-            f"Built more than once — {len(doubles)}",
-            "Finished items you hold several of. Whether one is spare depends "
-            "on what else eats it, which is the column on the right.",
+            t("Built more than once — {count}", count=len(doubles)),
+            t("Finished items you hold several of. Whether one is spare depends "
+              "on what else eats it, which is the column on the right."),
             theme.TEXT_DIM, start_open=bool(doubles))
 
         # The verdict is a sentence, so its column wraps like the "Why" column
@@ -569,12 +593,14 @@ class DucatView(MarketLookup, QWidget):
         # now sit here with "still needed for Aklex Prime (needs 2x) - do not
         # sell blindly", which at 20pt in a 1600x900 window was 6px too wide
         # and ended in "...".
-        table = _table(["Item", "Built", "Verdict", GONE_HEADER],
+        table = _table([t("Item"), t("Built"), t("Verdict"),
+                        shown(GONE_HEADER)],
                        len(doubles), stretch=2, wrap=True, scroll_x=True)
         table.setIconSize(thumbs.row_size(table))
         table.verticalHeader().setDefaultSectionSize(thumbs.row_height(table))
+        game = dbq.game_names(self.cfg, self.conn)
         columns = {
-            0: Sort(lambda row: row["name"].lower()),
+            0: Sort(lambda row: game.key(row["name"])),
             1: Sort(lambda row: row["count"], descending_first=True),
             # Not the sentence, which starts with the same three words for
             # every item that is still wanted somewhere: the question this
@@ -588,12 +614,12 @@ class DucatView(MarketLookup, QWidget):
             owners[:] = [{"unique": row["unique"], "name": row["name"]}
                          for row in doubles]
             for index, row in enumerate(doubles):
-                name_cell = QTableWidgetItem(row["name"])
+                name_cell = QTableWidgetItem(game(row["name"]))
                 thumbs.decorate_or_space(self.conn, name_cell, "item",
                                          row["unique"], table)
                 table.setItem(index, 0, name_cell)
                 table.setItem(index, 1, QTableWidgetItem(f"x{row['count']}"))
-                verdict = QTableWidgetItem(row["verdict"])
+                verdict = QTableWidgetItem(shown(row["verdict"]))
                 verdict.setForeground(QColor(
                     theme.WARN if row["needed"] else theme.TEXT_DIM))
                 table.setItem(index, 2, verdict)
@@ -610,8 +636,8 @@ class DucatView(MarketLookup, QWidget):
         table.cellClicked.connect(
             lambda row, column: (self._traded_built(doubles[row])
                                  if column == 3 else None))
-        table.setToolTip("Click an item to see it, a heading to reorder, or "
-                         "the last column once one has left the shelf")
+        table.setToolTip(t("Click an item to see it, a heading to reorder, or "
+                           "the last column once one has left the shelf"))
         sortable(table, columns, self._order["doubles"], fill)
         layout.addWidget(table)
 
@@ -625,24 +651,28 @@ class DucatView(MarketLookup, QWidget):
         than clumsy - it read as reassurance exactly where there is none, on
         the rows where the last piece of a set is about to leave.
         """
+        game = dbq.game_names(self.cfg, self.conn)
+        name = game(row["name"])
         held = dbq.owned_count(self.conn, row["unique"])
         keeping = held - row["spare"]
         if keeping:
-            fate = (f"The {keeping} its recipe asks for stay on the shelf.")
+            fate = t("The {count} its recipe asks for stay on the shelf.",
+                     count=keeping)
         elif row["built"]:
-            fate = ("Nothing is kept back: its set is already built, and a "
-                    "built item is not traded. Building another would earn "
-                    "no mastery.")
+            fate = t("Nothing is kept back: its set is already built, and a "
+                     "built item is not traded. Building another would earn "
+                     "no mastery.")
         elif row["freed"]:
-            fate = ("Nothing is kept back: its set is already mastered, so "
-                    "the recipe has no further claim. Building one again "
-                    "would mean farming the pieces afresh.")
+            fate = t("Nothing is kept back: its set is already mastered, so "
+                     "the recipe has no further claim. Building one again "
+                     "would mean farming the pieces afresh.")
         else:
-            fate = "Nothing is kept back — this is the whole holding."
+            fate = t("Nothing is kept back — this is the whole holding.")
+        spare = t("{count} spare for {ducats} ducats. {fate}",
+                  count=row['spare'], ducats=row['total'], fate=fate)
         answer = QMessageBox.question(
-            self, f"{row['name']} — gone?",
-            plain(f"{row['name']}: {held} → {keeping}\n\n"
-                  f"{row['spare']} spare for {row['total']} ducats. {fate}"),
+            self, t("{name} — gone?", name=name),
+            plain(f"{name}: {held} → {keeping}\n\n{spare}"),
             QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
         if answer != QMessageBox.Yes:
             return
@@ -653,15 +683,18 @@ class DucatView(MarketLookup, QWidget):
         """One finished copy went to the kiosk."""
         consumers = (dbq.needed_as_ingredient(self.conn, row["unique"])
                      if dbq.sale_costs_copies(self.conn, row["unique"]) else [])
+        game = dbq.game_names(self.cfg, self.conn)
+        name = game(row["name"])
         warning = ""
         if consumers:
-            names = ", ".join(c["name"] for c in consumers)
-            warning = (f"\n\nCareful: {names} is built out of this. Selling "
-                       f"one may cost you that set.")
+            names = ", ".join(game(c["name"]) for c in consumers)
+            warning = "\n\n" + t("Careful: {names} is built out of this. "
+                                 "Selling one may cost you that set.",
+                                 names=names)
         answer = QMessageBox.question(
-            self, f"{row['name']} — one gone?",
-            plain(f"{row['name']}: {row['count']} → {row['count'] - 1}\n\n"
-                  f"Mastery is kept.{warning}"),
+            self, t("{name} — one gone?", name=name),
+            plain(f"{name}: {row['count']} → {row['count'] - 1}\n\n"
+                  f"{t('Mastery is kept.')}{warning}"),
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No if consumers else QMessageBox.Yes)
         if answer != QMessageBox.Yes:
@@ -671,20 +704,23 @@ class DucatView(MarketLookup, QWidget):
 
     def _gave_away(self, entry) -> None:
         """One whole set left the shelf without being built."""
+        game = dbq.game_names(self.cfg, self.conn)
+        title = game(entry["name"])
         pieces = dbq.pieces_of_one_set(self.conn, entry["unique"], 1)
         if not pieces:
             QMessageBox.information(
-                self, entry["name"],
-                "No pieces of this set are recorded, so there is nothing to "
-                "take off the shelf.")
+                self, title,
+                t("No pieces of this set are recorded, so there is nothing to "
+                  "take off the shelf."))
             return
         listing = "\n".join(
-            f"  {name}: {now} → {after}" for _kind, _unique, name, now, after
+            f"  {game(name)}: {now} → {after}" for _kind, _unique, name, now, after
             in pieces)
         answer = QMessageBox.question(
-            self, f"{entry['name']} — gone?",
-            plain(f"These come off the shelf:\n\n{listing}\n\n"
-                  f"Mastery is kept — the points were banked at rank 30."),
+            self, t("{name} — gone?", name=title),
+            plain(t("These come off the shelf:\n\n{listing}\n\nMastery is "
+                    "kept — the points were banked at rank 30.",
+                    listing=listing)),
             QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
         if answer != QMessageBox.Yes:
             return
@@ -711,9 +747,9 @@ class DucatView(MarketLookup, QWidget):
         # The asking price, and what somebody is already offering. A sale is
         # usually worth something between them, and quoting only one of the two
         # would be a recommendation this tool has no business making.
-        text = f"{sell}p" if sell is not None else "—"
+        text = f"{shown(grouped(sell))}p" if sell is not None else "—"
         if buy is not None:
-            text += f"   (bid {buy}p)"
+            text += "   " + t("(bid {price}p)", price=buy)
         cell = QTableWidgetItem(text)
         cell.setForeground(QColor(theme.ACCENT))
         return cell

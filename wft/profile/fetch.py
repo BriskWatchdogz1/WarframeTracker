@@ -36,6 +36,7 @@ from pathlib import Path
 from wft import logfile, net
 from wft.data import db as dbq
 from wft.data.publicexport import USER_AGENT
+from wft.i18n import N_, dated, error_text, fill, read_back
 from wft.profile import mastery
 
 JOB = "profile"
@@ -51,6 +52,21 @@ WARN_WINDOW = timedelta(hours=24)
 PROFILE_FILE = "profile.json"
 #: UTC time of the copy the file holds, in `meta`.
 SNAPSHOT_KEY = "profile_snapshot_at"
+
+#: What a request is logged with until it has ended, for every job.
+NO_ANSWER = N_("no answer recorded")
+
+# The lines a profile request is logged with.
+_OLD = N_("the server's copy is no newer than the one kept (from {time} UTC)")
+_UNUSABLE = N_("HTTP 200, but {reason}")
+_UNSAVED = N_("HTTP 200, but could not save it: {error}")
+_NOTHING = N_("nothing new — {already} already marked, {short} not yet at their "
+              "rank cap")
+_REVIEW = N_("{count} item(s) reached their rank cap — review them before they "
+             "are marked")
+_APPLIED = N_("{count} newly mastered: {names}")
+_MORE = N_("{names} (+{more} more)")
+_COPY = N_("{message}; server copy from {time} UTC")
 
 _STAMP = "%Y-%m-%d %H:%M:%S"
 _ID = re.compile(r"[0-9a-f]{24}", re.IGNORECASE)
@@ -91,7 +107,7 @@ def record(connection: sqlite3.Connection, at: datetime, kind: str,
     """Log one request; returns its row id, for `settle` to fill in later."""
     cursor = connection.execute(
         "INSERT INTO fetch_log(job, at, kind, status, detail) VALUES(?,?,?,?,?)",
-        (job, stamp(at), kind, status, detail))
+        (job, stamp(at), kind, status, str(detail)))
     connection.commit()
     logfile.write(f"job: {job} ({kind}): {detail}")
     return int(cursor.lastrowid)
@@ -102,7 +118,7 @@ def settle(connection: sqlite3.Connection, row_id: int, status: int | None,
     """Fill in how a request logged at its start ended."""
     connection.execute(
         "UPDATE fetch_log SET status = ?, detail = ? WHERE id = ?",
-        (status, detail, row_id))
+        (status, str(detail), row_id))
     connection.commit()
     row = connection.execute("SELECT job, kind FROM fetch_log WHERE id = ?",
                              (row_id,)).fetchone()
@@ -233,18 +249,18 @@ def fetch_profile(cfg, account_id: str, stored: datetime | None,
     if got.status != 200:
         return Outcome("failed", got.status, got.error or f"HTTP {got.status}")
     try:
-        entries = mastery.parse(got.body, "The answer")
+        entries = mastery.parse(got.body, mastery.THE_ANSWER)
     except ValueError as exc:
-        return Outcome("failed", got.status, f"HTTP 200, but {exc}")
+        return Outcome("failed", got.status,
+                       fill(_UNUSABLE, reason=error_text(exc)))
     snapshot = snapshot_time(got.headers, now)
     if stored is not None and snapshot <= stored:
         return Outcome("stale", got.status,
-                       "the server's copy is no newer than the one kept "
-                       f"(from {stamp(snapshot)[:16]} UTC)", snapshot)
+                       fill(_OLD, time=dated(stamp(snapshot)[:16])), snapshot)
     try:
         save_atomically(profile_path(cfg), got.body)
     except OSError as exc:
-        return Outcome("failed", got.status, f"HTTP 200, but could not save it: {exc}")
+        return Outcome("failed", got.status, fill(_UNSAVED, error=str(exc)))
     return Outcome("ok", got.status, "", snapshot, entries)
 
 
@@ -264,7 +280,14 @@ def names_line(found: dict, limit: int = 3) -> str:
     names = [name for _unique, name, _xp in found["mastered"]]
     shown = ", ".join(names[:limit])
     more = len(names) - limit
-    return f"{shown} (+{more} more)" if more > 0 else shown
+    return fill(_MORE, names=shown, more=more) if more > 0 else shown
+
+
+def recall(detail: str) -> str:
+    """A stored detail of a profile request with its `Text`, for the interface."""
+    return read_back(detail, (_COPY, _APPLIED, _MORE, _NOTHING, _REVIEW, _OLD,
+                              _UNSAVED, _UNUSABLE, NO_ANSWER,
+                              *mastery.PROBLEMS))
 
 
 def apply_entries(connection: sqlite3.Connection, entries: list) -> dict:
@@ -279,17 +302,16 @@ def apply_entries(connection: sqlite3.Connection, entries: list) -> dict:
     if not count:
         dbq.note_mastery_import(connection)
         return {"kind": "nothing", "found": found,
-                "message": f"nothing new — {found['already']} already marked, "
-                           f"{found['short']} not yet at their rank cap"}
+                "message": fill(_NOTHING, already=found['already'],
+                                short=found['short'])}
     if not applied_before(connection):
         return {"kind": "review", "found": found,
-                "message": f"{count} item(s) reached their rank cap — review "
-                           "them before they are marked"}
+                "message": fill(_REVIEW, count=count)}
     for unique, _name, _xp in found["mastered"]:
         dbq.set_item_mastered(connection, unique, source="profile")
     dbq.note_mastery_import(connection)
     return {"kind": "applied", "found": found,
-            "message": f"{count} newly mastered: {names_line(found)}"}
+            "message": fill(_APPLIED, count=count, names=names_line(found))}
 
 
 def pending_review(connection: sqlite3.Connection, cfg) -> dict | None:
@@ -325,8 +347,8 @@ def finish(connection: sqlite3.Connection, outcome: Outcome, kind: str,
         connection.commit()
         applied = apply_entries(connection, outcome.entries or [])
         result.update(applied)
-        result["message"] = (f"{applied['message']}; server copy from "
-                             f"{stamp(outcome.snapshot)[:16]} UTC")
+        result["message"] = fill(_COPY, message=applied['message'],
+                                 time=dated(stamp(outcome.snapshot)[:16]))
     if row_id is None:
         record(connection, at, kind, outcome.status, result["message"])
     else:

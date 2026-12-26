@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-from wft import logfile
+from wft import gamelang, logfile
 
 
 def connect(db_path: Path) -> sqlite3.Connection:
@@ -72,7 +72,8 @@ def _ensure_schema(connection: sqlite3.Connection,
     # silently never appear on an existing database.
     wanted = {"imports", "observations", "owned_relics", "learned_ignores",
               "thumbnails", "textures", "market_items", "market_prices",
-              "riven_prices", "fetch_log", "kept_items"}
+              "riven_prices", "fetch_log", "kept_items", "local_names",
+              "local_decoys"}
     if not wanted <= tables:
         try:
             connection.executescript(schema.read_text())
@@ -136,6 +137,141 @@ def assert_usable(connection: sqlite3.Connection) -> None:
     construction; now that they fill on first select, they ask for it.
     """
     connection.execute("SELECT 1 FROM sqlite_master LIMIT 1")
+
+
+def display_name(connection: sqlite3.Connection, unique_name: str,
+                 language: str, english: str) -> str:
+    """The name of a part or item as the game shows it in `language`, else
+    `english`. The one question every place that shows a name in the game's
+    language asks. English asks nothing."""
+    if language == gamelang.DEFAULT:
+        return english
+    row = connection.execute(
+        "SELECT name FROM local_names WHERE unique_name = ? AND language = ?",
+        (unique_name, language)).fetchone()
+    return row[0] if row else english
+
+
+#: A relic as the database spells it, the refinement optional.
+_RELIC_LABEL = re.compile(r"^(?P<era>\S+) (?P<code>\S+) Relic(?: \[(?P<level>[^\]]+)\])?$")
+
+
+class GameNames:
+    """The names of the game's language for everything a page shows.
+
+    Loaded once when a page is built, so no cell asks the database again. With
+    an English game, or while the language's names are not downloaded, it
+    changes nothing and English asks nothing. What is written, looked up,
+    logged or sent to the market stays English: this is for the screen, and for
+    reading back what was typed there (`english`).
+    """
+
+    def __init__(self, connection, language: str = gamelang.DEFAULT):
+        self.language = language
+        self._shown: dict[str, str] = {}
+        self._unique: dict[str, str] = {}
+        if language != gamelang.DEFAULT:
+            for row in connection.execute(
+                    "SELECT l.unique_name, t.name, l.name FROM local_names l "
+                    "JOIN (SELECT unique_name, name FROM parts UNION "
+                    "SELECT unique_name, name FROM items) t "
+                    "ON t.unique_name = l.unique_name WHERE l.language = ?",
+                    (language,)):
+                self._unique[row[0]] = row[2]
+                self._shown[row[1]] = row[2]
+        self.active = bool(self._shown)
+        self._typed = {self._key(shown): english
+                       for english, shown in self._shown.items()} if self.active else {}
+
+    def __call__(self, english):
+        """A part, item or relic (with or without its refinement) as the game
+        writes it; anything unknown comes back as it was."""
+        if not self.active or not english:
+            return english
+        found = self._shown.get(english)
+        if found is not None:
+            return found
+        match = _RELIC_LABEL.match(english)
+        if not match:
+            return english
+        shape = gamelang.of(self.language).relic_shape
+        level = match["level"]
+        if not level:
+            shape = shape.replace(" [{refinement}]", "")
+        return shape.format(era=match["era"], code=match["code"],
+                            refinement=self.refinement(level or ""))
+
+    def unique(self, unique_name: str, english: str) -> str:
+        """`__call__` for a part or item known by its identifier."""
+        return self._unique.get(unique_name, english)
+
+    def refinement(self, word: str) -> str:
+        """A refinement ("RADIANT", "Radiant") as the game writes it; with
+        English the word in title case."""
+        levels = list(REFINEMENTS)
+        upper = (word or "").upper()
+        if self.active and upper in levels:
+            return gamelang.of(self.language).refinements[levels.index(upper)]
+        return (word or "").title()
+
+    def short(self, part: str, item: str) -> str:
+        """A part's name without its item's: "Systems" (English names in)."""
+        whole, prefix = self(part), self(item or "")
+        rest = whole.removeprefix(prefix).strip(" :" if self.active else None)
+        return rest or whole
+
+    def key(self, english: str) -> str:
+        """What a list is sorted by: the shown name."""
+        return self(english).casefold()
+
+    def search(self, *english) -> list[str]:
+        """Everything a search box matches these against: the English name, the
+        game's, and the game's without its dots."""
+        found: list[str] = []
+        for name in english:
+            shown = self(name)
+            for text in (name, shown,
+                         gamelang.fold(shown, self.language) if self.active else shown):
+                if text and text not in found:
+                    found.append(text)
+        return found
+
+    def _key(self, text: str) -> str:
+        return " ".join(gamelang.fold(text, self.language)
+                        .casefold().replace(":", " ").split())
+
+    def english(self, text: str) -> str:
+        """What a typed text means in the database's names: a name of the game's
+        language becomes the English one, anything else comes back unchanged.
+        Case, the colon and the dots on letters do not matter."""
+        if not self.active or not text:
+            return text
+        key = self._key(text)
+        found = self._typed.get(key)
+        if found is not None:
+            return found
+        language = gamelang.of(self.language)
+        base = self._key(language.relic_shape.replace(" [{refinement}]", ""))
+        pattern = (re.escape(base).replace(re.escape("{era}"), r"(?P<era>\w+?)")
+                   .replace(re.escape("{code}"), r"(?P<code>[^\s\[\]]+)")
+                   .replace(r"\-", r"[- ]?"))
+        match = re.match(rf"^{pattern}(?: \[?(?P<level>[^\[\]]+?)\]?)?$", key)
+        if not match:
+            return text
+        english = f"{match['era'].title()} {match['code'].upper()} Relic"
+        level = match["level"]
+        if not level:
+            return english
+        for words in (language.refinements, gamelang.of(gamelang.DEFAULT).refinements):
+            for name, word in zip(REFINEMENTS, words):
+                if len(level) >= 3 and self._key(word).startswith(level):
+                    return f"{english} [{name.title()}]"
+        return text
+
+
+def game_names(cfg, connection) -> GameNames:
+    """`GameNames` for the language the game is set to now."""
+    return GameNames(connection, gamelang.current(cfg).code)
 
 
 def canonical(connection: sqlite3.Connection, part_unique: str) -> str:
@@ -1714,7 +1850,8 @@ def name_matches(text: str, names) -> bool:
     return any(_score_folded(folded, n) >= NAME_SUGGEST_CUTOFF for n in names)
 
 
-def name_suggestions(text: str, names: list[str], limit: int = 10) -> list[str]:
+def name_suggestions(text: str, names: list[str], limit: int = 10,
+                     game: GameNames | None = None) -> list[str]:
     """Names to offer for what is being typed, best first, at most `limit`.
 
     First the names that contain the text (case ignored, in the order given),
@@ -1739,6 +1876,16 @@ def name_suggestions(text: str, names: list[str], limit: int = 10) -> list[str]:
     About 5 ms per keystroke for 6,000 names.
     """
     from rapidfuzz import process
+
+    if game is not None and game.active:
+        # Matched by either name, offered under the game's.
+        shown: dict[str, str] = {}
+        for name in names:
+            shown.setdefault(name, game(name))
+        for name in names:
+            shown.setdefault(game(name), game(name))
+        found = name_suggestions(text, list(shown), limit * 2)
+        return list(dict.fromkeys(shown[name] for name in found))[:limit]
 
     text = text.strip()
     if not text or limit <= 0:

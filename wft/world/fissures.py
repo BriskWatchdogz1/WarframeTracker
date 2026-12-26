@@ -48,6 +48,7 @@ from datetime import datetime, timezone
 from wft import logfile, net
 #: The shared agent string, wft.USER_AGENT (see there for why it is sent).
 from wft import USER_AGENT  # noqa: E402,F401
+from wft.i18n import error_text, msg, N_
 
 #: Their own edge cache. Asking faster than this cannot produce a new answer.
 CACHE_SECONDS = 120
@@ -147,8 +148,8 @@ def quick_missions() -> tuple[str, ...]:
 #: The three lists, in the order the game presents them.
 KINDS = ("normal", "hard", "storm")
 
-KIND_LABELS = {"normal": "Normal", "hard": "Steel Path",
-               "storm": "Void Storms"}
+KIND_LABELS = {"normal": N_("Normal"), "hard": N_("Steel Path"),
+               "storm": N_("Void Storms")}
 
 _cache: tuple[float, list[Fissure]] | None = None
 
@@ -156,7 +157,7 @@ _cache: tuple[float, list[Fissure]] | None = None
 def _url(cfg) -> str:
     template = str(cfg.get("sources.fissures_url", "") or "").strip()
     if not template:
-        raise FissureError("no sources.fissures_url is configured")
+        raise FissureError(msg("no sources.fissures_url is configured"))
     platform = str(cfg.get("sources.platform", "pc") or "pc").strip()
     return template.replace("{platform}", platform)
 
@@ -172,14 +173,17 @@ def _ask(url: str):
             body = net.read_capped(response, MAX_BYTES)
             made.got(response, body)
     except urllib.error.HTTPError as exc:
-        raise FissureError(f"{request.host} answered {exc.code}") from exc
+        raise FissureError(msg("{host} answered {code}", host=request.host,
+                               code=exc.code)) from exc
     except (urllib.error.URLError, TimeoutError, OSError,
             http.client.HTTPException) as exc:
-        raise FissureError(f"could not reach {request.host}: {exc}") from exc
+        raise FissureError(msg("could not reach {host}: {error}",
+                               host=request.host, error=error_text(exc))) from exc
     try:
         return json.loads(body.decode("utf-8"))
     except (ValueError, UnicodeDecodeError) as exc:
-        raise FissureError(f"{request.host} did not answer with JSON") from exc
+        raise FissureError(msg("{host} did not answer with JSON",
+                               host=request.host)) from exc
 
 
 def _parse_time(text: str) -> datetime:
@@ -352,7 +356,7 @@ def _from_primary(cfg) -> list[Fissure]:
     payload = _ask(_url(cfg))
     fissures = _parse(payload)
     if not fissures:
-        raise FissureError("the fissure list came back empty")
+        raise FissureError(msg("the fissure list came back empty"))
 
     fresh = _unexpired(fissures)
     behind = _minutes_behind(fissures)
@@ -367,10 +371,10 @@ def _from_primary(cfg) -> list[Fissure]:
         # while the game had 24 open in the ordinary and Steel Path lists
         # alone. What still runs on a board this late is a remnant: every
         # fissure opened since is missing from it.
-        raise FissureError(
-            f"warframestat.us is behind - its board still lists a fissure "
-            f"that ended {behind} minutes ago, so the fissures opened since "
-            f"are missing from it")
+        raise FissureError(msg(
+            "warframestat.us is behind - its board still lists a fissure "
+            "that ended {minutes} minutes ago, so the fissures opened since "
+            "are missing from it", minutes=behind))
     if not fresh:
         # Their whole board has expired. Seen for real: at 22:05 UTC the
         # service served thirty fissures whose last one ended at 21:45, its
@@ -382,9 +386,9 @@ def _from_primary(cfg) -> list[Fissure]:
         # spent the difference saying "Reading the board…" forever.
         late = int((datetime.now(timezone.utc)
                     - max(f.expiry for f in fissures)).total_seconds() // 60)
-        raise FissureError(
-            f"warframestat.us is serving an expired board — its newest "
-            f"fissure ended {late} minutes ago")
+        raise FissureError(msg(
+            "warframestat.us is serving an expired board — its newest "
+            "fissure ended {minutes} minutes ago", minutes=late))
     return fresh
 
 

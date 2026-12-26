@@ -21,7 +21,9 @@ from PySide6.QtWidgets import (
 from ui import theme
 from ui.widgets.tables import fit_height, simple_table
 from ui.widgets.messages import plain
+from ui.widgets.words import kind_word
 from wft.data import db as dbq
+from wft.i18n import dated, shown, t, tn
 
 #: Rows shown for one import. Enough to see the shape of what it did; the
 #: journal keeps all of them either way.
@@ -38,9 +40,11 @@ class ImportHistory(QFrame):
 
     changed = Signal()
 
-    def __init__(self, connection, parent=None):
+    def __init__(self, connection, parent=None, names=None):
         super().__init__(parent)
         self.conn = connection
+        #: Gives the `db.GameNames` to show the rows with.
+        self.names = names or (lambda: dbq.GameNames(connection))
         self.setObjectName("Card")
         self._build_ui()
         self.refresh()
@@ -50,7 +54,7 @@ class ImportHistory(QFrame):
         layout.setContentsMargins(*theme.card_margins())
         layout.setSpacing(theme.px(0.7))
 
-        heading = QLabel("What past imports wrote")
+        heading = QLabel(t("What past imports wrote"))
         heading.setObjectName("SectionHeader")
         layout.addWidget(heading)
 
@@ -64,7 +68,7 @@ class ImportHistory(QFrame):
             QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.picker.setMinimumContentsLength(24)
         row.addWidget(self.picker, 1)
-        self.undo_button = QPushButton("Take this import back")
+        self.undo_button = QPushButton(t("Take this import back"))
         self.undo_button.clicked.connect(self._undo)
         row.addWidget(self.undo_button)
         layout.addLayout(row)
@@ -79,7 +83,8 @@ class ImportHistory(QFrame):
         # handful of rows" as a pixel minimum, because given only what was
         # left over it showed the header and no row.
         self.table = simple_table(
-            ["", "Name", "Read as", "Was", "Now", "Change"], 0, stretch=1,
+            ["", t("Name"), t("Read as"), t("Was"), t("Now"), t("Change")], 0,
+            stretch=1,
             wrap=True)
         layout.addWidget(self.table)
 
@@ -88,10 +93,11 @@ class ImportHistory(QFrame):
         self.picker.clear()
         self._imports = dbq.recent_imports(self.conn, HISTORY_DEPTH)
         for entry in self._imports:
-            label = (f"#{entry['id']}  ·  {entry['written_at']}  ·  "
-                     f"{entry['changed']} change(s) of {entry['rows']}")
+            label = t("#{id}  ·  {time}  ·  {changed} change(s) of {rows}",
+                      id=entry["id"], time=dated(entry["written_at"]),
+                      changed=entry["changed"], rows=entry["rows"])
             if entry["undone_at"]:
-                label += "   (taken back)"
+                label += "   " + t("(taken back)")
             self.picker.addItem(label, entry["id"])
         self.picker.blockSignals(False)
         self.setVisible(bool(self._imports))
@@ -112,20 +118,23 @@ class ImportHistory(QFrame):
         self.undo_button.setEnabled(not undone)
         source = entry["source"] or "—"
         self.note.setText(
-            f"{entry['tiles'] or '?'} tile(s) read, {entry['questions'] or 0} "
-            f"needed review. From {source}."
-            + ("  Already taken back." if undone else ""))
+            t("{tiles} tile(s) read, {questions} needed review. From {source}.",
+              tiles=entry["tiles"] or "?", questions=entry["questions"] or 0,
+              source=source)
+            + ("  " + t("Already taken back.") if undone else ""))
 
         rows = dbq.import_rows(self.conn, entry["id"])[:ROW_LIMIT]
+        game = self.names()
         self.table.setRowCount(len(rows))
         for index, row in enumerate(rows):
             before = row["before"] or 0
             after = row["after"] or 0
-            self.table.setItem(index, 0, QTableWidgetItem(row["kind"]))
-            self.table.setItem(index, 1, QTableWidgetItem(
+            self.table.setItem(index, 0, QTableWidgetItem(
+                shown(kind_word(row["kind"]))))
+            self.table.setItem(index, 1, QTableWidgetItem(game(
                 dbq.name_for(self.conn, row["kind"], row["unique_name"])
                 if row["kind"] != "mastery"
-                else dbq.name_for(self.conn, "item", row["unique_name"])))
+                else dbq.name_for(self.conn, "item", row["unique_name"]))))
             # What OCR read, beside what it was taken for. A number that turns
             # out wrong is always followed by "what did it think it saw", and
             # the answer used to be gone by then.
@@ -149,16 +158,18 @@ class ImportHistory(QFrame):
         if entry is None:
             return
         reply = QMessageBox.question(
-            self, f"Take import #{entry['id']} back?",
-            plain(f"Every number this import wrote goes back to what stood there "
-                  f"before it — {entry['changed']} of {entry['rows']} rows actually "
-                  f"changed.\n\nAnything altered since, by hand or by a later "
-                  f"import, is left alone."))
+            self, t("Take import #{id} back?", id=entry["id"]),
+            plain(t("Every number this import wrote goes back to what stood "
+                    "there before it — {changed} of {rows} rows actually "
+                    "changed.\n\nAnything altered since, by hand or by a "
+                    "later import, is left alone.",
+                    changed=entry["changed"], rows=entry["rows"])))
         if reply != QMessageBox.Yes:
             return
         restored = dbq.undo_import(self.conn, entry["id"])
         QMessageBox.information(
-            self, "Import taken back",
-            plain(f"{restored} row(s) put back as they were."))
+            self, t("Import taken back"),
+            plain(tn("{n} row(s) put back as they were.",
+                     "{n} row(s) put back as they were.", restored)))
         self.refresh()
         self.changed.emit()

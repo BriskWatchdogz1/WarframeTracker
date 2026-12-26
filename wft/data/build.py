@@ -17,7 +17,9 @@ import sqlite3
 from pathlib import Path
 
 from wft.config import Config
-from wft.data import publicexport as pe
+from wft.i18n import N_, msg
+from wft import gamelang
+from wft.data import localnames, publicexport as pe
 
 CURATED = Path(__file__).resolve().parent / "curated"
 
@@ -26,6 +28,15 @@ CURATED = Path(__file__).resolve().parent / "curated"
 #: and the player call them "Veritux". Left in place, OCR could never match
 #: them: the reading is right and the stored name is wrong.
 _NAME_PREFIXES = ("<ARCHWING> ", "<KDRIVE> ", "<NECRAMECH> ", "<VOID> ")
+
+#: What `build` counts, as the log box and the Settings page name it.
+COUNT_NAMES = {
+    "items": N_("items"), "parts": N_("parts"), "relics": N_("relics"),
+    "rewards": N_("rewards"), "parts_with_ducats": N_("parts_with_ducats"),
+    "set_pieces": N_("set_pieces"),
+    "unresolved_rewards": N_("unresolved_rewards"), "textures": N_("textures"),
+    "decoys": N_("decoys"), "local_names": N_("local_names"),
+}
 
 
 def _clean_name(name: str | None) -> str | None:
@@ -243,7 +254,8 @@ def build(cfg: Config, report: list[str] | None = None) -> dict[str, int]:
         try:
             decoy_sources.append(pe.read_manifest(cfg, filename))
         except Exception:  # noqa: BLE001 - a manifest that is absent is not fatal
-            notes.append(f"{filename} not available — its names cannot be dismissed")
+            notes.append(msg("{filename} not available — its names cannot be dismissed",
+                             filename=filename))
 
     # One lookup for every name the export knows, plus the ducat values.
     #
@@ -379,7 +391,8 @@ def build(cfg: Config, report: list[str] | None = None) -> dict[str, int]:
         }
         aliases += 1
     if aliases:
-        notes.append(f"{aliases} component blueprints registered as aliases of their component")
+        notes.append(msg("{count} component blueprints registered as aliases of "
+                         "their component", count=aliases))
 
     # Every Warframe, weapon and sentinel the game knows — not only those whose
     # recipe has components. Weapons built from a blueprint plus raw materials
@@ -415,8 +428,8 @@ def build(cfg: Config, report: list[str] | None = None) -> dict[str, int]:
         }
         single += 1
     if single:
-        notes.append(f"{single} items built from a single blueprint got that "
-                     f"blueprint registered as their one part")
+        notes.append(msg("{count} items built from a single blueprint got that "
+                         "blueprint registered as their one part", count=single))
 
     cursor.executemany(
         "INSERT OR REPLACE INTO items(unique_name,name,category,is_prime) VALUES(?,?,?,?)",
@@ -449,8 +462,9 @@ def build(cfg: Config, report: list[str] | None = None) -> dict[str, int]:
         "INSERT OR REPLACE INTO relic_rewards(relic_unique,part_unique,rarity) VALUES(?,?,?)", reward_rows)
 
     if unnamed:
-        notes.append(f"{len(unnamed)} recipes produced an item with no resolvable name "
-                     f"(e.g. {', '.join(u.split('/')[-1] for u in unnamed[:3])})")
+        notes.append(msg("{count} recipes produced an item with no resolvable name "
+                         "(e.g. {examples})", count=len(unnamed),
+                         examples=', '.join(u.split('/')[-1] for u in unnamed[:3])))
     # --- relic rewards that are not set pieces ------------------------------
     #
     # Forma Blueprint appears in 2180 relics, more than anything else in the
@@ -485,12 +499,15 @@ def build(cfg: Config, report: list[str] | None = None) -> dict[str, int]:
             [(u, parts[u]["name"], parts[u]["item"], parts[u]["ducats"], 1,
               parts[u]["blueprint"], None) for u in parts
              if u in items and items[u]["category"] == "reward_other"])
-        notes.append(f"{other_rewards} non-set relic rewards added "
-                     f"(Forma and friends — Forma alone drops from 2180 relics)")
+        notes.append(msg("{count} non-set relic rewards added (Forma and friends — "
+                         "Forma alone drops from 2180 relics)", count=other_rewards))
 
     if unresolved:
-        notes.append(f"{len(unresolved)} reward targets did not resolve to a known part; "
-                     f"most common: {', '.join(t.split('/')[-1] for t, _ in unresolved.most_common(5))}")
+        notes.append(msg(
+            "{count} reward targets did not resolve to a known part; most common: "
+            "{examples}", count=len(unresolved),
+            examples=', '.join(t.split('/')[-1]
+                               for t, _ in unresolved.most_common(5))))
 
     # Cosmetics, recorded so they can be recognised and dismissed. Only names
     # that could plausibly collide with a tracked item are worth storing; the
@@ -590,6 +607,11 @@ def build(cfg: Config, report: list[str] | None = None) -> dict[str, int]:
                 (unique, location))
             textures += 1
 
+    # What the game calls all of it in its own language, when that is not
+    # English: nothing is done and nothing is written for English.
+    language = gamelang.current(cfg).code
+    local = localnames.build(cfg, connection, language, _clean_name)
+
     connection.commit()
     counts = {
         "items": len(items), "parts": len(parts),
@@ -600,6 +622,8 @@ def build(cfg: Config, report: list[str] | None = None) -> dict[str, int]:
         "textures": textures,
         "decoys": len(ignored),
     }
+    if local:
+        counts["local_names"] = local
     cursor.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('counts',?)", (json.dumps(counts),))
     # Stamped here rather than by the caller, because there are two callers.
     # The interface used to write this itself, so a `wf update` from the shell

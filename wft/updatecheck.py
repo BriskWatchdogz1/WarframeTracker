@@ -29,6 +29,7 @@ from datetime import datetime
 from urllib.parse import unquote, urlsplit
 
 from wft import whatsnew
+from wft.i18n import error_text, msg
 from wft.profile import fetch
 
 JOB = "update"
@@ -86,15 +87,15 @@ def parse(body: bytes, source: str) -> tuple[str, str]:
     try:
         data = json.loads(body.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as exc:
-        raise ValueError("the answer is not JSON") from exc
+        raise ValueError(msg("the answer is not JSON")) from exc
     if not isinstance(data, dict):
-        raise ValueError("the answer is not a release")
+        raise ValueError(msg("the answer is not a release"))
     match = _TAG.match(str(data.get("tag_name", "")).strip())
     if match is None:
-        raise ValueError("the release has no version number as its tag")
+        raise ValueError(msg("the release has no version number as its tag"))
     page = str(data.get("html_url", "")).strip()
     if not is_release_page(source, page):
-        raise ValueError("the release has no web address of this project")
+        raise ValueError(msg("the release has no web address of this project"))
     return match.group(1), page
 
 
@@ -115,19 +116,22 @@ def check(cfg, current: str) -> dict:
     if got.status != 200:
         message = got.error or f"HTTP {got.status}"
         if got.status == 404:
-            message = "no release is published yet"
+            message = msg("no release is published yet")
         return {"kind": "failed", "status": got.status, "version": "",
                 "url": "", "message": message}
     try:
         version, page = parse(got.body, source)
     except ValueError as exc:
         return {"kind": "failed", "status": got.status, "version": "",
-                "url": "", "message": str(exc)}
+                "url": "", "message": error_text(exc)}
     if is_newer(version, current):
         return {"kind": "newer", "status": got.status, "version": version,
-                "url": page, "message": f"version {version} is available"}
+                "url": page,
+                "message": msg("version {version} is available", version=version)}
     return {"kind": "current", "status": got.status, "version": version,
-            "url": page, "message": f"up to date (latest release {version})"}
+            "url": page,
+            "message": msg("up to date (latest release {version})",
+                           version=version)}
 
 
 def finish(connection: sqlite3.Connection, result: dict, kind: str,

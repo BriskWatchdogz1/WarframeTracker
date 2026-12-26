@@ -36,6 +36,7 @@ from ui.widgets.tables import (
     Sort, fit_height, order_by, simple_table as _table, sortable,
 )
 from ui.widgets.messages import plain
+from ui.widgets.words import category_word
 
 #: Chip keys for the missing-pieces table. Three views of one list, which is
 #: what they always were - they had three sections, three caps and three sorts
@@ -50,6 +51,7 @@ MASTERED = "__mastered__"
 WANTED = "__wanted__"
 from wft.data import db as dbq
 from wft.data.survey import set_survey
+from wft.i18n import shown, t, tn
 
 #: Sets this close to complete are worth a section of their own. Two missing
 #: pieces is still a project; one is an evening.
@@ -87,12 +89,12 @@ class PlanView(QWidget):
         outer.setContentsMargins(*theme.page_margins())
         outer.setSpacing(theme.px(0.55))
 
-        title = QLabel("Plan")
+        title = QLabel(t("Plan"))
         title.setObjectName("ViewTitle")
         outer.addWidget(title)
 
-        subtitle = QLabel(
-            "Ranked by vault status, then how close a set is, then ducats.")
+        subtitle = QLabel(t(
+            "Ranked by vault status, then how close a set is, then ducats."))
         subtitle.setObjectName("ViewSubtitle")
         subtitle.setWordWrap(True)
         outer.addWidget(subtitle)
@@ -144,14 +146,15 @@ class PlanView(QWidget):
         from ui.widgets.item_detail import ItemDetail
 
         table.setCursor(Qt.PointingHandCursor)
-        table.setToolTip("Click an item to see what it needs and what drops it")
+        table.setToolTip(t("Click an item to see what it needs and what drops it"))
 
         def open_row(row: int, _column: int = 0):
             if 0 <= row < len(entries):
                 entry = entries[row]
                 if entry is None:
                     return
-                dialog = ItemDetail(self.conn, entry["unique"], entry["name"], self)
+                dialog = ItemDetail(self.conn, entry["unique"], entry["name"], self,
+                                    names=dbq.game_names(self.cfg, self.conn))
                 dialog.exec()
                 # The "keep one" mark moves what is short.
                 if dialog.kept_changed:
@@ -180,10 +183,10 @@ class PlanView(QWidget):
         except Exception:  # noqa: BLE001 - an empty-state text must not fail
             have_data = True
         if not have_data:
-            return ("Nothing to plan yet: the game data is not downloaded. Open "
-                    "Setup (bottom left) and press Download game data.")
-        return ("Nothing to plan yet. Record your inventory on the Import page, "
-                "or add items by hand under Collection → Add and correct.")
+            return t("Nothing to plan yet: the game data is not downloaded. Open "
+                     "Setup (bottom left) and press Download game data.")
+        return t("Nothing to plan yet. Record your inventory on the Import page, "
+                 "or add items by hand under Collection → Add and correct.")
 
     # -- rendering --------------------------------------------------------
     def refresh(self):
@@ -238,17 +241,18 @@ class PlanView(QWidget):
         top = QHBoxLayout()
         top.setSpacing(2)
         top.addWidget(Diamond(theme.ACCENT))
-        heading = QLabel(f"Mastered — {mastered} of {trackable} tracked items")
+        heading = QLabel(t("Mastered — {mastered} of {total} tracked items",
+                         mastered=mastered, total=trackable))
         heading.setStyleSheet(theme.section_text(theme.ACCENT))
         top.addWidget(heading)
         top.addStretch(1)
         layout.addLayout(top)
 
-        note = QLabel(
+        note = QLabel(t(
             "Mastery is kept when an item is sold, so this counts what has "
             "been levelled rather than what is held. The farming sections "
             "below leave mastered sets out; the missing-pieces list keeps "
-            "them, dimmed.")
+            "them, dimmed."))
         note.setObjectName("ViewSubtitle")
         note.setWordWrap(True)
         layout.addWidget(note)
@@ -290,35 +294,37 @@ class PlanView(QWidget):
                 rows.append((name, entry, short, vaulted))
 
         section = self._section_widget(
-            f"Pieces you still need — {len(rows)}",
-            "Every part missing from a set you have started. Sorted by how "
+            t("Pieces you still need — {count}", count=len(rows)),
+            t("Every part missing from a set you have started. Sorted by how "
             "close the set is, so the top of the list is what finishes "
             "something. Sets whose mastery is already banked are dimmed and "
             "sort last at equal distance. Filters combine — two chips means "
             "both, so \"Vaulted\" plus \"Finishes a set\" is the short list "
-            "worth acting on.",
+            "worth acting on."),
             theme.ACCENT, start_open=True)
         layout = section.body
         heading = section.toggle
 
         if not rows:
-            self._empty(layout, "Every set you have started is complete.")
+            self._empty(layout, t("Every set you have started is complete."))
             return
 
+        game = dbq.game_names(self.cfg, self.conn)
         search = QLineEdit()
-        search.setPlaceholderText("Filter by item or part name")
+        search.setPlaceholderText(t("Filter by item or part name"))
         layout.addWidget(search)
 
         chips = FilterChips([
-            (FINISHES, "Finishes a set"),
-            (WANTED, "Mastery still open"),
-            (VAULTED, "Vaulted"),
-            (MASTERED, "Mastery already banked"),
-        ], all_label="Everything")
+            (FINISHES, t("Finishes a set")),
+            (WANTED, t("Mastery still open")),
+            (VAULTED, t("Vaulted")),
+            (MASTERED, t("Mastery already banked")),
+        ], all_label=t("Everything"))
         layout.addWidget(chips)
 
-        table = _table(["Part", "Belongs to", "Set", "Need", "Vault",
-                        "Relics held"], len(rows), stretch=0, wrap=True,
+        table = _table([t("Part"), t("Belongs to"), t("Set"), t("Need"),
+                        t("Vault"), t("Relics held")],
+                       len(rows), stretch=0, wrap=True,
                        scroll_x=True)
         table.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         # The set's picture beside the set's name. Not beside the part: a
@@ -328,8 +334,8 @@ class PlanView(QWidget):
         table.verticalHeader().setDefaultSectionSize(thumbs.row_height(table))
         table.setItemDelegateForColumn(2, progress_cell.ProgressDelegate(table))
         columns = {
-            0: Sort(lambda r: r[0].casefold()),
-            1: Sort(lambda r: r[1]["name"].casefold()),
+            0: Sort(lambda r: game.key(r[0])),
+            1: Sort(lambda r: game.key(r[1]["name"])),
             # The bar reads as how close the set is, so that is what it
             # sorts on: the fewest pieces still owed first, which is the
             # order this page opens in and the reason it exists.
@@ -350,11 +356,12 @@ class PlanView(QWidget):
             # now reachable again by clicking the column it belongs to.
             order_by(rows, columns, self._order["missing"],
                      tiebreak=lambda r: (bool(r[1]["mastered"]), not r[3],
-                                         r[1]["name"].casefold(), r[0]))
+                                         game.key(r[1]["name"]),
+                                         game.key(r[0])))
             owners[:] = [entry for _part, entry, _s, _v in rows]
             for i, (part_name, entry, short, vaulted) in enumerate(rows):
-                part_cell = QTableWidgetItem(part_name)
-                owner = QTableWidgetItem(entry["name"])
+                part_cell = QTableWidgetItem(game(part_name))
+                owner = QTableWidgetItem(game(entry["name"]))
                 if entry["mastered"]:
                     # Still listed - the set sells whole - but not competing for
                     # attention with one that still owes mastery points.
@@ -367,7 +374,8 @@ class PlanView(QWidget):
                 progress_cell.set_progress(progress, entry["held"], entry["total"])
                 table.setItem(i, 2, progress)
                 table.setItem(i, 3, QTableWidgetItem(f"x{short}"))
-                mark = QTableWidgetItem("vaulted" if vaulted else "available")
+                mark = QTableWidgetItem(t("vaulted") if vaulted
+                                        else t("available"))
                 mark.setForeground(QColor(theme.VAULTED if vaulted
                                           else theme.TEXT_DIM))
                 table.setItem(i, 4, mark)
@@ -392,8 +400,8 @@ class PlanView(QWidget):
             active = chips.active()
             shown = 0
             for row, (part_name, entry, _short, vaulted) in enumerate(rows):
-                keep = dbq.name_matches(needle, [
-                    table.item(row, col).text() for col in (0, 1)])
+                keep = dbq.name_matches(needle,
+                                        game.search(part_name, entry["name"]))
                 if keep and active != {ALL}:
                     # AND across the chips. It was OR, on the argument that
                     # "Vaulted" plus "Finishes a set" reads as either - but a
@@ -418,9 +426,11 @@ class PlanView(QWidget):
                     keep = active <= matches
                 table.setRowHidden(row, not keep)
                 shown += keep
-            heading.setText(f"Pieces you still need — {shown} of {len(rows)}"
+            heading.setText(t("Pieces you still need — {shown} of {count}",
+                              shown=shown, count=len(rows))
                             if shown != len(rows)
-                            else f"Pieces you still need — {len(rows)}")
+                            else t("Pieces you still need — {count}",
+                                   count=len(rows)))
 
         search.textChanged.connect(apply_filter)
         chips.changed.connect(apply_filter)
@@ -475,17 +485,20 @@ class PlanView(QWidget):
             return
 
         layout = self._section(
-            f"Ready to build — {len(ready)} complete set(s)",
-            "Every piece held, nothing built, and the mastery still owed. "
-            "Building these is the shortest way to move the number at the top "
-            "of the page.",
+            tn("Ready to build — {n} complete set(s)",
+               "Ready to build — {n} complete set(s)", len(ready)),
+            t("Every piece held, nothing built, and the mastery still owed. "
+              "Building these is the shortest way to move the number at the top "
+              "of the page."),
             theme.GOOD)
         # The last column, as in "Sell set". The foundry takes the pieces the
         # moment the build starts; the import cannot see the result until it
         # is finished, levelled and photographed, which is days away.
-        table = _table(["Set", "Category", "Pieces", "Built it?"], len(ready))
+        table = _table([t("Set"), t("Category"), t("Pieces"), t("Built it?")],
+                       len(ready))
+        game = dbq.game_names(self.cfg, self.conn)
         columns = {
-            0: Sort(lambda entry: entry["name"].casefold()),
+            0: Sort(lambda entry: game.key(entry["name"])),
             1: Sort(lambda entry: (entry["category"] or "").casefold()),
             2: Sort(lambda entry: entry["total"], descending_first=True),
         }
@@ -493,14 +506,15 @@ class PlanView(QWidget):
         def fill():
             order_by(ready, columns, self._order["ready"])
             for index, entry in enumerate(ready):
-                table.setItem(index, 0, QTableWidgetItem(entry["name"]))
+                table.setItem(index, 0, QTableWidgetItem(game(entry["name"])))
                 table.setItem(index, 1,
-                              QTableWidgetItem(entry["category"] or "—"))
+                              QTableWidgetItem(
+                    shown(category_word(entry["category"] or "—"))))
                 table.setItem(index, 2, QTableWidgetItem(f"{entry['total']}"))
-                made = QTableWidgetItem("Built it")
+                made = QTableWidgetItem(t("Built it"))
                 made.setForeground(QColor(theme.ACCENT))
-                made.setToolTip("Take the pieces off the shelf and put a copy "
-                                "in the arsenal.")
+                made.setToolTip(t("Take the pieces off the shelf and put a copy "
+                                  "in the arsenal."))
                 table.setItem(index, 3, made)
 
         fill()
@@ -510,15 +524,15 @@ class PlanView(QWidget):
                 self._built_it(ready[row])
                 return
             dialog = ItemDetail(self.conn, ready[row]["unique"],
-                                ready[row]["name"], self)
+                                ready[row]["name"], self, names=game)
             dialog.exec()
             # A copy kept for oneself changes what is spare.
             if dialog.kept_changed:
                 self.refresh()
 
         table.cellClicked.connect(open_ready)
-        table.setToolTip("Click a set to see its pieces, or a heading to "
-                         "reorder them")
+        table.setToolTip(t("Click a set to see its pieces, or a heading to "
+                           "reorder them"))
         layout.addWidget(table)
 
     def _built_it(self, entry) -> None:
@@ -528,22 +542,24 @@ class PlanView(QWidget):
         result: the pieces are consumed at that moment, and waiting for a
         recording means the page keeps offering a set that is already gone.
         """
+        game = dbq.game_names(self.cfg, self.conn)
+        title = game(entry["name"])
         pieces = dbq.pieces_of_one_set(self.conn, entry["unique"], 1)
         if not pieces:
             QMessageBox.information(
-                self, entry["name"],
-                "No pieces of this set are recorded, so there is nothing for "
-                "the foundry to take.")
+                self, title,
+                t("No pieces of this set are recorded, so there is nothing for "
+                  "the foundry to take."))
             return
         listing = "\n".join(
-            f"  {name}: {now} → {after}" for _kind, _unique, name, now, after
+            f"  {game(name)}: {now} → {after}" for _kind, _unique, name, now, after
             in pieces)
         answer = QMessageBox.question(
-            self, f"{entry['name']} — built it?",
-            plain(f"The foundry takes these:\n\n{listing}\n\n"
-                  f"{entry['name']} goes into the arsenal. Mastery comes later — a "
-                  f"fresh build is rank 0 and the profile import notices when it "
-                  f"reaches 30."),
+            self, t("{name} — built it?", name=title),
+            plain(t("The foundry takes these:\n\n{listing}\n\n"
+                    "{name} goes into the arsenal. Mastery comes later — a "
+                    "fresh build is rank 0 and the profile import notices when it "
+                    "reaches 30.", listing=listing, name=title)),
             QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
         if answer != QMessageBox.Yes:
             return

@@ -13,6 +13,7 @@ import time
 import urllib.parse
 
 from wft import logfile
+from wft.i18n import msg
 
 _CHUNK = 1 << 20
 #: What the LZMA decompressor may allocate, whatever a header asks for.
@@ -24,7 +25,8 @@ class ResponseTooLarge(OSError):
 
 
 def _too_large(limit: int) -> ResponseTooLarge:
-    return ResponseTooLarge(f"the answer is larger than {limit} bytes")
+    return ResponseTooLarge(msg("the answer is larger than {limit} bytes",
+                                limit=limit))
 
 
 def read_capped(response, limit: int) -> bytes:

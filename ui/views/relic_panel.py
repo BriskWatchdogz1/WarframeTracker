@@ -30,8 +30,11 @@ from PySide6.QtWidgets import (
 
 from ui import notify
 from ui.widgets.name_suggest import suggest_on_typing
-from ui.widgets.reward_card import RewardCard, badges_for, overlay_lines
+from ui.overlay import looks
+from ui.widgets.reward_card import (RewardCard, badges_for, jump_notes,
+                                    line_leaders, overlay_ahead, overlay_lines)
 from wft.data.db import UNCOUNTED_CATEGORIES
+from wft.i18n import msg, shown, t
 from wft.market import reward_prices
 from wft.relic.score import is_forma, looks_like_forma
 from ui.workers import reward_lookup
@@ -46,9 +49,10 @@ def banner_text(verdict) -> str | None:
     notification repeats it.
     """
     if verdict is not None and verdict.best is not None:
-        return f"TAKE {verdict.best.position} — {verdict.best.name}"
+        return t("TAKE {position} — {name}", position=verdict.best.position,
+                 name=verdict.best.shown_name)
     if verdict is not None and verdict.rewards:
-        return "NOTHING WORTH TAKING"
+        return t("NOTHING WORTH TAKING")
     return None
 
 
@@ -102,15 +106,19 @@ def same_screen(previous, new, window: float = SAME_SCREEN_SECONDS) -> bool:
     return 0 <= new.read_at - previous.read_at <= window
 
 
-def overlay_args(result: TriggerResult) -> dict | None:
+def overlay_args(result: TriggerResult,
+                 first: int | None = None) -> dict | None:
     """What the reward overlay shows for one reading (the arguments of
     `ui.overlay.rewards.show_command`), or None when there is nothing to show.
 
     Nothing for a failed reading and for one that recognised no tile at all:
     the overlay must not state what the tool does not know (the page and the
     notification say "could not read"). With a recommendation: the card to take
-    and the lines under every card. Without one ("nothing worth taking"): the
-    banner's own words instead, and no frame. The words come from `banner_text`,
+    and the lines under every card, with `ahead` naming per card the lines that
+    are the best of the screen (`line_leaders`). Without one ("nothing worth taking"): the
+    banner's own words instead, and no frame. `first` is the position recommended
+    when the reading was first shown: once a price moved the recommendation,
+    `notes` names that per card and `first` the card (`jump_notes`). The words come from `banner_text`,
     the lines from `overlay_lines`, the same functions as everywhere.
     """
     from wft.relic import last_screen, regions
@@ -120,18 +128,25 @@ def overlay_args(result: TriggerResult) -> dict | None:
             or last_screen.reading_of(result).bad):
         return None
     count = len(verdict.rewards)
+    leads = line_leaders(verdict.rewards, result.prices)
     best = None
     if verdict.best is not None:
         for index, reward in enumerate(verdict.rewards):
             if reward.position == verdict.best.position:
                 best = index
+    jump = jump_notes(verdict, first)
     return {
+        "notes": [jump.get(reward.position) for reward in verdict.rewards],
+        "first": next((index for index, reward in enumerate(verdict.rewards)
+                       if jump and reward.position == first), None),
         "tiles": [regions.tile(index, count).as_tuple() for index in range(count)],
         "best": best,
         "headline": None if best is not None else banner_text(verdict),
         "lines": [overlay_lines(reward, result.prices)
                   for reward in verdict.rewards],
-        "reserve": [reward_prices.reserve(reward, result.prices)
+        "ahead": [overlay_ahead(reward, result.prices, leads[reward.position])
+                  for reward in verdict.rewards],
+        "reserve": [shown(reward_prices.reserve(reward, result.prices))
                     for reward in verdict.rewards],
     }
 
@@ -142,13 +157,13 @@ def notification_for(result: TriggerResult) -> tuple[str, str]:
 
     verdict = result.verdict
     if last_screen.reading_of(result).bad:
-        return ("Could not read the reward screen",
-                "Open Warframe Tracker to see what happened.")
+        return (t("Could not read the reward screen"),
+                t("Open Warframe Tracker to see what happened."))
     text = banner_text(verdict)
     if verdict.best is not None:
         # The badges the card of the recommended reward shows.
-        return text, " · ".join(t for t, _key in badges_for(verdict.best))
-    return text, verdict.headline
+        return text, " · ".join(words for words, _key in badges_for(verdict.best))
+    return text, verdict.shown_headline
 
 
 class RelicPanel(QWidget):
@@ -207,6 +222,10 @@ class RelicPanel(QWidget):
         self._price_worker: TaskWorker | None = None
         self._price_result: TriggerResult | None = None
 
+        #: The position recommended when the screen on display was first shown,
+        #: which `jump_notes` compares the recommendation with.
+        self._first_pick: int | None = None
+
         self._build_ui()
         self.set_idle()
 
@@ -234,16 +253,16 @@ class RelicPanel(QWidget):
         outer = QVBoxLayout(body)
         outer.setContentsMargins(*theme.page_margins())
 
-        title = QLabel("Rewards")
+        title = QLabel(t("Rewards"))
         title.setObjectName("ViewTitle")
         outer.addWidget(title)
 
         # Shown while there is nothing else to say and taken away the moment
         # there is. It is an instruction for the first day and furniture after
         # it, and it sat above the answer for every run thereafter.
-        self.subtitle = QLabel(
+        self.subtitle = QLabel(t(
             "Press the hotkey on a reward screen and this page comes forward "
-            "with the four options ranked.")
+            "with the four options ranked."))
         self.subtitle.setObjectName("ViewSubtitle")
         self.subtitle.setWordWrap(True)
         outer.addWidget(self.subtitle)
@@ -263,7 +282,7 @@ class RelicPanel(QWidget):
         setup_layout = QHBoxLayout(self.setup_row)
         setup_layout.setContentsMargins(0, 0, 0, 0)
         setup_layout.addStretch(1)
-        self.setup_btn = QPushButton("Open Setup")
+        self.setup_btn = QPushButton(t("Open Setup"))
         self.setup_btn.setObjectName("Primary")
         self.setup_btn.clicked.connect(self.setup_requested)
         setup_layout.addWidget(self.setup_btn)
@@ -283,9 +302,9 @@ class RelicPanel(QWidget):
         briefing_row.setContentsMargins(0, 0, 0, 0)
         briefing_row.setSpacing(theme.px(0.95))
         self.briefing_body = self._briefing_card(
-            briefing_row, "Best on your shelf")
+            briefing_row, t("Best on your shelf"))
         self.briefing_needs = self._briefing_card(
-            briefing_row, "Closest to finishing")
+            briefing_row, t("Closest to finishing"))
         outer.addWidget(self.briefing)
 
         # One place the answer appears, whatever the answer is. Reading four
@@ -319,7 +338,8 @@ class RelicPanel(QWidget):
 
         self.pick_row = QHBoxLayout()
         self._last_shown_best: str | None = None
-        self.pick_prompt = QLabel("Which did you take?  ·  press \"I took this\" on its card")
+        self.pick_prompt = QLabel(t("Which did you take?  ·  press \"I took this\" on "
+                                    "its card"))
         self.pick_prompt.setStyleSheet(theme.text("body", theme.TEXT_DIM))
         self.pick_row.addWidget(self.pick_prompt)
         self.pick_buttons: list[QPushButton] = []
@@ -334,18 +354,26 @@ class RelicPanel(QWidget):
         # wrong, which is exactly what spoils the next recommendation. Typing
         # it is a few seconds after the fifteen that mattered have passed.
         self.pick_manual = QLineEdit()
-        self.pick_manual.setPlaceholderText("or type what you took")
+        self.pick_manual.setPlaceholderText(t("or type what you took"))
         self.pick_manual.setClearButtonEnabled(True)
         # 22em: the 320px it was at 11pt. At 20pt the hint alone is 277px and
         # the field was cut at 242.
         self.pick_manual.setMinimumWidth(theme.px(13))
         self.pick_manual.setMaximumWidth(theme.px(22))
+        # Room for the whole placeholder, however long its language makes it.
+        hint = self.pick_manual.fontMetrics().horizontalAdvance(
+            self.pick_manual.placeholderText()) + theme.px(3)
+        if hint > self.pick_manual.minimumWidth():
+            self.pick_manual.setMinimumWidth(hint)
+            self.pick_manual.setMaximumWidth(
+                max(hint, self.pick_manual.maximumWidth()))
         self.pick_manual.returnPressed.connect(self._confirm_typed)
         # Offers part names while typing, typos included. Only a hint: what
         # gets recorded is still decided by `_confirm_typed`.
         self._typed_part_names: list[str] | None = None
+        self._typed_game_names = None
         self._pick_model = suggest_on_typing(
-            self.pick_manual, self._part_names)
+            self.pick_manual, self._part_names, self._game_names)
         self.pick_row.addWidget(self.pick_manual)
 
         self.pick_row.addStretch(1)
@@ -362,7 +390,7 @@ class RelicPanel(QWidget):
         # so the answer comes from what the player holds - and when two of
         # them are held, one question is cheaper than a wrong guess.
         self.relic_row = QHBoxLayout()
-        self.relic_prompt = QLabel("Which relic was yours?")
+        self.relic_prompt = QLabel(t("Which relic was yours?"))
         self.relic_prompt.setStyleSheet(
             theme.text("small", theme.TEXT_DIM))
         self.relic_row.addWidget(self.relic_prompt)
@@ -374,7 +402,7 @@ class RelicPanel(QWidget):
         self.calibrate_row = QWidget()
         calibrate_layout = QHBoxLayout(self.calibrate_row)
         calibrate_layout.setContentsMargins(0, 0, 0, 0)
-        self.calibrate_btn = QPushButton("Calibrate with this screen")
+        self.calibrate_btn = QPushButton(t("Calibrate with this screen"))
         self.calibrate_btn.setObjectName("Primary")
         self.calibrate_btn.clicked.connect(self.calibrate_requested)
         calibrate_layout.addWidget(self.calibrate_btn)
@@ -409,7 +437,8 @@ class RelicPanel(QWidget):
             self.kept_label.setVisible(False)
             return
         name = escape(kept_pictures.relative_name(folder, path))
-        self.kept_label.setText(f'<a href="folder">Picture kept: {name}</a>')
+        self.kept_label.setText(
+            t('<a href="folder">Picture kept: {name}</a>', name=name))
         self.kept_label.setVisible(True)
 
     def _open_kept_folder(self, _link: str = "") -> None:
@@ -458,6 +487,7 @@ class RelicPanel(QWidget):
         Only the idle state is redrawn. A result on screen is an answer the user
         may be reading or has yet to record, and is not ours to replace.
         """
+        self._typed_game_names = None
         if self._idle:
             self.set_idle()
 
@@ -465,11 +495,13 @@ class RelicPanel(QWidget):
         self._idle = True
         open_ = self._open_required()
         if open_:
-            todo = open_[0].todo
-            self.idle_label.setText(f"Not ready  ·  {todo[:1].upper()}{todo[1:]}")
+            todo = str(shown(open_[0].todo))
+            self.idle_label.setText(t("Not ready  ·  {todo}",
+                                      todo=todo[:1].upper() + todo[1:]))
         else:
             key = str(self.cfg.get("hotkey.key", "") or "").strip()
-            self.idle_label.setText(f"Ready  ·  press {key} on the reward screen")
+            self.idle_label.setText(
+                t("Ready  ·  press {key} on the reward screen", key=key))
         self.setup_row.setVisible(bool(open_))
         self.calibrate_row.setVisible(False)
         self.kept_label.setVisible(False)
@@ -502,27 +534,30 @@ class RelicPanel(QWidget):
             ranked = [entry for entry in openings_mod.rank(connection)
                       if entry.expected > 0][:6]
             closest = self._nearly_done(connection)
+            game = dbq.game_names(self.cfg, connection)
         finally:
             connection.close()
 
         if not ranked:
-            self.briefing_body.setText(
+            self.briefing_body.setText(t(
                 "No relic recorded here can drop a piece you still need. "
                 "Import your relics, or this page will only ever be useful "
-                "after the run rather than before it.")
+                "after the run rather than before it."))
         else:
             lines = []
             for entry in ranked:
                 # Rich text: the names come from the export.
-                wants = escape(", ".join(name for name, _r, _c in entry.wanted[:2]))
-                vault = (f"  <span style='color:{theme.VAULTED}'>vaulted</span>"
-                         if entry.vaulted else "")
+                wants = escape(", ".join(game(name)
+                                         for name, _r, _c in entry.wanted[:2]))
+                vault = (f"  <span style='color:{theme.VAULTED}'>"
+                         f"{t('vaulted')}</span>" if entry.vaulted else "")
                 lines.append(
-                    f"<b>{escape(entry.name)}</b> ×{entry.held}{vault}<br>"
-                    f"<span style='color:{theme.GOOD}'>"
-                    f"{openings_mod.percent(entry.expected)}</span> "
-                    f"chance of a part you need · <span style='color:{theme.TEXT_DIM}'>"
-                    f"{wants}</span>")
+                    f"<b>{escape(game(entry.name))}</b> ×{entry.held}{vault}<br>"
+                    + t("<span style='color:{good}'>{percent}</span> chance of a "
+                        "part you need · <span style='color:{dim}'>{wants}</span>",
+                        good=theme.GOOD,
+                        percent=openings_mod.percent(entry.expected),
+                        dim=theme.TEXT_DIM, wants=wants))
             self.briefing_body.setText("<br><br>".join(lines))
 
         self.briefing_needs.setText(self._closest_sets(closest))
@@ -537,6 +572,7 @@ class RelicPanel(QWidget):
         """
         from wft.data import db as dbq
 
+        game = dbq.game_names(self.cfg, connection)
         rows = []
         for row in connection.execute(
                 "SELECT i.unique_name, i.name FROM items i "
@@ -557,11 +593,11 @@ class RelicPanel(QWidget):
                 owing = part["count_needed"] - dbq.crafting_stock(
                     connection, part["unique_name"])
                 if owing > 0:
-                    short.append(f"{part['name']}"
+                    short.append(f"{game(part['name'])}"
                                  + (f" ×{owing}" if owing > 1 else ""))
             if not short or len(short) > 2:
                 continue
-            rows.append((total - held, row["name"], held, total,
+            rows.append((total - held, game(row["name"]), held, total,
                          ", ".join(short)))
         rows.sort()
         return [(name, held, total, missing)
@@ -575,8 +611,8 @@ class RelicPanel(QWidget):
         see the other half is what made this one feel empty.
         """
         if not rows:
-            return ("Nothing is close to finished. Import your inventory and "
-                    "this fills itself in.")
+            return t("Nothing is close to finished. Import your inventory and "
+                     "this fills itself in.")
         from html import escape
 
         lines = []
@@ -766,23 +802,25 @@ class RelicPanel(QWidget):
         from wft.data import db as dbq
 
         self._clear_relic_choice()
+        game = dbq.game_names(self.cfg, connection)
         plan = self._own_relic_plan(connection)
         if plan is not None:
             candidates, unasked, name, label = plan
             self.log_line.emit(f"relic: yours is {label}")
-            nothing_held = f"no {name} is recorded as held"
+            nothing_held = msg("no {name} is recorded as held",
+                               name=game(name))
         else:
             candidates, unasked = self._relic_candidates(connection), False
             self.log_line.emit("relic: the log names no own relic, narrowing "
                                "by the leftmost card")
-            nothing_held = "none of the relics in play is recorded as held"
+            nothing_held = msg("none of the relics in play is recorded as held")
         if not candidates:
             # No guess - but no silence either. Nothing to subtract from means
             # the shelf is out of date, and a panel that quietly does nothing
             # looks exactly like one that worked.
-            self.pick_feedback.setText(
-                f"{self.pick_feedback.text()}  ·  no relic taken off the "
-                f"shelf — {nothing_held}")
+            self.pick_feedback.setText(t(
+                "{feedback}  ·  no relic taken off the shelf — {reason}",
+                feedback=self.pick_feedback.text(), reason=nothing_held))
             return
         # One candidate is only spent unasked when the log's own refinement is
         # the one held. A fallback across refinements is a guess about
@@ -794,8 +832,8 @@ class RelicPanel(QWidget):
             self._take_relic(connection, candidates[0])
             return
         for unique in candidates:
-            name = dbq.relic_label(dbq.bare_relic_name(connection, unique),
-                                   dbq.refinement_of(unique), always=True)
+            name = game(dbq.relic_label(dbq.bare_relic_name(connection, unique),
+                                        dbq.refinement_of(unique), always=True))
             button = QPushButton(name)
             button.clicked.connect(
                 lambda _checked, u=unique: self._relic_chosen(u))
@@ -811,7 +849,8 @@ class RelicPanel(QWidget):
         source = dbq.source_of(connection, "relic", unique)
         dbq.set_relic_count(connection, unique, before - 1, "pick")
         self._spent = (unique, before, source)
-        name = dbq.name_for(connection, "relic", unique)
+        name = dbq.game_names(self.cfg, connection)(
+            dbq.name_for(connection, "relic", unique))
         self.pick_feedback.setText(
             f"{self.pick_feedback.text()}  ·  {name} {before} → {before - 1}")
 
@@ -871,7 +910,7 @@ class RelicPanel(QWidget):
     def _show_verdict(self, text: str, colour: str, tooltip: str = "") -> None:
         """Put the answer in the banner, in the colour of what kind it is."""
         self.verdict_banner.setText(text)
-        self.verdict_banner.setToolTip(tooltip)
+        self.verdict_banner.setToolTip(shown(tooltip))
         self.verdict_banner.setStyleSheet(
             f"font-family: {theme.DISPLAY_FAMILY}; "
             f"font-size: {theme.size('display'):.3f}em; font-weight: 800; "
@@ -892,7 +931,8 @@ class RelicPanel(QWidget):
         self.setup_row.setVisible(False)
         self.calibrate_row.setVisible(False)
         self.kept_label.setVisible(False)
-        self._show_verdict(f"RESCAN — {hotkey}" if hotkey else "RESCAN",
+        self._show_verdict(t("RESCAN — {hotkey}", hotkey=hotkey) if hotkey
+                           else t("RESCAN"),
                            theme.BAD, message)
         for card in self.cards:
             card.setVisible(False)
@@ -922,6 +962,10 @@ class RelicPanel(QWidget):
                 self.log_line.emit("rewards: a stored platinum price changed the "
                                    f"recommendation, now {result.verdict.headline}")
         verdict = result.verdict
+        # The same screen read again keeps what was recommended first.
+        if not carry or self._first_pick is None:
+            self._first_pick = (verdict.best.position
+                                if verdict and verdict.best else None)
         self._show_answer(verdict)
         for index, card in enumerate(self.cards):
             if verdict is None or index >= len(verdict.rewards):
@@ -951,7 +995,7 @@ class RelicPanel(QWidget):
         self.briefing.setVisible(False)
         self.idle_label.setVisible(False)
         self._last_shown_best = (
-            verdict.best.name if verdict and verdict.best else None)
+            verdict.best.shown_name if verdict and verdict.best else None)
 
         if not carry:
             self.pick_feedback.setText("")
@@ -962,9 +1006,9 @@ class RelicPanel(QWidget):
             self.pick_prompt.setStyleSheet(theme.text("body", theme.WARN, 600))
             if missed:
                 self.pick_feedback.setStyleSheet(theme.text("small", theme.WARN))
-                self.pick_feedback.setText(
-                    f"The last one was never recorded — nothing was added for "
-                    f"it. ({missed} was the pick.)")
+                self.pick_feedback.setText(t(
+                    "The last one was never recorded — nothing was added for "
+                    "it. ({name} was the pick.)", name=missed))
 
         # Nothing recognised at all is almost never four unreadable rewards.
         # It is the capture pointing somewhere that is not the reward row, and
@@ -975,10 +1019,14 @@ class RelicPanel(QWidget):
         if verdict is not None and verdict.rewards and verdict.best is None:
             readings = [r.raw_text.strip() for r in verdict.rewards if r.raw_text.strip()]
             self.pick_feedback.setStyleSheet(theme.text("small", theme.WARN))
-            self.pick_feedback.setText(
+            words = t(
                 "None of them read. If this keeps happening the capture is "
-                "looking in the wrong place — Settings → Capture → Calibrate reward regions."
-                + (f"  Saw: {readings[0][:40]!r}" if readings else ""))
+                "looking in the wrong place — Settings → Capture → Calibrate "
+                "reward regions.")
+            if readings:
+                words = t("{advice}  Saw: {seen}", advice=words,
+                          seen=repr(readings[0][:40]))
+            self.pick_feedback.setText(words)
 
         self.log_line.emit(verdict.headline if verdict else "nothing recognised")
 
@@ -990,13 +1038,14 @@ class RelicPanel(QWidget):
             # too - three marks for one recommendation, which is the thing the
             # left-edge motif exists to stop. "Take this" is a judgement, so it
             # wears the judgement colour.
-            self._show_verdict(banner_text(verdict), theme.GOOD, verdict.headline)
+            self._show_verdict(banner_text(verdict), theme.GOOD,
+                               verdict.shown_headline)
         elif verdict is not None and verdict.rewards:
             # Something was read and nothing could be recommended. Saying so is
             # the answer; leaving the banner blank makes the user hunt for a
             # green border that is not there.
             self._show_verdict(banner_text(verdict), theme.JUNK,
-                               verdict.headline)
+                               verdict.shown_headline)
 
     def _fill_card(self, card, reward, verdict, prices) -> None:
         # `best` is None when nothing was identified; no card is then
@@ -1005,8 +1054,16 @@ class RelicPanel(QWidget):
         is_best = verdict.best is not None and reward.position == verdict.best.position
         is_alt = verdict.alternative is not None and reward.position == verdict.alternative.position
         card.set_reward(reward, is_best, is_alt,
-                        reward_prices.line(reward, prices))
+                        reward_prices.line(reward, prices),
+                        line_leaders(verdict.rewards, prices)[reward.position],
+                        self._best_colour())
+        card.set_note(jump_notes(verdict, self._first_pick).get(reward.position))
         card.show_picture(self._picture_connection(), reward, is_best or is_alt)
+
+    def _best_colour(self) -> str:
+        """The colour of the best value of a line: the one set for the overlay,
+        whether the overlay is on or not."""
+        return looks.look_from_config(self.cfg)["best"]
 
     # -- triggering ------------------------------------------------------
     def trigger(self):
@@ -1090,7 +1147,12 @@ class RelicPanel(QWidget):
         self._price_result = result
         self._price_worker = reward_lookup.start(
             self.cfg, self._press, list(result.prices), self._price_answer,
-            self.log_line)
+            self._price_log)
+
+    def _price_log(self, line) -> None:
+        """A line of the lookup for the log. A failure arrives as an object,
+        which a signal of text does not take."""
+        self.log_line.emit(str(line))
 
     def _price_answer(self, answer) -> None:
         """Put what the lookup knows by now under the cards, here and in the
@@ -1102,15 +1164,22 @@ class RelicPanel(QWidget):
             return
         result.prices = answer.prices
         changed = self._rank_again(result)
+        leads = line_leaders(result.verdict.rewards, result.prices)
+        colour = self._best_colour()
         for card, reward in zip(self.cards, result.verdict.rewards):
             if changed:
                 self._fill_card(card, reward, result.verdict, result.prices)
             else:
-                card.set_price(reward_prices.line(reward, result.prices))
+                # A price moves the platinum comparison only.
+                card.set_price(reward_prices.line(reward, result.prices),
+                               colour if "platinum" in leads[reward.position]
+                               else None)
         if self.overlay is not None and self._overlay_result is result:
-            args = overlay_args(result)
+            args = overlay_args(result, self._first_pick)
             self.overlay.update_lines(self._overlay_token, args["lines"],
-                                      args["best"] if changed else None)
+                                      args["ahead"],
+                                      args["best"] if changed else None,
+                                      args["notes"], args["first"])
 
     def _rank_again(self, result: TriggerResult) -> bool:
         """Rank the reading on screen with the prices known now. True when the
@@ -1121,17 +1190,14 @@ class RelicPanel(QWidget):
                               and self._overlay_result is result
                               and self.overlay.choice_pending):
             return False
-
-        def marked(verdict):
-            return [reward and reward.position
-                    for reward in (verdict.best, verdict.alternative)]
-
+        marked = reward_prices.marked
         verdict = reward_prices.ranked_with(result.verdict, result.prices)
         if marked(verdict) == marked(result.verdict):
             return False
         result.verdict = verdict
         self._show_answer(verdict)
-        self._last_shown_best = verdict.best.name if verdict.best else None
+        self._last_shown_best = (verdict.best.shown_name if verdict.best
+                                 else None)
         self.log_line.emit("rewards: a platinum price changed the "
                            f"recommendation, now {verdict.headline}")
         return True
@@ -1146,7 +1212,7 @@ class RelicPanel(QWidget):
         if not overlay.enabled:
             overlay.hide()
             return False
-        args = overlay_args(result)
+        args = overlay_args(result, self._first_pick)
         if args is None or result.placement is None:
             overlay.hide()
             return False
@@ -1208,14 +1274,14 @@ class RelicPanel(QWidget):
             self.calibrate_row.setVisible(False)
             return
         self.calibrate_note.setText(
-            "Nothing on this screen was recognised. If you can read the names "
+            t("Nothing on this screen was recognised. If you can read the names "
             "on it yourself, the regions are probably not where your screen has "
             "them: calibrating on this very screen takes one dragged box. If it "
-            "was not a reward screen, ignore this."
+            "was not a reward screen, ignore this.")
             if not screen.reading.failed else
-            "This screen could not be read. If it was a reward screen, "
-            "calibrating on this very screen takes one dragged box; if not, "
-            "ignore this.")
+            t("This screen could not be read. If it was a reward screen, "
+              "calibrating on this very screen takes one dragged box; if not, "
+              "ignore this."))
         self.calibrate_row.setVisible(True)
 
     # -- pick confirmation -------------------------------------------------
@@ -1228,12 +1294,15 @@ class RelicPanel(QWidget):
         reward = rewards[index]
         kind = booking_kind(reward)
         if kind == "forma":
-            self._confirm_forma(FORMA_NAME if is_forma(reward) else reward.name)
+            if is_forma(reward):
+                self._confirm_forma(FORMA_NAME)
+            else:
+                self._confirm_forma(reward.name, reward.shown_name)
             return
         if kind is None:
             self.pick_feedback.setStyleSheet(theme.text("small", theme.WARN))
             self.pick_feedback.setText(
-                "Not recognised — type the name instead.")
+                t("Not recognised — type the name instead."))
             self.pick_manual.setFocus()
             return
 
@@ -1248,7 +1317,8 @@ class RelicPanel(QWidget):
             self._recorded = (reward.part_unique, current, source)
             self.pick_feedback.setStyleSheet(
                 theme.text("small", theme.GOOD))
-            self.pick_feedback.setText(f"Recorded: {reward.name} (+1)")
+            self.pick_feedback.setText(
+                t("Recorded: {name} (+1)", name=reward.shown_name))
             # After the reward, because the message appends to that line.
             self._spend_relic(connection)
         finally:
@@ -1258,9 +1328,10 @@ class RelicPanel(QWidget):
         self._booked_via, self._booked_index = "button", None
         self.recorded.emit()
         self.pick_feedback.setToolTip(
-            "Clicking another card moves this rather than adding to it.")
+            t("Clicking another card moves this rather than adding to it."))
 
-    def _confirm_forma(self, name: str = FORMA_NAME) -> None:
+    def _confirm_forma(self, name: str = FORMA_NAME,
+                       shown_name: str | None = None) -> None:
         """Forma was taken: no part to count, but the relic it came out of is
         spent all the same. The same take-back as for a part. Kuva and
         the rest of its kind book the same, under their own name."""
@@ -1271,7 +1342,9 @@ class RelicPanel(QWidget):
             self._take_back(connection)
             self._recorded = None
             self.pick_feedback.setStyleSheet(theme.text("small", theme.GOOD))
-            self.pick_feedback.setText(f"Recorded: {name}")
+            if shown_name is None:
+                shown_name = dbq.game_names(self.cfg, connection)(name)
+            self.pick_feedback.setText(t("Recorded: {name}", name=shown_name))
             self._spend_relic(connection)
         finally:
             connection.close()
@@ -1279,7 +1352,19 @@ class RelicPanel(QWidget):
         self._booked_via, self._booked_index = "button", None
         self.recorded.emit()
         self.pick_feedback.setToolTip(
-            "Clicking another card moves this rather than adding to it.")
+            t("Clicking another card moves this rather than adding to it."))
+
+    def _game_names(self):
+        """The game's names for the suggestions, loaded once like the names."""
+        if self._typed_game_names is None:
+            from wft.data import db as dbq
+
+            connection = dbq.connect(self.cfg.db_path)
+            try:
+                self._typed_game_names = dbq.game_names(self.cfg, connection)
+            finally:
+                connection.close()
+        return self._typed_game_names
 
     def _part_names(self) -> list[str]:
         """The part names to suggest, read once for this panel."""
@@ -1314,15 +1399,18 @@ class RelicPanel(QWidget):
 
         connection = dbq.connect(self.cfg.db_path)
         try:
+            game = dbq.game_names(self.cfg, connection)
             names = {row["name"]: row["unique_name"] for row in connection.execute(
                 "SELECT name, unique_name FROM parts WHERE alias_of IS NULL")}
-            hit = process.extractOne(typed, list(names), scorer=fuzz.ratio,
+            # A name typed as the game writes it is the English one here.
+            hit = process.extractOne(game.english(typed), list(names), scorer=fuzz.ratio,
                                      processor=str.casefold)
             if not hit or hit[1] < 85:
                 self.pick_feedback.setStyleSheet(theme.text("small", theme.WARN))
                 self.pick_feedback.setText(
-                    f"No part called {typed!r}" +
-                    (f" — closest is {hit[0]!r}" if hit else ""))
+                    t("No part called {typed} — closest is {closest}",
+                      typed=repr(typed), closest=repr(game(hit[0])))
+                    if hit else t("No part called {typed}", typed=repr(typed)))
                 return
             # Typed Forma is Forma as on a card: the relic, no part.
             # So is everything else that is never counted.
@@ -1337,7 +1425,8 @@ class RelicPanel(QWidget):
                 self._recorded = (unique, current, source)
                 self.pick_feedback.setStyleSheet(
                     theme.text("small", theme.GOOD))
-                self.pick_feedback.setText(f"Recorded: {hit[0]} (+1)")
+                self.pick_feedback.setText(
+                    t("Recorded: {name} (+1)", name=game(hit[0])))
                 # A reward the reading could not name still cost a relic.
                 self._spend_relic(connection)
         finally:

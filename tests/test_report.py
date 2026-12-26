@@ -20,6 +20,7 @@ import tempfile
 import urllib.error
 from pathlib import Path
 
+import pin_language  # noqa: E402,F401  the interface in English
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
@@ -158,6 +159,7 @@ def check_the_report(cfg) -> str:
     for needle in ("=== wf doctor ===", "warframe-tracker doctor - version",
                    "=== last start ===", "hotkey.key = 'F8'",
                    "profile.account_id = (set)", "game language: de",
+                   "interface language: English (set by the variable",
                    "rows: ", "KeyError", "Fatal Python error", "=== crash traces ==="):
         expect(needle in text, f"the report lacks {needle!r}")
     expect("connect " not in text, "the report quotes EE.log")

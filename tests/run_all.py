@@ -23,6 +23,9 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pin_language  # noqa: E402,F401  the scripts run below inherit it
+
 HERE = Path(__file__).resolve().parent
 
 #: What a skipped check prints. The release script greps for the same word.
@@ -50,7 +53,10 @@ def main(argv=None) -> int:
         if done.returncode:
             failed.append(test.name)
             print(f"FAIL {test.name} (exit {done.returncode}, {seconds:.0f} s)")
-            print("\n".join((done.stdout + done.stderr).strip().splitlines()[-30:]))
+            # The end of each stream on its own: a test lists what failed on
+            # stdout, and a long stderr must not push that out of the picture.
+            for stream in (done.stdout, done.stderr):
+                print("\n".join(stream.strip().splitlines()[-30:]))
         elif lines:
             skipped[test.name] = lines
             print(f"SKIP {test.name} ({len(lines)} {MARK} line(s), {seconds:.0f} s)")

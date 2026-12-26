@@ -27,9 +27,11 @@ from ui import settings_io, theme
 from ui.workers import picture_fetch
 from wft.data import db as dbq
 from wft.data import pictures
+from wft.i18n import N_, dated, join, msg, shown, t
 from wft.profile import fetch
 
-_HOW = {"auto": "automatic", "import": "after an import", "manual": "reload"}
+_HOW = {"auto": N_("automatic"), "import": N_("after an import"),
+        "manual": N_("reload")}
 
 
 class PictureFetch(QFrame):
@@ -54,7 +56,7 @@ class PictureFetch(QFrame):
         layout.setContentsMargins(*theme.card_margins())
         layout.setSpacing(theme.px(0.5))
 
-        heading = QLabel("Item pictures")
+        heading = QLabel(t("Item pictures"))
         heading.setObjectName("SectionHeader")
         layout.addWidget(heading)
 
@@ -64,7 +66,7 @@ class PictureFetch(QFrame):
         layout.addWidget(self.note)
 
         row = QHBoxLayout()
-        self.auto_box = QCheckBox("Fetch missing pictures by themselves")
+        self.auto_box = QCheckBox(t("Fetch missing pictures by themselves"))
         self.auto_box.setChecked(bool(self.cfg.get("pictures.auto_fetch", True)))
         self.auto_box.toggled.connect(self._set_auto)
         row.addWidget(self.auto_box)
@@ -72,11 +74,11 @@ class PictureFetch(QFrame):
         self.reload_btn = QPushButton()
         self.reload_btn.setIcon(self.style().standardIcon(
             QStyle.StandardPixmap.SP_BrowserReload))
-        self.reload_btn.setToolTip("Fetch missing pictures now")
-        self.reload_btn.setAccessibleName("Fetch missing pictures now")
+        self.reload_btn.setToolTip(t("Fetch missing pictures now"))
+        self.reload_btn.setAccessibleName(t("Fetch missing pictures now"))
         self.reload_btn.clicked.connect(self._reload)
         row.addWidget(self.reload_btn)
-        self.cancel_button = QPushButton("Stop")
+        self.cancel_button = QPushButton(t("Stop"))
         self.cancel_button.setVisible(False)
         self.cancel_button.clicked.connect(self.fetcher.cancel)
         row.addWidget(self.cancel_button)
@@ -103,45 +105,47 @@ class PictureFetch(QFrame):
 
     @staticmethod
     def _local(text: str) -> str:
-        return fetch.parse_stamp(text).astimezone().strftime("%Y-%m-%d %H:%M")
+        return dated(fetch.parse_stamp(text).astimezone(), time=True)
 
     def refresh(self):
         held = dbq.thumbnail_count(self.conn)
         missing = len(dbq.missing_pictures(self.conn))
         if missing:
-            self.note.setText(
-                f"{held} stored, {missing} still to fetch. They come from "
-                f"Warframe's own content host, one every tenth of a second, "
-                f"and only for things you hold — about "
-                f"{max(1, round(missing * 0.35 / 60))} minute(s).")
+            self.note.setText(t(
+                "{held} stored, {missing} still to fetch. They come from "
+                "Warframe's own content host, one every tenth of a second, "
+                "and only for things you hold — about {minutes} minute(s).",
+                held=held, missing=missing,
+                minutes=max(1, round(missing * 0.35 / 60))))
         else:
             self.note.setText(
-                f"{held} stored, nothing missing. Pictures are fetched only "
-                f"for things you did not hold before."
+                t("{held} stored, nothing missing. Pictures are fetched only "
+                  "for things you did not hold before.", held=held)
                 if held else
-                "No pictures yet. Import an inventory first — pictures are "
-                "fetched for what you hold, not for the whole game.")
+                t("No pictures yet. Import an inventory first — pictures are "
+                  "fetched for what you hold, not for the whole game."))
 
-        lines = [self._result] if self._result else []
+        lines = [shown(self._result)] if self._result else []
         try:
             last = fetch.last(self.conn, pictures.JOB)
         except Exception:  # noqa: BLE001 - a database that cannot say is shown as empty
             last = None
         if last is not None and not self._result:
-            lines.append(f"Last run {self._local(last['at'])} "
-                         f"({_HOW.get(last['kind'], last['kind'])}): "
-                         f"{last['detail']}")
+            lines.append(t("Last run {time} ({how}): {detail}",
+                           time=self._local(last['at']),
+                           how=_HOW.get(last['kind'], last['kind']),
+                           detail=pictures.recall(last['detail'])))
         if not self.auto_box.isChecked():
-            lines.append("Automatic fetching is off.")
+            lines.append(t("Automatic fetching is off."))
         else:
             when = fetch.next_due(self.conn, pictures.JOB) \
                 if last is not None else None
             lines.append(
-                "Next automatic run: "
-                + ("at the next check, if pictures are missing, and after the "
-                   "next import" if when is None or when <= fetch.utcnow()
-                   else f"after {when.astimezone().strftime('%Y-%m-%d %H:%M')}, "
-                        "and after the next import"))
+                t("Next automatic run: at the next check, if pictures are "
+                  "missing, and after the next import")
+                if when is None or when <= fetch.utcnow() else
+                t("Next automatic run: after {time}, and after the next import",
+                  time=dated(when.astimezone(), time=True)))
         self.state_label.setText("\n".join(lines))
         self._missing = missing
         self._sync_busy()
@@ -149,8 +153,8 @@ class PictureFetch(QFrame):
     def _sync_busy(self):
         busy = self.fetcher.busy
         self.reload_btn.setEnabled(not busy and self._missing > 0)
-        self.reload_btn.setToolTip("Fetching pictures..." if busy
-                                   else "Fetch missing pictures now")
+        self.reload_btn.setToolTip(t("Fetching pictures...") if busy
+                                   else t("Fetch missing pictures now"))
         self.cancel_button.setVisible(busy)
         self.bar.setVisible(busy)
 
@@ -182,7 +186,9 @@ class PictureFetch(QFrame):
 
     def _on_done(self, outcome):
         counts = outcome["counts"]
-        self._result = f"Last run just now: {outcome['message']}."
+        self._result = msg("Last run just now: {message}.",
+                           message=outcome['message'])
         if counts.get("fetched"):
-            self._result += " Open the Inventory to see them."
+            self._result = join(" ", [self._result,
+                                      msg("Open the Inventory to see them.")])
         self.refresh()

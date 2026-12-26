@@ -1,0 +1,5 @@
+#!/bin/sh
+# Starts bin/wf-gui with the bundled Python.
+case "$0" in */*) here=${0%/*} ;; *) here=. ;; esac
+base=$(cd "$here/../.." && pwd -P) || exit 1
+exec "$base/runtime/bin/python3" "$base/bin/wf-gui" "$@"

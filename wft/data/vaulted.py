@@ -33,6 +33,7 @@ from pathlib import Path
 
 from wft import net
 from wft.config import Config
+from wft.i18n import N_, dated, error_text, join, msg
 from wft.data.publicexport import USER_AGENT, TIMEOUT
 
 #: The largest page read; DE's is about 5 MiB.
@@ -62,6 +63,15 @@ _RELIC = re.compile(
     r"^([A-Z][A-Za-z]*) ([A-Za-z0-9]+) Relic"
     r"(?: \((?:Intact|Exceptional|Flawless|Radiant)\))?$")
 _LAST_UPDATE = re.compile(r"<b>\s*Last Update:\s*</b>\s*([^<]+)", re.I)
+
+
+#: What the vault step counts, as the log box names it.
+COUNT_NAMES = {
+    "page_relics_dropping": N_("page_relics_dropping"),
+    "relic_names_known": N_("relic_names_known"),
+    "names_available": N_("names_available"), "vaulted": N_("vaulted"),
+    "available": N_("available"),
+}
 
 
 class DropTableError(RuntimeError):
@@ -128,9 +138,10 @@ def parse(text: str) -> DropTables:
     ids = [section for _, section in headings]
     missing = [section for section in REQUIRED_SECTIONS if section not in ids]
     if missing:
-        raise DropTableError(
-            f"the page has no section {', '.join(missing)} - it is not the drop-table "
-            f"page this reads (sections found: {', '.join(ids) or 'none'})")
+        raise DropTableError(msg(
+            "the page has no section {missing} - it is not the drop-table page "
+            "this reads (sections found: {found})", missing=', '.join(missing),
+            found=', '.join(ids) or msg('none')))
 
     available: set[str] = set()
     contents: set[str] = set()
@@ -162,12 +173,13 @@ def parse(text: str) -> DropTables:
             available |= found
 
     if not contents:
-        raise DropTableError(
-            f"the {CONTENTS_SECTION} section lists no relic - its table layout has changed")
+        raise DropTableError(msg(
+            "the {section} section lists no relic - its table layout has changed",
+            section=CONTENTS_SECTION))
     if not available:
-        raise DropTableError(
+        raise DropTableError(msg(
             "no reward table names a single relic - the table layout has changed "
-            "or the page is incomplete")
+            "or the page is incomplete"))
 
     date = _LAST_UPDATE.search(text)
     page_date = " ".join(date.group(1).split()) if date else None
@@ -189,38 +201,43 @@ def apply_tables(connection: sqlite3.Connection, tables: DropTables,
     """
     rows = connection.execute("SELECT unique_name, name FROM relics").fetchall()
     if not rows:
-        raise DropTableError("the database holds no relics yet - run a full update first")
+        raise DropTableError(msg("the database holds no relics yet - run a full "
+                                 "update first"))
     known: dict[str, list[str]] = {}
     for unique, name in rows:
         known.setdefault(normalise(name), []).append(unique)
 
     matched = tables.available & known.keys()
     if not matched:
-        raise DropTableError(
-            f"none of the {len(tables.available)} relics the page drops is in the database "
-            f"(e.g. {', '.join(sorted(tables.spelled[k] for k in tables.available)[:3])})")
+        raise DropTableError(msg(
+            "none of the {count} relics the page drops is in the database "
+            "(e.g. {examples})", count=len(tables.available),
+            examples=', '.join(sorted(tables.spelled[k]
+                                      for k in tables.available)[:3])))
     if len(matched) == len(known):
-        raise DropTableError(
-            f"every one of the {len(known)} relic names in the database would be "
-            f"available - that is not a drop table, refusing to write it")
+        raise DropTableError(msg(
+            "every one of the {count} relic names in the database would be "
+            "available - that is not a drop table, refusing to write it",
+            count=len(known)))
 
     unknown = tables.available - known.keys()
     if unknown:
-        notes.append(
-            f"{len(unknown)} relic(s) drop according to the page but are not in the "
-            f"database yet - a full update loads them: "
-            f"{', '.join(sorted(tables.spelled[k] for k in unknown))}")
+        notes.append(msg(
+            "{count} relic(s) drop according to the page but are not in the "
+            "database yet - a full update loads them: {names}", count=len(unknown),
+            names=', '.join(sorted(tables.spelled[k] for k in unknown))))
     orphans = tables.available - tables.contents
     if orphans:
-        notes.append(
-            f"{len(orphans)} dropping relic(s) have no contents table on the page: "
-            f"{', '.join(sorted(tables.spelled[k] for k in orphans))}")
+        notes.append(msg(
+            "{count} dropping relic(s) have no contents table on the page: {names}",
+            count=len(orphans),
+            names=', '.join(sorted(tables.spelled[k] for k in orphans))))
     absent = known.keys() - tables.contents - tables.available
     if absent:
-        notes.append(f"{len(absent)} relic name(s) in the database appear nowhere on "
-                     f"the page and count as vaulted")
+        notes.append(msg("{count} relic name(s) in the database appear nowhere on "
+                         "the page and count as vaulted", count=len(absent)))
     if tables.page_date is None:
-        notes.append("the page carries no 'Last Update' line; its date is unknown")
+        notes.append(msg("the page carries no 'Last Update' line; its date is unknown"))
 
     connection.executemany(
         "UPDATE relics SET vaulted=? WHERE unique_name=?",
@@ -282,8 +299,10 @@ def last_refresh(cfg: Config) -> str | None:
 
 def _kept(cfg: Config) -> str:
     stamp = last_refresh(cfg)
-    return ("vault status left as it was "
-            + (f"(last refreshed {stamp} UTC)" if stamp else "(never refreshed)"))
+    if stamp:
+        return msg("vault status left as it was (last refreshed {time} UTC)",
+                   time=dated(stamp))
+    return msg("vault status left as it was (never refreshed)")
 
 
 def partial_path(target: Path) -> Path:
@@ -308,11 +327,13 @@ def apply(cfg: Config, report: list[str] | None = None) -> dict[str, int]:
     notes = report if report is not None else []
     url = str(cfg.get("sources.droptables_url", "") or "").strip()
     if not url:
-        raise DropTableError(
-            f"sources.droptables_url is not set in {cfg.source} - {_kept(cfg)}")
+        raise DropTableError(join(" - ", [
+            msg("sources.droptables_url is not set in {path}", path=cfg.source),
+            _kept(cfg)]))
     if not cfg.db_path.is_file():
         # Connecting would quietly create an empty file; say what is missing.
-        raise DropTableError(f"there is no database at {cfg.db_path} yet - run a full update")
+        raise DropTableError(msg("there is no database at {path} yet - run a full "
+                                 "update", path=cfg.db_path))
 
     target = cfg.droptables_path
     partial = partial_path(target)
@@ -321,7 +342,8 @@ def apply(cfg: Config, report: list[str] | None = None) -> dict[str, int]:
         try:
             fetched_at = _download(url, partial)
         except (OSError, ValueError) as exc:
-            raise DropTableError(f"download of {url} failed: {exc}") from exc
+            raise DropTableError(msg("download of {url} failed: {error}",
+                                     url=url, error=error_text(exc))) from exc
         tables = parse(partial.read_text(encoding="utf-8", errors="replace"))
         connection = sqlite3.connect(cfg.db_path)
         try:
@@ -335,13 +357,16 @@ def apply(cfg: Config, report: list[str] | None = None) -> dict[str, int]:
             size = partial.stat().st_size
             if size <= MAX_REJECTED_BYTES:
                 os.replace(partial, rejected)
-                notes.append(f"the refused page is kept as {rejected}")
+                notes.append(msg("the refused page is kept as {path}", path=rejected))
             else:
                 partial.unlink()
-                notes.append(f"the refused page ({size} bytes) is too large to "
-                             f"be kept")
-        raise DropTableError(f"{exc} - {_kept(cfg)}") from exc
+                notes.append(msg("the refused page ({size} bytes) is too large "
+                                 "to be kept", size=size))
+        raise DropTableError(
+            join(" - ", [error_text(exc), _kept(cfg)])) from exc
 
-    notes.append(f"drop tables kept at {target}"
-                 + (f" (page dated {tables.page_date})" if tables.page_date else ""))
+    notes.append(
+        msg("drop tables kept at {path} (page dated {date})", path=target,
+            date=tables.page_date)
+        if tables.page_date else msg("drop tables kept at {path}", path=target))
     return counts

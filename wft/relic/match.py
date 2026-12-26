@@ -23,6 +23,8 @@ from dataclasses import dataclass
 
 from rapidfuzz import fuzz, process
 
+from wft import gamelang
+
 #: Below this, a match is reported as uncertain rather than returned. Set high
 #: on purpose: with a candidate list this small, a genuine match scores far
 #: above it, so a low score means the text is not a reward name at all — a
@@ -106,12 +108,20 @@ _EDGE_BAR = re.compile(r"^[|\s]+|[|\s]+$")
 
 _RANK_SUFFIX = re.compile(r"[\[\(]?\s*\d{1,2}\s*[\]\)]?\s*$")
 
+#: The same for a language whose relic name ends in its code: the number must
+#: stand alone, or the code at the end of a relic's name would lose its digit.
+_RANK_APART = re.compile(r"(?<=\s)\d{1,2}$")
+
 #: A relic's refinement, printed in brackets after its name. Removed for the
 #: same reason the rank is: "Meso L3 Relic [Radiant]" has to match "Meso L3
 #: Relic", or a refined relic scores like a misreading of an unrefined one.
-_REFINEMENT_SUFFIX = re.compile(
-    r"\s*[\[\(]?\s*(?:Intact|Exceptional|Flawless|Radiant)\s*[\]\)]?\s*$",
-    re.IGNORECASE)
+#: One per game language, over the folded spelling of its words.
+_REFINEMENT_SUFFIXES = {
+    code: re.compile(
+        r"\s*[\[\(]?\s*(?:%s)\s*[\]\)]?\s*$"
+        % "|".join(gamelang.fold(word, code) for word in language.refinements),
+        re.IGNORECASE)
+    for code, language in gamelang.LANGUAGES.items()}
 
 
 def strip_rank(text: str) -> str:
@@ -131,7 +141,8 @@ def strip_rank(text: str) -> str:
     return stripped if len(stripped) >= 3 else text
 
 
-def normalise(text: str) -> str:
+def normalise(text: str, language: str = gamelang.DEFAULT,
+              rank: bool = True) -> str:
     """Strip what OCR adds without touching what it got right.
 
     Deliberately conservative: this removes punctuation and collapses spaces,
@@ -139,15 +150,25 @@ def normalise(text: str) -> str:
     rule would need a confusion table that grows forever — which is exactly the
     repair work the previous attempts drowned in. The candidate list does that
     job better.
+
+    `language` is the game's: its letters are folded first, on the reading and
+    on the names it is compared with alike (`screen_key`). `rank` False keeps a
+    trailing number: a name of the game has no rank to lose.
     """
-    cleaned = _NOISE.sub(" ", text)
+    cleaned = _NOISE.sub(" ", gamelang.fold(text, language))
     tidied = _EDGE_BAR.sub("", _SPACES.sub(" ", cleaned).strip())
-    without_refinement = _REFINEMENT_SUFFIX.sub("", tidied).strip()
+    without_refinement = _REFINEMENT_SUFFIXES[
+        gamelang.of(language).code].sub("", tidied).strip()
     # Never strip the whole reading: a tile that read as nothing but "Radiant"
     # is noise, and keeping it lets it lose against the decoys as usual.
     if len(without_refinement) >= 3:
         tidied = without_refinement
-    return strip_rank(tidied)
+    if not rank:
+        return tidied
+    if language == gamelang.DEFAULT:
+        return strip_rank(tidied)
+    apart = _RANK_APART.sub("", tidied).strip()
+    return apart if len(apart) >= 3 else tidied
 
 
 #: Case folding is done by the scorer rather than by `normalise`, so the reading
@@ -184,15 +205,14 @@ def ocr_key(text: str) -> str:
     return text.casefold().translate(_CONFUSIONS)
 
 
-#: Words that qualify a name without being one. A crop that catches only the
-#: second line of a wrapped reward name yields "Blueprint", which the rescue
-#: pass would happily align inside any blueprint on the list.
-_QUALIFIERS = {"blueprint", "prime", "component", "part", "set", "relic"}
-
-
-def _is_only_qualifiers(text: str) -> bool:
+def _is_only_qualifiers(text: str, language: str = gamelang.DEFAULT) -> bool:
+    """Nothing but words that qualify a name without being one. A crop that
+    catches only the second line of a wrapped reward name yields "Blueprint",
+    which the rescue pass would happily align inside any blueprint on the list.
+    """
     words = text.lower().split()
-    return bool(words) and all(w in _QUALIFIERS or w.isdigit() for w in words)
+    fillers = gamelang.of(language).fillers
+    return bool(words) and all(w in fillers or w.isdigit() for w in words)
 
 
 @dataclass
@@ -203,6 +223,17 @@ class Candidate:
     name: str
     relic_unique: str | None = None
     rarity: str = "COMMON"
+    #: What the reward screen shows in the game's language, when that is not
+    #: English; `name` stays the English one everything else works with.
+    read_as: str | None = None
+
+
+def screen_key(candidate: Candidate, language: str = gamelang.DEFAULT) -> str:
+    """What a reading is compared with. English compares the name itself;
+    another language the screen's name, normalised as the reading is."""
+    if language == gamelang.DEFAULT:
+        return candidate.name
+    return normalise(candidate.read_as or candidate.name, language)
 
 
 @dataclass
@@ -222,8 +253,19 @@ class Match:
         return self.part_unique is not None and self.score < CONFIDENT_SCORE
 
 
+def _screen_names(connection: sqlite3.Connection,
+                  language: str) -> dict[str, str]:
+    """{unique_name: name on the screen}; empty for English, which asks nothing."""
+    if language == gamelang.DEFAULT:
+        return {}
+    return dict(connection.execute(
+        "SELECT unique_name, name FROM local_names WHERE language = ?",
+        (language,)).fetchall())
+
+
 def candidates_for_relics(connection: sqlite3.Connection,
-                          relic_uniques: list[str]) -> list[Candidate]:
+                          relic_uniques: list[str],
+                          language: str = gamelang.DEFAULT) -> list[Candidate]:
     """Everything the given relics can drop — the small search space."""
     if not relic_uniques:
         return []
@@ -239,11 +281,13 @@ def candidates_for_relics(connection: sqlite3.Connection,
         f"FROM relic_rewards rr "
         f"JOIN parts p ON p.unique_name = rr.part_unique "
         f"WHERE rr.relic_unique IN ({placeholders})", relic_uniques).fetchall()
+    shown = _screen_names(connection, language)
     return [Candidate(r["unique_name"], r["name"], r["relic_unique"],
-                      r["rarity"]) for r in rows]
+                      r["rarity"], shown.get(r["unique_name"])) for r in rows]
 
 
-def all_prime_parts(connection: sqlite3.Connection) -> list[Candidate]:
+def all_prime_parts(connection: sqlite3.Connection,
+                    language: str = gamelang.DEFAULT) -> list[Candidate]:
     """Fallback when the relics in play are unknown.
 
     Everything a relic can drop, which is not the same as every prime part.
@@ -259,11 +303,14 @@ def all_prime_parts(connection: sqlite3.Connection) -> list[Candidate]:
     rows = connection.execute(
         "SELECT DISTINCT p.unique_name, p.name FROM parts p "
         "JOIN relic_rewards r ON r.part_unique = p.unique_name").fetchall()
-    return [Candidate(r["unique_name"], r["name"]) for r in rows]
+    shown = _screen_names(connection, language)
+    return [Candidate(r["unique_name"], r["name"],
+                      read_as=shown.get(r["unique_name"])) for r in rows]
 
 
 def match(text: str, candidates: list[Candidate],
-          min_score: float = MIN_SCORE) -> Match:
+          min_score: float = MIN_SCORE,
+          language: str = gamelang.DEFAULT) -> Match:
     """Best candidate for one OCR reading.
 
     Plain `ratio` — Levenshtein over the whole string — beats every cleverer
@@ -281,12 +328,15 @@ def match(text: str, candidates: list[Candidate],
     over the correct answer. Item names have a fixed word order and differ by
     exactly the words a token scorer discards, so order-insensitivity is not a
     feature here — it is the bug.
+
+    `language` is the game's: the reading is compared with what the screen shows
+    in it (`screen_key`), and the answer carries the English name.
     """
-    cleaned = normalise(text)
-    if not cleaned or not candidates or _is_only_qualifiers(cleaned):
+    cleaned = normalise(text, language)
+    if not cleaned or not candidates or _is_only_qualifiers(cleaned, language):
         return Match(None, "", 0.0, text, [])
 
-    lookup = {c.name: c for c in candidates}
+    lookup = {screen_key(c, language): c for c in candidates}
     results = process.extract(cleaned, list(lookup), scorer=fuzz.ratio,
                               processor=_FOLD, limit=10)
 
@@ -309,7 +359,7 @@ def match(text: str, candidates: list[Candidate],
 
     if not accepted:
         return Match(None, "", results[0][1] if results else 0.0, text,
-                     [(name, score) for name, score, _ in results])
+                     [(lookup[key].name, score) for key, score, _ in results])
 
     # Among candidates the scorer cannot separate, prefer the one that differs
     # only by characters OCR routinely confuses. "Lith 04 Relic" ties five
@@ -323,12 +373,14 @@ def match(text: str, candidates: list[Candidate],
             results = [(closest[0], results[0][1], 0)] + [
                 r for r in results if r[0] != closest[0]]
 
-    best_name, best_score, _ = results[0]
-    return Match(lookup[best_name].part_unique, best_name, best_score, text,
-                 [(name, score) for name, score, _ in results[1:4]])
+    best_key, best_score, _ = results[0]
+    best = lookup[best_key]
+    return Match(best.part_unique, best.name, best_score, text,
+                 [(lookup[key].name, score) for key, score, _ in results[1:4]])
 
 
-def match_all(readings: list[str], candidates: list[Candidate]) -> list[Match]:
+def match_all(readings: list[str], candidates: list[Candidate],
+              language: str = gamelang.DEFAULT) -> list[Match]:
     """Match every reward on screen, keeping assignments unique.
 
     Two players can open the same relic and land on the same reward, so
@@ -337,7 +389,7 @@ def match_all(readings: list[str], candidates: list[Candidate]) -> list[Match]:
     reading has a clear second choice — that is a sign the second reading was
     misassigned, not a genuine duplicate.
     """
-    matches = [match(text, candidates) for text in readings]
+    matches = [match(text, candidates, language=language) for text in readings]
 
     by_part: dict[str, list[int]] = {}
     for index, result in enumerate(matches):

@@ -40,6 +40,7 @@ from ui.widgets.tables import (
 )
 from ui.workers.task import TaskWorker
 from wft.data import db as dbq
+from wft.i18n import N_, dated, figure, grouped, shown, t, tn
 from wft.riven import prices as prices_mod
 
 #: Above this many rows the weapons table gets its own scrollbar. Four hundred
@@ -70,12 +71,19 @@ def _num(value) -> str:
         return "—"
     number = float(value)
     if number == int(number):
-        return str(int(number))
-    return f"{number:.1f}"
+        return shown(grouped(int(number)))
+    return shown(figure(number, ".1f"))
+
+
+#: The months from the catalogue: `strftime` names them after the system's
+#: locale, not after the interface's language.
+_MONTHS = (N_("Jan"), N_("Feb"), N_("Mar"), N_("Apr"), N_("May", "month"),
+           N_("Jun"), N_("Jul"), N_("Aug"), N_("Sep"), N_("Oct"), N_("Nov"),
+           N_("Dec"))
 
 
 def _day(iso: date) -> str:
-    return f"{iso.strftime('%b')} {iso.day}"
+    return t("{month} {day}", month=_MONTHS[iso.month - 1], day=iso.day)
 
 
 def _short_type(item_type: str) -> str:
@@ -118,14 +126,14 @@ class RivenView(QWidget):
         outer.setContentsMargins(*theme.page_margins())
         outer.setSpacing(theme.px(0.55))
 
-        title = QLabel("Rivens")
+        title = QLabel(t("Rivens"))
         title.setObjectName("ViewTitle")
         outer.addWidget(title)
 
-        subtitle = QLabel(
+        subtitle = QLabel(t(
             "What rivens for a weapon actually trade for — DE's weekly "
             "numbers for PC, real trades rather than listings. The roll "
-            "dominates any single price; these are ballpark figures.")
+            "dominates any single price; these are ballpark figures."))
         subtitle.setObjectName("ViewSubtitle")
         subtitle.setWordWrap(True)
         outer.addWidget(subtitle)
@@ -184,7 +192,7 @@ class RivenView(QWidget):
             self._render()
 
     def _week_failed(self, message: str):
-        self.error = str(message)
+        self.error = message
         self._render()
 
     # -- rendering --------------------------------------------------------
@@ -200,7 +208,8 @@ class RivenView(QWidget):
                 # The stored weeks carry the page; the failed fetch is one
                 # line, not a state. No "will retry" promise: the next
                 # attempt is the next program run.
-                note = QLabel(f"This week could not be fetched: {self.error}")
+                note = QLabel(t("This week could not be fetched: {error}",
+                                error=self.error))
                 note.setTextFormat(Qt.PlainText)
                 note.setWordWrap(True)
                 note.setStyleSheet(f"color: {theme.WARN};")
@@ -215,9 +224,12 @@ class RivenView(QWidget):
         monday = date.fromisoformat(stored[0])
         first, last = monday - timedelta(days=7), monday - timedelta(days=1)
         count = len(stored)
-        label = QLabel(
-            f"Week of {_day(first)} – {_day(last)}, published {_day(monday)}"
-            f" · {count} week{'s' if count != 1 else ''} collected")
+        label = QLabel(tn(
+            "Week of {first} – {last}, published {published} · {n} week "
+            "collected",
+            "Week of {first} – {last}, published {published} · {n} weeks "
+            "collected", count, first=_day(first), last=_day(last),
+            published=_day(monday)))
         label.setStyleSheet(f"color: {theme.TEXT_DIM};")
         return label
 
@@ -229,42 +241,44 @@ class RivenView(QWidget):
             # One attempt per program run, so promising a retry in a couple
             # of minutes would be a lie the fissure page is allowed to tell
             # and this one is not.
-            text.setText(
-                f"The week's riven prices could not be fetched: {self.error}\n\n"
-                f"The next attempt happens on the next program start. The "
-                f"data changes once a week, so nothing is missed by waiting.")
+            text.setText(t(
+                "The week's riven prices could not be fetched: {error}\n\n"
+                "The next attempt happens on the next program start. The "
+                "data changes once a week, so nothing is missed by waiting.",
+                error=self.error))
             text.setStyleSheet(f"color: {theme.WARN};")
         elif self._worker is not None and self._worker.isRunning():
-            text.setText("Reading the week…")
+            text.setText(t("Reading the week…"))
             text.setStyleSheet(f"color: {theme.TEXT_FAINT};")
         else:
-            text.setText("No data yet — the first successful weekly fetch "
-                         "fills this page.")
+            text.setText(t("No data yet — the first successful weekly fetch "
+                           "fills this page."))
             text.setStyleSheet(f"color: {theme.TEXT_FAINT};")
         self.body.addWidget(text)
 
     def _weapons_section(self):
         rows = [row for row in prices_mod.board(self.conn)]
-        section = Section("Weapons", "", theme.ACCENT)
+        section = Section(t("Weapons"), "", theme.ACCENT)
         self.body.addWidget(section)
         layout = section.body
         if not rows:
-            note = QLabel("The stored weeks hold no weapon rows.")
+            note = QLabel(t("The stored weeks hold no weapon rows."))
             note.setStyleSheet(f"color: {theme.TEXT_FAINT};")
             layout.addWidget(note)
             return
 
         search = QLineEdit()
-        search.setPlaceholderText("Filter by weapon name")
+        search.setPlaceholderText(t("Filter by weapon name"))
         layout.addWidget(search)
 
         seen = sorted({row["item_type"] for row in rows})
-        chips = FilterChips([(t, _short_type(t)) for t in seen],
-                            all_label="Every type")
+        chips = FilterChips([(kind, _short_type(kind)) for kind in seen],
+                            all_label=t("Every type"))
         layout.addWidget(chips)
 
-        table = _table(["Weapon", "Type", "Median unrolled", "Median rolled",
-                        "Max rolled", "Trades"], len(rows), stretch=0,
+        table = _table([t("Weapon"), t("Type"), t("Median unrolled"),
+                        t("Median rolled"), t("Max rolled"), t("Trades")],
+                       len(rows), stretch=0,
                         wrap=True, scroll_x=True)
         columns = {
             0: Sort(lambda r: r["weapon"].casefold()),
@@ -302,8 +316,8 @@ class RivenView(QWidget):
 
         fill()
         table.setSelectionMode(QTableWidget.SingleSelection)
-        table.setToolTip("Click a weapon for its week-by-week history, or a "
-                         "heading to reorder the list")
+        table.setToolTip(t("Click a weapon for its week-by-week history, or a "
+                           "heading to reorder the list"))
         table.cellClicked.connect(
             lambda row, _column: self._open_detail(rows[row]))
         # `simple_table` sizes itself to its rows; four hundred weapons must
@@ -313,9 +327,9 @@ class RivenView(QWidget):
         self._board_table = table
         self._board_rows = rows
 
-        footnote = QLabel("Faint rows have two trades or fewer on record — "
-                          "a rumour, not a price. Trades reads week / all "
-                          "stored weeks.")
+        footnote = QLabel(t("Faint rows have two trades or fewer on record — "
+                            "a rumour, not a price. Trades reads week / all "
+                            "stored weeks."))
         footnote.setWordWrap(True)
         footnote.setStyleSheet(f"color: {theme.TEXT_FAINT};")
         layout.addWidget(footnote)
@@ -323,16 +337,17 @@ class RivenView(QWidget):
         def apply_filter(*_args):
             needle = search.text().strip().casefold()
             active = chips.active()
-            shown = 0
+            visible = 0
             for row_index, entry in enumerate(rows):
                 keep = dbq.name_matches(needle, [entry["weapon"]])
                 if keep and active != {ALL}:
                     keep = entry["item_type"] in active
                 table.setRowHidden(row_index, not keep)
-                shown += keep
+                visible += keep
             section.toggle.setText(
-                f"Weapons — {shown} of {len(rows)}" if shown != len(rows)
-                else f"Weapons — {len(rows)}")
+                t("Weapons — {shown} of {total}", shown=visible,
+                  total=len(rows)) if visible != len(rows)
+                else t("Weapons — {total}", total=len(rows)))
 
         search.textChanged.connect(apply_filter)
         chips.changed.connect(apply_filter)
@@ -347,12 +362,14 @@ class RivenView(QWidget):
         if not rows:
             return
         section = Section(
-            "Veiled", "What an unopened riven of each type went for this "
-            "week — the baseline under every unveiled number above.",
+            t("Veiled"), t("What an unopened riven of each type went for this "
+                           "week — the baseline under every unveiled number "
+                           "above."),
             theme.ACCENT, start_open=False)
         self.body.addWidget(section)
         rows = list(rows)
-        table = _table(["Type", "Avg", "Median", "Min–Max", "Trades"],
+        table = _table([t("Type"), t("Avg"), t("Median"), t("Min–Max"),
+                        t("Trades")],
                        len(rows), stretch=0)
         columns = {
             0: Sort(lambda r: r["item_type"]),
@@ -404,8 +421,9 @@ class RivenDetail(QDialog):
         heading.setObjectName("DialogTitle")
         layout.addWidget(heading)
 
-        summary = QLabel(f"{_short_type(item_type)} riven  ·  history grows "
-                         f"locally — a week the tool never saw stays a gap")
+        summary = QLabel(t("{type} riven  ·  history grows locally — a week "
+                           "the tool never saw stays a gap",
+                           type=_short_type(item_type)))
         summary.setTextFormat(Qt.PlainText)
         summary.setObjectName("ViewSubtitle")
         summary.setWordWrap(True)
@@ -421,23 +439,24 @@ class RivenDetail(QDialog):
         weeks = [(week, by_week[week].get(0), by_week[week].get(1))
                  for week in by_week]
 
-        def figure(row, field):
+        def price_in(row, field):
             return _worth(row[field] if row is not None else None)
 
-        table = _table(["Week", "Median unrolled", "Trades unrolled",
-                        "Median rolled", "Avg rolled", "Min–Max rolled",
-                        "Stddev rolled", "Trades rolled"],
+        table = _table([t("Week"), t("Median unrolled"), t("Trades unrolled"),
+                        t("Median rolled"), t("Avg rolled"),
+                        t("Min–Max rolled"), t("Stddev rolled"),
+                        t("Trades rolled")],
                        len(weeks), stretch=0, scroll_x=True)
         columns = {
             0: Sort(lambda w: w[0], descending_first=True),
-            1: Sort(lambda w: figure(w[1], "median"), descending_first=True),
-            2: Sort(lambda w: figure(w[1], "pop"), descending_first=True),
-            3: Sort(lambda w: figure(w[2], "median"), descending_first=True),
-            4: Sort(lambda w: figure(w[2], "avg"), descending_first=True),
-            5: Sort(lambda w: figure(w[2], "price_min"),
+            1: Sort(lambda w: price_in(w[1], "median"), descending_first=True),
+            2: Sort(lambda w: price_in(w[1], "pop"), descending_first=True),
+            3: Sort(lambda w: price_in(w[2], "median"), descending_first=True),
+            4: Sort(lambda w: price_in(w[2], "avg"), descending_first=True),
+            5: Sort(lambda w: price_in(w[2], "price_min"),
                     descending_first=True),
-            6: Sort(lambda w: figure(w[2], "stddev"), descending_first=True),
-            7: Sort(lambda w: figure(w[2], "pop"), descending_first=True),
+            6: Sort(lambda w: price_in(w[2], "stddev"), descending_first=True),
+            7: Sort(lambda w: price_in(w[2], "pop"), descending_first=True),
         }
         #: Newest week first. This history is short by nature - it is only the
         #: weeks the tool was running to catch - so the top of it is the price
@@ -447,7 +466,7 @@ class RivenDetail(QDialog):
         def fill():
             order_by(weeks, columns, self._order, tiebreak=lambda w: w[0])
             for index, (week, unrolled, rolled) in enumerate(weeks):
-                table.setItem(index, 0, QTableWidgetItem(week))
+                table.setItem(index, 0, QTableWidgetItem(shown(dated(week))))
                 table.setItem(index, 1, QTableWidgetItem(
                     _num(unrolled["median"] if unrolled else None)))
                 table.setItem(index, 2, QTableWidgetItem(

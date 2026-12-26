@@ -39,6 +39,8 @@ from __future__ import annotations
 import json
 import sqlite3
 
+from wft.i18n import N_, fill, msg
+
 #: The address the profile is fetched from - requested by `wft.profile.fetch`
 #: (once a day at most) and shown for the user to open in a browser as the
 #: second way in.
@@ -71,6 +73,21 @@ FRAME_CATEGORIES = {"warframe", "archwing", "companion", "necramech", "beast"}
 RANK_40_PREFIXES = ("Kuva ", "Tenet ", "Coda ")
 RANK_40_NAMES = {"Paracesis"}
 
+
+#: What `parse` calls the bytes it was given.
+THAT_FILE = N_("That file")
+THE_ANSWER = N_("The answer")
+
+_EMPTY = N_("{source} is empty. The profile address answers with nothing when "
+            "given a player name instead of an account id — check the id.")
+_NOT_JSON = N_("{source} is not the profile JSON. Open the address in a browser "
+               "and save the page it shows, not a screenshot of it.")
+_NO_XP = N_("{source} has no XPInfo section. It may be a different Warframe "
+            "endpoint, or the profile may be private.")
+_NO_HISTORY = N_("The profile carries no levelling history.")
+#: Every complaint of `parse`, and the names it fills in: for reading a stored
+#: line back.
+PROBLEMS = (_EMPTY, _NOT_JSON, _NO_XP, _NO_HISTORY, THAT_FILE, THE_ANSWER)
 
 #: The same ceiling as for the fetched profile (`wft.profile.fetch`).
 MAX_FILE_BYTES = 64 << 20
@@ -119,10 +136,11 @@ def _read_file(path: str) -> bytes:
         with open(path, "rb") as handle:
             raw = handle.read(MAX_FILE_BYTES + 1)
     except OSError as exc:
-        raise ValueError(f"Could not read that file: {exc}") from exc
+        raise ValueError(msg("Could not read that file: {error}",
+                             error=str(exc))) from exc
     if len(raw) > MAX_FILE_BYTES:
-        raise ValueError(f"That file is larger than {MAX_FILE_BYTES >> 20} MB, "
-                         f"which a profile is not.")
+        raise ValueError(msg("That file is larger than {size} MB, which a "
+                             "profile is not.", size=MAX_FILE_BYTES >> 20))
     return raw
 
 
@@ -131,10 +149,10 @@ def load_profile(path: str) -> dict:
     try:
         return json.loads(_read_file(path).decode("utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError, RecursionError) as exc:
-        raise ValueError("That file is not the profile JSON.") from exc
+        raise ValueError(msg("That file is not the profile JSON.")) from exc
 
 
-def parse(raw: bytes, source: str = "That file") -> list[dict]:
+def parse(raw: bytes, source: str = THAT_FILE) -> list[dict]:
     """The XP entries from the bytes of a profile document.
 
     One check for both ways in - a file saved from a browser and the answer of
@@ -143,24 +161,18 @@ def parse(raw: bytes, source: str = "That file") -> list[dict]:
     KeyError means nothing to the person pressing it.
     """
     if not raw.strip():
-        raise ValueError(
-            f"{source} is empty. The profile address answers with nothing when "
-            "given a player name instead of an account id — check the id.")
+        raise ValueError(fill(_EMPTY, source=source))
     try:
         data = json.loads(raw)
     except json.JSONDecodeError as exc:
-        raise ValueError(
-            f"{source} is not the profile JSON. Open the address in a browser "
-            "and save the page it shows, not a screenshot of it.") from exc
+        raise ValueError(fill(_NOT_JSON, source=source)) from exc
 
     try:
         entries = data["Results"][0]["LoadOutInventory"]["XPInfo"]
     except (KeyError, IndexError, TypeError) as exc:
-        raise ValueError(
-            f"{source} has no XPInfo section. It may be a different Warframe "
-            "endpoint, or the profile may be private.") from exc
+        raise ValueError(fill(_NO_XP, source=source)) from exc
     if not isinstance(entries, list) or not entries:
-        raise ValueError("The profile carries no levelling history.")
+        raise ValueError(fill(_NO_HISTORY))
     return entries
 
 

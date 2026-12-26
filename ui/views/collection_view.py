@@ -28,6 +28,7 @@ from PySide6.QtWidgets import QLabel, QTabWidget, QVBoxLayout, QWidget
 from ui import theme
 from ui.views.inventory_view import InventoryView
 from ui.views.library_view import LibraryView
+from wft.i18n import t
 
 
 class CollectionView(QWidget):
@@ -43,11 +44,11 @@ class CollectionView(QWidget):
         outer.setContentsMargins(*theme.page_margins())
         outer.setSpacing(theme.px(0.4))
 
-        title = QLabel("Collection")
+        title = QLabel(t("Collection"))
         title.setObjectName("ViewTitle")
         outer.addWidget(title)
-        subtitle = QLabel("Everything recorded: what is held, what each set "
-                          "needs, and what drops it.")
+        subtitle = QLabel(t("Everything recorded: what is held, what each set "
+                            "needs, and what drops it."))
         subtitle.setObjectName("ViewSubtitle")
         subtitle.setWordWrap(True)
         outer.addWidget(subtitle)
@@ -58,9 +59,9 @@ class CollectionView(QWidget):
         # Borrowed from their hosts. Reparenting is what addTab does; the host
         # keeps working because everything it does to these pages it does
         # through its own attributes, which still point at them.
-        self.tabs.addTab(self._library.items_page, "Items")
-        self.tabs.addTab(self._library.relics_page, "Relics")
-        self.tabs.addTab(self._inventory.manage_page, "Add and correct")
+        self.tabs.addTab(self._library.items_page, t("Items"))
+        self.tabs.addTab(self._library.relics_page, t("Relics"))
+        self.tabs.addTab(self._inventory.manage_page, t("Add and correct"))
 
     def refresh(self):
         self._library.refresh()

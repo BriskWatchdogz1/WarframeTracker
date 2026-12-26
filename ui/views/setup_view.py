@@ -24,7 +24,8 @@ are added as cards here when the feature they lead to exists.
 archive (`GUIDE.pdf` in the program folder) in the desktop's PDF viewer. A git
 checkout has no PDF (it is built by `packaging/build_guide.py` for the archive),
 so there the button opens `docs/GUIDE.md`, which is the guide's source, and the line
-beside it says why.
+beside it says why. In the German interface it is the German guide
+(`GUIDE.de.pdf`, `docs/GUIDE.de.md`), and the English one where that is missing.
 
 Nothing here reaches the network except the one button that says so
 ("Download game data"), and nothing starts or raises another window of this
@@ -47,7 +48,9 @@ from ui.views.settings_view import UpdateJob
 from ui.widgets.diamond import Diamond
 from ui.widgets.elided_label import ElidedLabel
 from ui.widgets.key_picker import KeyPicker
-from wft import readiness
+from wft import gamelang, guide, portable, readiness
+from wft.data import localnames
+from wft.i18n import N_, shown, t, tn
 from wft.relic import last_screen
 
 #: How often the live parts (keyboard, window, log) are looked at while the page
@@ -66,16 +69,17 @@ MAX_LOG_CHOICES = 3
 def age_words(days: int | None) -> str:
     if days is None:
         return ""
-    return "today" if days == 0 else "1 day ago" if days == 1 else f"{days} days ago"
+    return (t("today") if days == 0
+            else tn("{n} day ago", "{n} days ago", days))
 
 
 class StepCard(QFrame):
     """A card with a number, a title, a status word, a sentence and room for controls."""
 
     #: kind -> (status word, colour attribute of the theme, judgement)
-    KINDS = {"done": ("Done", "GOOD", "good"),
-             "todo": ("To do", "WARN", "warn"),
-             "note": ("Note", "TEXT_DIM", "quiet")}
+    KINDS = {"done": (N_("Done"), "GOOD", "good"),
+             "todo": (N_("To do"), "WARN", "warn"),
+             "note": (N_("Note"), "TEXT_DIM", "quiet")}
 
     def __init__(self, number: int, title: str, required: bool, parent=None):
         super().__init__(parent)
@@ -114,7 +118,7 @@ class StepCard(QFrame):
 
     def show_state(self, kind: str, text: str, word: str | None = None) -> None:
         default, colour_name, judgement = self.KINDS[kind]
-        word = word or default
+        word = shown(word or default)
         colour = getattr(theme, colour_name)
         self.kind = kind
         theme.mark(self, judgement)
@@ -181,12 +185,12 @@ class SetupView(QWidget):
         outer.setContentsMargins(*theme.page_margins())
         outer.setSpacing(theme.px(0.55))
 
-        title = QLabel("Setup")
+        title = QLabel(t("Setup"))
         title.setObjectName("ViewTitle")
         outer.addWidget(title)
-        subtitle = QLabel(
+        subtitle = QLabel(t(
             "What the tool needs before it can read a reward screen. The first "
-            "three steps are required; the others only help.")
+            "three steps are required; the others only help."))
         subtitle.setObjectName("ViewSubtitle")
         subtitle.setWordWrap(True)
         outer.addWidget(subtitle)
@@ -196,7 +200,7 @@ class SetupView(QWidget):
         outer.addWidget(self.summary)
 
         guide_row = QHBoxLayout()
-        self.guide_btn = QPushButton("Open the guide")
+        self.guide_btn = QPushButton(t("Open the guide"))
         self.guide_btn.clicked.connect(self.open_guide)
         guide_row.addWidget(self.guide_btn)
         self.guide_note = QLabel("")
@@ -215,14 +219,18 @@ class SetupView(QWidget):
         outer.addWidget(scroll, 1)
 
         self.cards = {
-            "data": StepCard(1, "Game data", True),
-            "input": StepCard(2, "Keyboard access", True),
-            "hotkey": StepCard(3, "Hotkey", True),
-            "ee_log": StepCard(4, "Game log (EE.log)", False),
-            "window": StepCard(5, "Game window", False),
-            "reward": StepCard(6, "First reward screen", False),
-            "inventory": StepCard(7, "Your inventory", False),
+            "data": StepCard(1, t("Game data"), True),
+            "input": StepCard(2, t("Keyboard access"), True),
+            "hotkey": StepCard(3, t("Hotkey"), True),
+            "ee_log": StepCard(4, t("Game log (EE.log)"), False),
+            "window": StepCard(5, t("Game window"), False),
+            "reward": StepCard(6, t("First reward screen"), False),
+            "inventory": StepCard(7, t("Your inventory"), False),
         }
+        # Only the portable download has a card for its own parts: elsewhere
+        # the package manager answers for them (`wf doctor`).
+        if portable.active():
+            self.cards["program"] = StepCard(8, t("Program parts"), False)
         for card in self.cards.values():
             self.body.addWidget(card)
         self.body.addStretch(1)
@@ -232,7 +240,7 @@ class SetupView(QWidget):
 
     def _build_data_controls(self, card: StepCard) -> None:
         row = QHBoxLayout()
-        self.download_btn = QPushButton("Download game data")
+        self.download_btn = QPushButton(t("Download game data"))
         self.download_btn.setObjectName("Primary")
         self.download_btn.clicked.connect(self._download)
         row.addWidget(self.download_btn)
@@ -255,23 +263,32 @@ class SetupView(QWidget):
     program_dir = PROGRAM_DIR
 
     def guide_target(self) -> tuple[Path | None, str]:
-        """The file "Open the guide" opens, and a sentence for when it is not the PDF."""
-        pdf = self.program_dir / "GUIDE.pdf"
-        if pdf.is_file():
-            return pdf, ""
-        source = self.program_dir / "docs" / "GUIDE.md"
-        if source.is_file():
-            return source, ("GUIDE.pdf is only in the release archive; this "
-                            "opens its source, docs/GUIDE.md.")
-        return None, ("There is no guide in this folder. GUIDE.pdf comes with "
-                      "the release archive.")
+        """The file "Open the guide" opens, and a sentence for when it is not the PDF.
+
+        The guide of the interface's language (PDF, else its source), and where
+        that language's guide is not there, the English one.
+        """
+        # `shown` gives the name in the interface's language, `str` the English.
+        for pdf_name, source_name in dict.fromkeys(
+                ((shown(guide.PDF), shown(guide.SOURCE)),
+                 (str(guide.PDF), str(guide.SOURCE)))):
+            pdf = self.program_dir / pdf_name
+            if pdf.is_file():
+                return pdf, ""
+            source = self.program_dir / source_name
+            if source.is_file():
+                return source, t("{pdf} is only in the release archive; this "
+                                 "opens its source, {source}.",
+                                 pdf=pdf_name, source=source_name)
+        return None, t("There is no guide in this folder. {pdf} comes with "
+                       "the release archive.", pdf=guide.PDF)
 
     def open_guide(self) -> None:
         target, note = self.guide_target()
         if target is not None and not QDesktopServices.openUrl(
                 QUrl.fromLocalFile(str(target))):
-            note = (f"The desktop did not open {target.name}. Open the file "
-                    f"yourself: {target}")
+            note = t("The desktop did not open {name}. Open the file yourself: "
+                     "{path}", name=target.name, path=target)
         self.guide_note.setText(note)
         self.guide_note.setStyleSheet(theme.text("small", theme.TEXT_DIM))
 
@@ -288,7 +305,8 @@ class SetupView(QWidget):
 
     def _on_update_finished(self, ok: bool, message: str) -> None:
         self.download_btn.setEnabled(True)
-        self.log_view.appendPlainText("Done." if ok else f"Failed: {message}")
+        self.log_view.appendPlainText(
+            t("Done.") if ok else t("Failed: {message}", message=message))
         self._update_error = "" if ok else message
         self.refresh()
 
@@ -308,79 +326,118 @@ class SetupView(QWidget):
         self._show_window(game)
         self._show_reward_screen(hotkey)
         self._show_inventory(inventory)
+        if "program" in self.cards:
+            self._show_program(readiness.program_check())
         self._show_summary([data, keyboard, hotkey], hotkey)
         self.key_picker.refresh()
 
     def _show_summary(self, required: list, hotkey) -> None:
         open_ = [check for check in required if not check.ok]
         if open_:
-            self.summary.setText(
-                f"{len(required) - len(open_)} of {len(required)} required steps "
-                f"done. Next: {open_[0].todo}.")
+            self.summary.setText(t(
+                "{done} of {total} required steps done. Next: {step}.",
+                done=len(required) - len(open_), total=len(required),
+                step=shown(open_[0].todo)))
             self.summary.setStyleSheet(theme.text("body", theme.WARN))
         else:
-            self.summary.setText(
-                f"All required steps are done. Start a relic mission in Warframe "
-                f"and press {hotkey.info['key']} on the reward screen; the result "
-                f"appears on the Rewards page.")
+            self.summary.setText(t(
+                "All required steps are done. Start a relic mission in Warframe "
+                "and press {key} on the reward screen; the result appears on the "
+                "Rewards page.", key=hotkey.info["key"]))
             self.summary.setStyleSheet(theme.text("body", theme.GOOD))
 
     def _show_data(self, check) -> None:
         card = self.cards["data"]
         running = self.update_job.running
         if check.ok:
-            text = (f"Game data is loaded (last updated {check.info['stamp']}, "
-                    f"{age_words(check.info['days'])}).")
+            text = t("Game data is loaded (last updated {stamp}, {age}).",
+                     stamp=check.info["stamp"],
+                     age=age_words(check.info["days"]))
             if check.state == "old":
-                text += (f" That is older than {check.info['remind']} days; the "
-                         f"button fetches what is new.")
-            card.show_state("done", text)
-            self.download_btn.setText("Update game data")
+                text += " " + t("That is older than {days} days; the button "
+                                "fetches what is new.",
+                                days=check.info["remind"])
+            trouble = self._language_trouble()
+            if trouble:
+                card.show_state("note", f"{text} {trouble}", word=N_("Check"))
+            else:
+                card.show_state("done", text)
+            self.download_btn.setText(t("Update game data"))
         else:
-            text = ("The tool needs the names of Warframe's items and relics to "
-                    "recognise what the reward screen shows. The button downloads "
-                    "them from Digital Extremes, the game's maker. It needs an "
-                    "internet connection.")
+            text = t("The tool needs the names of Warframe's items and relics to "
+                     "recognise what the reward screen shows. The button "
+                     "downloads them from Digital Extremes, the game's maker. It "
+                     "needs an internet connection.")
             if self._update_error:
-                text += (f" The last attempt failed: {self._update_error}. Check "
-                         f"the connection and press the button again.")
+                text += " " + t("The last attempt failed: {error}. Check the "
+                                "connection and press the button again.",
+                                error=self._update_error)
             card.show_state("todo", text)
-            self.download_btn.setText("Download game data")
+            self.download_btn.setText(t("Download game data"))
         self.download_btn.setEnabled(not running)
+
+    def _language_trouble(self) -> str:
+        """What a game in another language than English still lacks, or ""."""
+        code = gamelang.current(self.cfg).code
+        if code == gamelang.DEFAULT:
+            return ""
+        lacking = (gamelang.ocr_problem(code),
+                   localnames.missing_text(self.cfg, code))
+        return " ".join(f"{shown(text)}." for text in lacking if text)
+
+    def _show_program(self, check) -> None:
+        card = self.cards["program"]
+        if check.ok:
+            card.show_state("done", t("The bundled parts load, and the system "
+                                      "has what they borrow from it."))
+            return
+        card.show_state(
+            "todo" if check.state == "broken" else "note",
+            t("Something is missing: {detail}. \"wf doctor\" in a terminal "
+              "lists every part.", detail=shown(check.detail)),
+            word=None if check.state == "broken" else N_("Check"))
 
     def _show_input(self, check) -> None:
         card = self.cards["input"]
         state = check.state
         if state == "active":
-            card.show_state("done", "The tool can read the keyboard, so it hears "
-                            "your hotkey while Warframe is in front.")
+            card.show_state("done", t("The tool can read the keyboard, so it "
+                                      "hears your hotkey while Warframe is in "
+                                      "front."))
             card.rebuild(("input", state), lambda _layout: None)
         elif state == "pending":
-            card.show_state("todo", "You are in the \"input\" group, but this login "
-                            "session started before that. Log out of the desktop "
-                            "and log in again, once. Nothing else is needed.")
+            card.show_state("todo", t(
+                "You are in the \"input\" group, but this login session started "
+                "before that. Log out of the desktop and log in again, once. "
+                "Nothing else is needed."))
             card.rebuild(("input", state), lambda _layout: None)
         elif state == "missing":
             card.show_state(
-                "todo", "Linux only lets a program read raw key presses if your "
-                "user is in the \"input\" group. The tool needs that to hear the "
-                "hotkey while Warframe has the focus. That is a wide permission: "
-                "every program you run can then read all keystrokes. Run this "
-                "command once in a terminal, then log out of the desktop and log "
-                "in again:")
-            command = f"sudo usermod -aG input {shlex.quote(check.info['user'])}"
+                "todo", t(
+                    "Linux only lets a program read raw key presses if your "
+                    "user is in the \"input\" group. The tool needs that to hear "
+                    "the hotkey while Warframe has the focus. That is a wide "
+                    "permission: every program you run can then read all "
+                    "keystrokes. Run this command once in a terminal, then log "
+                    "out of the desktop and log in again:"))
+            command = readiness.input_group_command(shlex.quote(check.info["user"]))
             card.rebuild(("input", state, command),
                          lambda layout: self._command_row(layout, command))
         elif state == "no_evdev":
-            card.show_state("todo", "The Python package python-evdev is not "
-                            "installed, so the tool cannot read keys. ./install.sh "
-                            "installs it; so does the package manager (package "
-                            "name: python-evdev).")
+            card.show_state("todo", t(
+                "The bundled Python package evdev does not load, so the tool "
+                "cannot read keys. Unpack the archive again and run "
+                "./install.sh from it.")
+                if portable.active() else t(
+                "The Python package python-evdev is not installed, so the tool "
+                "cannot read keys. ./install.sh installs it; so does the package "
+                "manager (package name: python-evdev)."))
             card.rebuild(("input", state), lambda _layout: None)
         else:
-            card.show_state("todo", "No keyboard device can be read, although the "
-                            "\"input\" group is active. Is a keyboard connected? "
-                            "\"wf doctor\" in a terminal lists what the tool sees.")
+            card.show_state("todo", t(
+                "No keyboard device can be read, although the \"input\" group is "
+                "active. Is a keyboard connected? \"wf doctor\" in a terminal "
+                "lists what the tool sees."))
             card.rebuild(("input", state), lambda _layout: None)
 
     def _command_row(self, layout, command: str) -> None:
@@ -390,7 +447,7 @@ class SetupView(QWidget):
         label.setStyleSheet(f"font-family: {theme.MONO_FAMILY}; "
                             f"color: {theme.TEXT}; padding: {theme.px(0.3)}px;")
         row.addWidget(label)
-        copy = QPushButton("Copy")
+        copy = QPushButton(t("Copy"))
         copy.clicked.connect(lambda: QApplication.clipboard().setText(command))
         row.addWidget(copy)
         row.addStretch(1)
@@ -401,45 +458,52 @@ class SetupView(QWidget):
         key = check.info["key"]
         if check.ok:
             card.show_state(
-                "done", f"The hotkey is {key}. Press it on the reward screen while "
-                f"Warframe is in front. You can choose another key at any time.")
+                "done", t("The hotkey is {key}. Press it on the reward screen "
+                          "while Warframe is in front. You can choose another "
+                          "key at any time.", key=key))
         elif check.state == "unset":
             card.show_state(
-                "todo", "Choose the key you will press on Warframe's reward "
-                "screen, for example F8 or Pause. Pick one the game does not use. "
-                "Press the button, then the key.")
+                "todo", t("Choose the key you will press on Warframe's reward "
+                          "screen, for example F8 or Pause. Pick one the game "
+                          "does not use. Press the button, then the key."))
         elif check.state == "unknown":
             card.show_state(
-                "todo", f"\"{key}\" is not a key name the tool knows. Press the "
-                f"button and then the key, instead of typing it.")
+                "todo", t("\"{key}\" is not a key name the tool knows. Press the "
+                          "button and then the key, instead of typing it.",
+                          key=key))
         else:
-            card.show_state("todo", f"{key} is set, but it cannot be checked "
-                            "without python-evdev (see Keyboard access).")
+            card.show_state("todo", t(
+                "{key} is set, but it cannot be checked without python-evdev "
+                "(see Keyboard access).", key=key))
 
     def _show_log(self, check) -> None:
         card = self.cards["ee_log"]
         path = check.info["path"]
         if check.ok:
             card.show_state(
-                "done", f"Found, last written {check.info['when']}. With it the "
-                "tool knows which relics your squad opened.")
+                "done", t("Found, last written {when}. With it the tool knows "
+                          "which relics your squad opened.",
+                          when=check.info["when"]))
             card.rebuild(("ee_log", "found", str(path)),
                          lambda layout: self._path_row(layout, path))
             return
         found = list(check.info["found"])[:MAX_LOG_CHOICES]
         if found:
             card.show_state(
-                "note", "The game log is not where the settings say, but the tool "
-                "found it in your Steam libraries. Use it, and the tool knows "
-                "which relics your squad opened.", word="Found elsewhere")
+                "note", t("The game log is not where the settings say, but the "
+                          "tool found it in your Steam libraries. Use it, and "
+                          "the tool knows which relics your squad opened."),
+                word=N_("Found elsewhere"))
         else:
             card.show_state(
-                "note", "The tool did not find the game log at the path in the "
-                "settings (below). Warframe writes it when it runs, so start the "
-                "game once. If the game is not installed through Steam, or sits "
-                "in an unusual place, choose the file yourself. Without it the "
-                "tool still works, but it is less sure about the names.",
-                word="Not found")
+                "note", t(
+                    "The tool did not find the game log at the path in the "
+                    "settings (below). Warframe writes it when it runs, so start "
+                    "the game once. If the game is not installed through Steam, "
+                    "or sits in an unusual place, choose the file yourself. "
+                    "Without it the tool still works, but it is less sure about "
+                    "the names."),
+                word=N_("Not found"))
         card.rebuild(("ee_log", "missing", str(path), tuple(str(p) for p in found)),
                      lambda layout: self._log_choices(layout, found, path))
 
@@ -464,13 +528,13 @@ class SetupView(QWidget):
             name = ElidedLabel(str(candidate))
             name.setStyleSheet(f"font-family: {theme.MONO_FAMILY};")
             row.addWidget(name, 1)
-            use = QPushButton("Use this file")
+            use = QPushButton(t("Use this file"))
             use.setObjectName("Primary")
             use.clicked.connect(lambda _c=False, p=candidate: self._use_log(p))
             row.addWidget(use)
             layout.addLayout(row)
         row = QHBoxLayout()
-        choose = QPushButton("Choose file…")
+        choose = QPushButton(t("Choose file…"))
         choose.clicked.connect(lambda: self._choose_log(configured))
         row.addWidget(choose)
         row.addStretch(1)
@@ -481,7 +545,7 @@ class SetupView(QWidget):
         try:
             settings_io.save_value(self.cfg, "paths", "ee_log", str(path))
         except OSError as exc:
-            self._log_message.setText(f"Could not save: {exc}")
+            self._log_message.setText(t("Could not save: {error}", error=exc))
             self._log_message.setStyleSheet(f"color: {theme.BAD};")
             self._log_message.setVisible(True)
             return
@@ -490,8 +554,8 @@ class SetupView(QWidget):
     def _choose_log(self, configured: Path) -> None:
         start = configured.parent if configured.parent.is_dir() else Path.home()
         chosen = file_dialogs.open_file(
-            self, "Choose Warframe's EE.log", str(start),
-            "Log files (*.log);;All files (*)")
+            self, t("Choose Warframe's EE.log"), str(start),
+            t("Log files (*.log);;All files (*)"))
         if chosen:
             self._use_log(Path(chosen))
 
@@ -499,20 +563,23 @@ class SetupView(QWidget):
         card = self.cards["window"]
         if check.ok:
             card.show_state(
-                "done", f"Warframe is running and the tool finds its window "
-                f"({check.info['width']}x{check.info['height']}).")
+                "done", t("Warframe is running and the tool finds its window "
+                          "({width}x{height}).", width=check.info["width"],
+                          height=check.info["height"]))
         elif check.state == "absent":
-            card.show_state("note", "Start Warframe to check that the tool finds "
-                            "its window. This is only a check, nothing is needed here.",
-                            word="Not running")
+            card.show_state("note", t(
+                "Start Warframe to check that the tool finds its window. This "
+                "is only a check, nothing is needed here."),
+                word=N_("Not running"))
         elif check.state == "no_display":
-            card.show_state("note", "There is no X display, so the game window "
-                            "cannot be looked for. Warframe runs through XWayland "
-                            "on a Wayland desktop; if this stays, \"wf doctor\" "
-                            "tells more.", word="No display")
+            card.show_state("note", t(
+                "There is no X display, so the game window cannot be looked "
+                "for. Warframe runs through XWayland on a Wayland desktop; if "
+                "this stays, \"wf doctor\" tells more."), word=N_("No display"))
         else:
-            card.show_state("note", f"The game window could not be looked for: "
-                            f"{check.detail}")
+            card.show_state("note", t(
+                "The game window could not be looked for: {detail}",
+                detail=shown(check.detail)))
 
     def _show_reward_screen(self, hotkey) -> None:
         """What the last hotkey press read, and what to do if it read badly.
@@ -525,37 +592,43 @@ class SetupView(QWidget):
         screen = last_screen.current()
         if screen is None:
             key = hotkey.info["key"]
-            press = f"press {key}" if key else "press your hotkey"
+            press = (t("press {key}", key=key) if key
+                     else t("press your hotkey"))
             card.show_state(
-                "note", f"Do a relic run and {press} on the reward screen. The "
-                "tool reads it and shows here how many names it recognised. "
-                "Nothing needs setting up for this: calibrate only if the names "
-                "come out wrong, the default regions fit a 16:9 window.",
-                word="Waiting")
+                "note", t("Do a relic run and {press} on the reward screen. The "
+                          "tool reads it and shows here how many names it "
+                          "recognised. Nothing needs setting up for this: "
+                          "calibrate only if the names come out wrong, the "
+                          "default regions fit a 16:9 window.", press=press),
+                word=N_("Waiting"))
             card.rebuild(("reward", "none"), lambda _layout: None)
             return
         reading = screen.reading
-        age = last_screen.age_words(screen.age_seconds())
+        age = shown(last_screen.age_words(screen.age_seconds()))
         if not reading.bad:
             card.show_state(
-                "done", f"{reading.recognised} of {reading.total} names "
-                f"recognised ({age}). There is nothing to calibrate unless names "
-                "you can read on the reward screen come out wrong.")
+                "done", t("{recognised} of {total} names recognised ({age}). "
+                          "There is nothing to calibrate unless names you can "
+                          "read on the reward screen come out wrong.",
+                          recognised=reading.recognised, total=reading.total,
+                          age=age))
             card.rebuild(("reward", "good"), lambda _layout: None)
             return
-        what = ("The last reward screen could not be read"
+        what = (t("The last reward screen could not be read")
                 if reading.failed else
-                f"0 of {reading.total} names recognised on the last reward screen")
+                t("0 of {total} names recognised on the last reward screen",
+                  total=reading.total))
         card.show_state(
-            "todo", f"{what} ({age}). If it was a reward screen and you can read "
-            "the names on it, the tool is probably looking in the wrong place; "
-            "calibrating on this very screen takes one dragged box. If it was "
-            "not a reward screen, press the hotkey on one instead.",
-            word="Check")
+            "todo", t("{what} ({age}). If it was a reward screen and you can "
+                      "read the names on it, the tool is probably looking in "
+                      "the wrong place; calibrating on this very screen takes "
+                      "one dragged box. If it was not a reward screen, press "
+                      "the hotkey on one instead.", what=what, age=age),
+            word=N_("Check"))
 
         def build(layout) -> None:
             row = QHBoxLayout()
-            button = QPushButton("Calibrate with this screen")
+            button = QPushButton(t("Calibrate with this screen"))
             button.setObjectName("Primary")
             button.clicked.connect(lambda _checked=False: self.calibrate_requested.emit())
             row.addWidget(button)
@@ -575,15 +648,18 @@ class SetupView(QWidget):
         card = self.cards["inventory"]
         if check.state == "empty":
             card.show_state(
-                "note", "Import your inventory. Without it the tool does not know "
-                "what you already have, so it cannot say which reward you still "
-                "need. The Import page reads a recording or screenshots of your "
-                "inventory: Choose recording... or Choose folder...", word="Not yet")
-            label = "Import your inventory"
+                "note", t(
+                    "Import your inventory. Without it the tool does not know "
+                    "what you already have, so it cannot say which reward you "
+                    "still need. The Import page reads a recording or "
+                    "screenshots of your inventory: Choose recording... or "
+                    "Choose folder..."), word=N_("Not yet"))
+            label = t("Import your inventory")
         else:
             card.show_state(
-                "done", f"{check.detail}. A new import replaces these numbers.")
-            label = "Import again"
+                "done", t("{detail}. A new import replaces these numbers.",
+                          detail=shown(check.detail)))
+            label = t("Import again")
 
         def build(layout) -> None:
             row = QHBoxLayout()

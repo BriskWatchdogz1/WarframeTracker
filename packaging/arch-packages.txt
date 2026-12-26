@@ -3,6 +3,8 @@
 # python-numpy comes in as a dependency of python-opencv.
 tesseract
 tesseract-data-eng
+# Reads the reward screen of a game set to German.
+tesseract-data-deu
 python-opencv
 python-rapidfuzz
 pyside6

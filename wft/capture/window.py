@@ -20,6 +20,8 @@ import ctypes
 import ctypes.util
 from dataclasses import dataclass
 
+from wft.i18n import msg
+
 _x11 = ctypes.CDLL(ctypes.util.find_library("X11"))
 
 ZPIXMAP = 2
@@ -176,7 +178,8 @@ def placement(window: Window, display=None) -> Placement:
                                         ctypes.byref(child))
         _x11.XSync(display, 0)
         if not ok or _last_error:
-            raise CaptureError(f"XTranslateCoordinates failed for window 0x{window.xid:x}")
+            raise CaptureError(msg("XTranslateCoordinates failed for window 0x{window}",
+                                   window=f"{window.xid:x}"))
         return Placement(window.xid, x.value, y.value, window.width, window.height)
     finally:
         if own_display:
@@ -204,7 +207,7 @@ def pointer_position(display=None) -> tuple[int, int]:
                                 ctypes.byref(win_y), ctypes.byref(mask))
         _x11.XSync(display, 0)
         if not ok or _last_error:
-            raise CaptureError("XQueryPointer failed")
+            raise CaptureError(msg("XQueryPointer failed"))
         return root_x.value, root_y.value
     finally:
         if own_display:
@@ -241,7 +244,7 @@ class CaptureError(RuntimeError):
 def _open_display():
     display = _x11.XOpenDisplay(None)
     if not display:
-        raise CaptureError("cannot open X display (is DISPLAY set?)")
+        raise CaptureError(msg("cannot open X display (is DISPLAY set?)"))
     return display
 
 
@@ -360,9 +363,11 @@ def grab(window: Window, region: tuple[float, float, float, float] | None = None
         image = _x11.XGetImage(display, window.xid, x, y, width, height, ALL_PLANES, ZPIXMAP)
         _x11.XSync(display, 0)
         if not image or _last_error:
-            raise CaptureError(
-                f"XGetImage failed for window 0x{window.xid:x} "
-                f"at {x},{y} {width}x{height} (window is {window.width}x{window.height})")
+            raise CaptureError(msg(
+                "XGetImage failed for window 0x{window} at {x},{y} {width}x{height} "
+                "(window is {full_width}x{full_height})",
+                window=f"{window.xid:x}", x=x, y=y, width=width, height=height,
+                full_width=window.width, full_height=window.height))
 
         contents = image.contents
         data = ctypes.string_at(contents.data, contents.bytes_per_line * contents.height)

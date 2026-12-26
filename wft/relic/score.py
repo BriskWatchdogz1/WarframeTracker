@@ -23,6 +23,9 @@ import math
 from dataclasses import dataclass, field
 from enum import IntEnum
 
+from wft import gamelang
+from wft.i18n import N_, join, msg, shown
+
 
 class Tier(IntEnum):
     """Coarse buckets, ordered best first. Ties are broken inside a tier.
@@ -157,7 +160,13 @@ class Reward:
     raw_text: str                       # what OCR read
     part_unique: str | None = None      # what it was matched to
     name: str = ""
+    #: What the card, the banner and the overlay call it: the name the game
+    #: shows in its language, empty when that is `name`.
+    screen_name: str = ""
     item_name: str = ""
+    #: English item name -> the game's, for the items this reward names; empty
+    #: with an English game. The log keeps the English ones.
+    screen_names: dict[str, str] = field(default_factory=dict)
     ducats: int | None = None
     #: The platinum price the card shows, None while none is known. Set by
     #: `wft.market.reward_prices.ranked_with` only.
@@ -191,6 +200,21 @@ class Reward:
 
     tier: Tier = Tier.JUNK
     reasons: list[str] = field(default_factory=list)
+
+    @property
+    def shown_name(self) -> str:
+        return self.screen_name or self.name
+
+    @property
+    def shown_item_name(self) -> str:
+        return self.screen_names.get(self.item_name, self.item_name)
+
+    def shown_text(self, text: str) -> str:
+        """A reason with its item names as the game shows them."""
+        for english, shown in sorted(self.screen_names.items(),
+                                     key=lambda pair: -len(pair[0])):
+            text = text.replace(english, shown)
+        return text
 
     @property
     def copies_wanted(self) -> int:
@@ -283,15 +307,15 @@ def classify(reward: Reward) -> Reward:
         # resolves to a part. Naming it beats reporting a recognition failure.
         if looks_like_forma(reward.raw_text):
             reward.tier = Tier.JUNK
-            reward.reasons.append("Forma")
+            reward.reasons.append(N_("Forma"))
         else:
             reward.tier = Tier.JUNK
-            reward.reasons.append("not recognised")
+            reward.reasons.append(N_("not recognised"))
         return reward
 
     if is_forma(reward):
         reward.tier = Tier.JUNK
-        reward.reasons.append("Forma")
+        reward.reasons.append(N_("Forma"))
         return reward
 
     partial = 0 < reward.set_owned < reward.set_total
@@ -305,53 +329,66 @@ def classify(reward: Reward) -> Reward:
             "scarce": Tier.MISSING_SCARCE,
         }.get(reward.reach, Tier.MISSING_FARMABLE)
 
-        reward.reasons.append("missing")
+        reward.reasons.append(N_("missing"))
         if reward.owned_count > 0 and reward.copies_wanted > 1:
             reward.reasons.append(
-                f"owned {reward.owned_count}/{reward.copies_wanted}")
+                msg("owned {count}/{wanted}", count=reward.owned_count,
+                    wanted=reward.copies_wanted))
         if reward.chain_wants and reward.keep_needed > reward.count_needed:
             reward.reasons.append(
-                f"{reward.chain_wants[0]} wants {reward.keep_needed}"
+                msg("{item} wants {count}", item=reward.chain_wants[0],
+                    count=reward.keep_needed)
                 if reward.item_built == 0 else
-                f"needed for {reward.chain_wants[0]}")
+                msg("needed for {item}", item=reward.chain_wants[0]))
         if reward.item_built > 0 and reward.still_needed_for:
             # Built already, but another recipe eats it — keep, and say why.
-            reward.reasons.append(f"needed for {reward.still_needed_for[0]}")
+            reward.reasons.append(
+                msg("needed for {item}", item=reward.still_needed_for[0]))
         if reward.completes_set:
-            reward.reasons.append(f"completes the set ({reward.set_total} parts)")
+            reward.reasons.append(
+                msg("completes the set ({total} parts)",
+                    total=reward.set_total))
         elif partial:
-            reward.reasons.append(f"{reward.set_owned}/{reward.set_total} parts")
+            reward.reasons.append(msg("{owned}/{total} parts",
+                                      owned=reward.set_owned,
+                                      total=reward.set_total))
         if reward.item_mastered:
             # Said out loud because it changes what the pick is *for*: no
             # mastery points left to earn, so finishing the set is worth
             # something only as a set to sell.
-            reward.reasons.append("already mastered")
+            reward.reasons.append(N_("already mastered"))
         if reward.reach == "unreachable":
-            reward.reasons.append("no relic drops it and you hold none")
+            reward.reasons.append(N_("no relic drops it and you hold none"))
         elif reward.reach == "scarce":
             if reward.own_chance >= FAINT_CHANCE:
                 reward.reasons.append(
-                    f"scarce — your relics give ~{reward.own_chance:.0%}")
+                    msg("scarce — your relics give ~{chance:.0%}",
+                        chance=reward.own_chance))
             else:
                 reward.reasons.append(
-                    f"scarce — {reward.active_relics} relic still drops it")
+                    msg("scarce — {count} relic still drops it",
+                        count=reward.active_relics))
         elif reward.reach == "unknown":
-            reward.reasons.append("vault status unknown")
+            reward.reasons.append(N_("vault status unknown"))
     else:
         # Say which of the two reasons applies. "already built" is the one the
         # game cannot tell the player, so it is worth spelling out.
         if reward.owned_count > 0:
-            headline_reason = "owned"
+            headline_reason = N_("owned")
             if reward.copies_wanted > 1:
-                headline_reason = f"owned {reward.owned_count}/{reward.copies_wanted}"
+                headline_reason = msg("owned {count}/{wanted}",
+                                      count=reward.owned_count,
+                                      wanted=reward.copies_wanted)
             elif reward.owned_count > 1:
-                headline_reason = f"owned x{reward.owned_count}"
+                headline_reason = msg("owned x{count}", count=reward.owned_count)
         else:
-            headline_reason = f"{reward.item_name} already built"
+            headline_reason = msg("{item} already built", item=reward.item_name)
 
         if reward.ducats and reward.ducats >= DUCAT_THRESHOLD:
             reward.tier = Tier.OWNED_VALUABLE
-            reward.reasons.append(f"{headline_reason}, {reward.ducats} ducats")
+            reward.reasons.append(msg("{reason}, {ducats} ducats",
+                                      reason=headline_reason,
+                                      ducats=reward.ducats))
         else:
             reward.tier = Tier.OWNED
             reward.reasons.append(headline_reason)
@@ -473,6 +510,15 @@ class Verdict:
     order: RankingOrder = DEFAULT_ORDER
 
     @property
+    def shown_headline(self) -> str:
+        """`headline` as the interface says it, in its language and with the
+        names as the game shows them. The log keeps `headline`, which is
+        English."""
+        return shown(headline_for(
+            self.best, self.alternative, lambda r: r.shown_name,
+            lambda r, text: r.shown_text(shown(text))))
+
+    @property
     def uncertain(self) -> bool:
         return any(r.part_unique is None for r in self.rewards)
 
@@ -535,24 +581,33 @@ def rank(rewards: list[Reward], order: RankingOrder | None = None) -> Verdict:
         if candidates:
             alternative = max(candidates, key=lambda r: r.ducats or 0)
 
-    if best is None:
-        headline = "nothing recognised"
-    elif best.tier is Tier.JUNK:
-        headline = "nothing worth taking"
-    else:
-        headline = f"{best.name} — {', '.join(best.reasons)}"
-        if alternative is not None:
-            headline += f"   (or {alternative.name} for {alternative.ducats} ducats)"
-
     return Verdict(
         rewards=sorted(scored, key=lambda r: r.position),
-        best=best, alternative=alternative, headline=headline, order=order,
+        best=best, alternative=alternative,
+        headline=headline_for(best, alternative, lambda r: r.name), order=order,
     )
+
+
+def headline_for(best: Reward | None, alternative: Reward | None, name_of,
+                 reason_of=lambda _reward, text: text) -> str:
+    """The one line for a decision, with `name_of` naming a reward."""
+    if best is None:
+        return N_("nothing recognised")
+    if best.tier is Tier.JUNK:
+        return N_("nothing worth taking")
+    headline = msg("{name} — {reason}", name=name_of(best),
+                   reason=reason_of(best, join(", ", best.reasons)))
+    if alternative is not None:
+        headline = msg("{headline}   (or {name} for {ducats} ducats)",
+                       headline=headline, name=name_of(alternative),
+                       ducats=alternative.ducats)
+    return headline
 
 
 def load_reward(connection, part_unique: str, position: int, raw_text: str,
                 confidence: float = 1.0,
-                retained: dict[str, int] | None = None) -> Reward:
+                retained: dict[str, int] | None = None,
+                language: str = "en") -> Reward:
     """Fill a Reward from the database.
 
     Everything goes through `wft.data.db`, which resolves the alias group. A
@@ -576,8 +631,10 @@ def load_reward(connection, part_unique: str, position: int, raw_text: str,
     built = dbq.item_built(connection, item_unique) if item_unique else 0
     # A consumer only counts while it still wants copies: Aklex Prime
     # needs two Lex Primes, and with three built the Lex is not owed to it.
-    consumers = ([r["name"] for r in dbq.needed_as_ingredient(connection, item_unique)]
-                 if item_unique and built > 0
+    above = (dbq.needed_as_ingredient(connection, item_unique)
+             if item_unique else [])
+    consumers = ([r["name"] for r in above]
+                 if built > 0 and above
                  and dbq.copies_still_wanted(connection, item_unique) > 0 else [])
     # Named short rather than counted short, and shortened against the item's
     # own name: "Systems" is what a person looks for on the next screen,
@@ -587,18 +644,34 @@ def load_reward(connection, part_unique: str, position: int, raw_text: str,
     missing = tuple(
         (piece["name"].removeprefix(item_label).strip() or piece["name"])
         for piece, _lacking in short)
+    # The game's names for what the card says. Nothing is asked with English.
+    screen_names: dict[str, str] = {}
+    if language != gamelang.DEFAULT and item_unique:
+        for unique, english in [(item_unique, item_label),
+                                *((r["unique_name"], r["name"]) for r in above)]:
+            screen_names[english] = dbq.display_name(connection, unique,
+                                                     language, english)
+        shown_item = screen_names.get(item_label, item_label)
+        missing = tuple(
+            dbq.display_name(connection, piece["unique_name"], language,
+                             piece["name"]).removeprefix(shown_item).strip(" :")
+            or piece["name"] for piece, _lacking in short)
 
     return Reward(
         position=position, raw_text=raw_text, part_unique=part_unique,
         name=row["name"], item_name=row["item_name"] or "",
+        screen_name=("" if language == "en" else
+                     dbq.display_name(connection, part_unique, language,
+                                      row["name"])),
         ducats=dbq.ducats(connection, part_unique),
         rarity=dbq.best_rarity(connection, part_unique),
         reach=reach, active_relics=active, own_chance=own_chance,
         owned_count=dbq.owned_count(connection, part_unique),
         count_needed=row["count_needed"] if "count_needed" in row.keys() else 1,
         keep_needed=keep,
-        chain_wants=([r["name"] for r in dbq.needed_as_ingredient(connection, item_unique)]
+        chain_wants=([r["name"] for r in above]
                      if item_unique and keep > int(row["count_needed"] or 1) else []),
+        screen_names=screen_names,
         item_built=built, still_needed_for=consumers,
         set_owned=held, set_total=total, set_missing=missing,
         match_confidence=confidence,

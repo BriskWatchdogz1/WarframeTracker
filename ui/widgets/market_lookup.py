@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QLabel, QPushButton, QSizePolicy, QWidget
 
 from ui import theme
 from ui.widgets.filter_chips import Flow
+from wft.i18n import error_text, join, msg, shown, t, tn
 
 
 class _LookupFlow(Flow):
@@ -88,21 +89,27 @@ class MarketLookup:
             else:
                 older += 1
         if not (current or older or old_version):
-            return "warframe.market has not been asked yet."
+            return t("warframe.market has not been asked yet.")
         said = []
         if current:
-            said.append("Prices from warframe.market, checked "
-                        f"{trading.date_span(current)}.")
+            said.append(t("Prices from warframe.market, checked {dates}.",
+                          dates=trading.date_span(current)))
         # The rest is named as well: the Trading pages show it with its age, the
         # Ducats page shows a dash for it.
         if older:
-            said.append(f"{older} price(s) here are older than "
-                        f"{market.hours_words(hours)}."
-                        if current or old_version else
-                        f"No price here is newer than {market.hours_words(hours)}.")
+            said.append(
+                tn("{n} price(s) here are older than {age}.",
+                   "{n} price(s) here are older than {age}.", older,
+                   age=market.hours_words(hours))
+                if current or old_version else
+                t("No price here is newer than {age}.",
+                  age=market.hours_words(hours)))
         if old_version:
-            said.append(f"{old_version} price(s) here were stored by an older "
-                        "version of the tracker; a lookup asks for them again.")
+            said.append(tn(
+                "{n} price(s) here were stored by an older version of the "
+                "tracker; a lookup asks for them again.",
+                "{n} price(s) here were stored by an older version of the "
+                "tracker; a lookup asks for them again.", old_version))
         return " ".join(said)
 
     def _lookup_plan(self, uniques: list[str], max_age_hours: float | None = None):
@@ -125,15 +132,16 @@ class MarketLookup:
         hours = market.pause_hours(getattr(self, "cfg", None))
         if not market.paused(self.conn, hours):
             return ""
-        return ("Refreshing is paused: warframe.market refused a request less "
-                f"than {market.hours_words(hours)} ago.")
+        return msg("Refreshing is paused: warframe.market refused a request "
+                   "less than {age} ago.",
+                   age=market.hours_words(hours, dative=True))
 
     @staticmethod
     def _cost(plan) -> str:
         """What the pending requests of a plan take, for a tooltip."""
         count = len(plan.pending)
-        return (f"{count} request(s) at two a second — about "
-                f"{max(1, round(count * 0.5))} second(s).")
+        return t("{count} request(s) at two a second — about {seconds} "
+                 "second(s).", count=count, seconds=max(1, round(count * 0.5)))
 
     @staticmethod
     def _list_first(plan) -> str:
@@ -143,20 +151,21 @@ class MarketLookup:
         # The parts the stored item list does not know: the list is asked for
         # once first, and a part it still lacks then is not traded there and
         # costs no request.
-        return (f" First fetches warframe.market's item list once: "
-                f"{len(plan.unknown)} part(s) are not in the stored one.")
+        return " " + tn(
+            "First fetches warframe.market's item list once: {n} part(s) are "
+            "not in the stored one.",
+            "First fetches warframe.market's item list once: {n} part(s) are "
+            "not in the stored one.", len(plan.unknown))
 
-    def _except_older(self, plan, max_age_hours: float) -> str:
-        """The tooltip's exception from "is not asked again", or "": the recent
-        prices an older version stored, which this plan asks for all the same."""
+    def _older_count(self, plan, max_age_hours: float) -> int:
+        """The recent prices an older version stored, which this plan asks for
+        although a recent price "is not asked again"."""
         from wft.market import client as market
 
-        count = sum(market.is_from_older_version(
-                        self.conn, market.slug_for(self.conn, unique), max_age_hours)
-                    for unique in plan.pending
-                    if plan.states[unique] == market.ASK)
-        return (f", except {count} that an older version of the tracker stored"
-                if count else "")
+        return sum(market.is_from_older_version(
+                       self.conn, market.slug_for(self.conn, unique), max_age_hours)
+                   for unique in plan.pending
+                   if plan.states[unique] == market.ASK)
 
     def _market_row(self, uniques: list[str], key: str) -> QWidget:
         """The two lookup buttons and what they will cost, for one section.
@@ -191,15 +200,20 @@ class MarketLookup:
         plan = self._lookup_plan(uniques, max_age)
         pending = plan.pending
         button = QPushButton(
-            f"Look up platinum prices ({len(pending)})" if pending
-            else "Platinum prices are current")
+            t("Look up platinum prices ({count})", count=len(pending)) if pending
+            else t("Platinum prices are current"))
         button.setEnabled(bool(pending))
         if pending:
-            button.setToolTip(
-                f"{self._cost(plan)} Prices fetched in the last "
-                f"{market.hours_words(max_age)} are not asked again"
-                f"{self._except_older(plan, max_age)}."
-                f"{self._list_first(plan)}")
+            older = self._older_count(plan, max_age)
+            age = market.hours_words(max_age, dative=True)
+            said = (t("{cost} Prices fetched in the last {age} are not asked "
+                      "again, except {count} that an older version of the "
+                      "tracker stored.",
+                      cost=self._cost(plan), age=age, count=older)
+                    if older else
+                    t("{cost} Prices fetched in the last {age} are not asked "
+                      "again.", cost=self._cost(plan), age=age))
+            button.setToolTip(said + self._list_first(plan))
         button.clicked.connect(
             lambda: self._fetch_prices(pending, key, max_age))
         return button
@@ -212,21 +226,29 @@ class MarketLookup:
         min_age = market.refresh_min_age(getattr(self, "cfg", None))
         plan = self._lookup_plan(uniques, min_age)
         pending, refusal = plan.pending, self._refusal()
-        button = QPushButton(f"Refresh all prices ({len(pending)})")
+        button = QPushButton(t("Refresh all prices ({count})",
+                               count=len(pending)))
         button.setEnabled(bool(pending) and not refusal)
         if refusal:
-            tip = refusal
+            tip = shown(refusal)
         elif pending:
-            tip = (f"{self._cost(plan)} Asks again although a price counts as "
-                   f"current for {market.hours_words(self._price_max_age())}; "
-                   f"one checked less than {market.hours_words(min_age)} ago "
-                   f"is left alone{self._except_older(plan, min_age)}."
-                   f"{self._list_first(plan)}")
+            older = self._older_count(plan, min_age)
+            values = dict(cost=self._cost(plan),
+                          age=market.hours_words(self._price_max_age()),
+                          recent=market.hours_words(min_age, dative=True))
+            tip = (t("{cost} Asks again although a price counts as current for "
+                     "{age}; one checked less than {recent} ago is left alone, "
+                     "except {count} that an older version of the tracker "
+                     "stored.", count=older, **values)
+                   if older else
+                   t("{cost} Asks again although a price counts as current for "
+                     "{age}; one checked less than {recent} ago is left alone.",
+                     **values)) + self._list_first(plan)
         elif market.CURRENT in plan.states.values():
-            tip = ("Every price here was checked less than "
-                   f"{market.hours_words(min_age)} ago.")
+            tip = t("Every price here was checked less than {age} ago.",
+                    age=market.hours_words(min_age, dative=True))
         else:
-            tip = "Nothing here is traded on warframe.market."
+            tip = t("Nothing here is traded on warframe.market.")
         button.setToolTip(tip)
         button.clicked.connect(
             lambda: self._fetch_prices(pending, key, min_age, again=True))
@@ -271,8 +293,8 @@ class MarketLookup:
                 return False
             refusal = self._refusal() if again else ""
             if not refusal and market.last_refusal() != refused_before:
-                refusal = ("Stopped: warframe.market refused a request in the "
-                           "meantime.")
+                refusal = msg("Stopped: warframe.market refused a request in "
+                              "the meantime.")
             if refusal:
                 raise market.MarketRefused(refusal)
             return True
@@ -288,7 +310,7 @@ class MarketLookup:
         # As wide as before: a narrower button would move to another line of the
         # row, away from the pointer that may want to stop it.
         button.setMinimumWidth(button.sizeHint().width())
-        button.setText("Stop")
+        button.setText(t("Stop"))
         button.clicked.disconnect()
         button.clicked.connect(self.stop_fetching)
         failure = ""
@@ -297,32 +319,34 @@ class MarketLookup:
             # the second plan asks for prices only. A part still missing from
             # it is not traded there and is left out of the requests.
             if self._lookup_plan(uniques, max_age_hours).catalogue:
-                note.setText("Fetching the market's item list…")
+                note.setText(t("Fetching the market's item list…"))
                 if may_ask():
                     market.refresh_catalogue(self.conn)
                     uniques = self._lookup_plan(uniques, max_age_hours).pending
             for done, unique in enumerate(uniques, start=1):
-                note.setText(
-                    f"Asking warframe.market… {done} of {len(uniques)}")
+                note.setText(t("Asking warframe.market… {done} of {total}",
+                               done=done, total=len(uniques)))
                 if not may_ask():
                     break
                 market.price_for(self.conn, unique, fetch=True,
                                  max_age_hours=max_age_hours)
         except market.MarketError as exc:
-            failure = str(exc)
+            failure = error_text(exc)
             if isinstance(exc, market.MarketRefused) and exc.code is not None:
                 hours = market.pause_hours(getattr(self, "cfg", None))
-                failure += f" No refresh for {market.hours_words(hours)}."
+                failure = join(" ", [failure, msg("No refresh for {age}.",
+                                                  age=market.hours_words(hours))])
         except Exception as exc:  # noqa: BLE001 - the buttons must come back
             import traceback
 
             traceback.print_exc()
-            failure = f"The lookup failed: {type(exc).__name__}: {exc}"
+            failure = t("The lookup failed: {kind}: {error}",
+                        kind=type(exc).__name__, error=error_text(exc))
         # Whatever was fetched before a failure is already stored, so the page
         # is rebuilt either way and the message survives it.
         self.refresh()
         if failure:
-            self._market_widgets[key].note.setText(failure)
+            self._market_widgets[key].note.setText(shown(failure))
         if failure or self._stop_fetch:
             self._hold_buttons()
 

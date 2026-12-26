@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Build GUIDE.pdf from docs/GUIDE.md (and PATCHNOTES.pdf from PATCHNOTES.md).
+"""Build GUIDE.pdf from docs/GUIDE.md (and PATCHNOTES.pdf from PATCHNOTES.md),
+and the German pair from docs/GUIDE.de.md and PATCHNOTES.de.md (`--lang de`).
 
     packaging/build_guide.py [--source docs/GUIDE.md] [--out GUIDE.pdf]
                              [--stamp TEXT] [--engine auto|webengine|textdoc]
-                             [--no-contents]
+                             [--no-contents] [--lang en|de]
 
 Release-build tool, not part of the release archive: the recipient gets the PDF,
 not the means to make it. Needs `python-markdown` and PySide6 (with
@@ -38,6 +39,9 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+#: The heading of the contents list, by the language of the document.
+CONTENTS_TITLE = {"en": "Contents", "de": "Inhalt"}
 
 #: How long QtWebEngine may take to print before the fallback is used.
 WEBENGINE_TIMEOUT_S = 90
@@ -85,12 +89,43 @@ hr { border: 0; border-top: 0.6pt solid #b8bec9; margin: 12pt 0; }
        border: 0.6pt solid #d3d7df; break-inside: avoid; }
 .toc-title { font-weight: bold; margin: 0 0 3pt 0; }
 .toc ul { list-style: none; padding-left: 0; margin: 0; }
+/* Two columns: in one the list was longer than a page, and the box, which is
+   not to be split, left a page with nothing but its title. */
+.toc > ul { columns: 2; column-gap: 18pt; }
+.toc > ul > li { break-inside: avoid; }
 .toc ul ul { padding-left: 14pt; }
 .toc li { margin: 1pt 0; }
 """
 
 
-def markdown_to_html(source: Path, stamp: str = "", contents: bool = True) -> str:
+#: A page cut into tags, code (whose dates are file names and commands) and the
+#: prose between them.
+_PIECES = re.compile(r"(<pre\b.*?</pre>|<code\b.*?</code>|<[^>]+>)", re.S)
+_ISO_DATE = re.compile(r"(?<![\w-])\d{4}-\d\d-\d\d(?![\w-])")
+
+
+def dates_of(body: str, language: str) -> str:
+    """The dates of the prose in the order of `language`, as the interface
+    writes them (`wft.i18n.dated`): a German page says 26.12.2026 in its stamp
+    and in the headings of the patch notes. Code and tags stay as they are."""
+    if language == "en":
+        return body
+    sys.path.insert(0, str(ROOT))
+    from wft import i18n
+    saved = i18n.active()
+    i18n.activate(language)
+    try:
+        pieces = _PIECES.split(body)
+        for index in range(0, len(pieces), 2):
+            pieces[index] = _ISO_DATE.sub(
+                lambda match: str(i18n.shown(i18n.dated(match.group(0)))), pieces[index])
+        return "".join(pieces)
+    finally:
+        i18n.activate(saved)
+
+
+def markdown_to_html(source: Path, stamp: str = "", contents: bool = True,
+                     language: str = "en") -> str:
     """The guide as one HTML page with the print stylesheet and a contents list.
 
     `contents=False` leaves the list out, for a short page such as the patch
@@ -119,7 +154,8 @@ def markdown_to_html(source: Path, stamp: str = "", contents: bool = True) -> st
     # which the repository's own page would show as the literal text.
     first_chapter = body.find("<h2")
     if contents and first_chapter >= 0:
-        toc = ('<div class="toc"><p class="toc-title">Contents</p>' + converter.toc
+        toc = (f'<div class="toc"><p class="toc-title">{CONTENTS_TITLE[language]}</p>'
+               + converter.toc
                + "</div>")
         body = body[:first_chapter] + toc + body[first_chapter:]
     if stamp:
@@ -131,9 +167,11 @@ def markdown_to_html(source: Path, stamp: str = "", contents: bool = True) -> st
     body = re.sub(r'<a href="(?![a-z][a-z0-9+.-]*:|#)[^"]*">(.*?)</a>', r"\1",
                   body, flags=re.S)
 
+    body = dates_of(body, language)
+
     title = re.search(r"^#\s+(.+)$", text, re.MULTILINE)
     heading = html.escape(title.group(1) if title else "Guide")
-    return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+    return (f"<!doctype html><html lang=\"{language}\"><head><meta charset=\"utf-8\">"
             f"<title>{heading}</title><style>{PRINT_CSS}</style></head>"
             f"<body>{body}</body></html>")
 
@@ -302,11 +340,11 @@ def _fit_pictures(document, width: int) -> None:
 
 
 def build(source: Path, out: Path, stamp: str = "", engine: str = "auto",
-          contents: bool = True) -> str:
+          contents: bool = True, language: str = "en") -> str:
     """Make `out` from `source`. Returns the engine that printed it."""
     source = Path(source).resolve()
     out = Path(out).resolve()
-    page = markdown_to_html(source, stamp, contents)
+    page = markdown_to_html(source, stamp, contents, language)
     missing = missing_pictures(page, source.parent)
     if missing:
         raise SystemExit(f"{source.name} names pictures that are not there: "
@@ -353,9 +391,12 @@ def main(argv=None) -> int:
                         default="auto")
     parser.add_argument("--no-contents", action="store_true",
                         help="no contents list (for a short page such as the patch notes)")
+    parser.add_argument("--lang", choices=sorted(CONTENTS_TITLE), default="en",
+                        help="the language of the document: its contents heading "
+                             "and its HTML lang")
     args = parser.parse_args(argv)
     used = build(args.source, args.out, args.stamp, args.engine,
-                 contents=not args.no_contents)
+                 contents=not args.no_contents, language=args.lang)
     print(f"{args.out} ({args.out.stat().st_size / 1024:.0f} KiB) made with {used}")
     return 0
 

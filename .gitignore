@@ -53,8 +53,10 @@ docs/_raw-*
 # Release tarballs built by packaging/make-release.sh
 /dist/
 
-# The guide's pictures (packaging/guide_shots.py) and both PDFs
+# The guides' pictures (packaging/guide_shots.py) and the PDFs
 # (packaging/build_guide.py) are made for each release from the reference
 # data of the machine that builds it, which changes with every game update.
 /GUIDE.pdf
+/GUIDE.de.pdf
 /PATCHNOTES.pdf
+/PATCHNOTES.de.pdf

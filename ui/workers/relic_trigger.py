@@ -18,6 +18,9 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from wft import gamelang
+from wft.data import localnames
+from wft.i18n import msg, error_text
 from wft.paths import tilde
 from wft.relic.score import Verdict
 
@@ -52,6 +55,8 @@ class TriggerResult:
     #: "the same screen read again" from a new one by this and the rewards
     #: (`ui.views.relic_panel.same_screen`); tests set it.
     read_at: float = field(default_factory=time.time)
+    #: The game's language the screen was read in (`wft.gamelang`).
+    language: str = "en"
     #: The platinum prices of the rewards, by `part_unique`
     #: (`wft.market.reward_prices.RewardPrice`), or None for no price lines. Set
     #: by the Rewards page and replaced with every answer of its lookup.
@@ -70,10 +75,12 @@ def run_trigger(cfg, report=lambda _msg: None) -> TriggerResult:
     from wft.relic import eelog, match as M, regions as R, score as S
 
     R.load_overrides(cfg)
+    language = gamelang.current(cfg).code
     window_class = str(cfg.get("game.window_class", ""))
     game = cap.find_game(window_class) if window_class else None
     if game is None:
-        return TriggerResult(None, f"Game window not found (class {window_class!r}).", 0)
+        return TriggerResult(None, msg("Game window not found (class {name}).",
+                                       name=repr(window_class)), 0)
 
     reward_count = int(cfg.get("game.reward_count", 4) or 4)
     reward_count = max(2, min(4, reward_count))
@@ -98,7 +105,8 @@ def run_trigger(cfg, report=lambda _msg: None) -> TriggerResult:
     # missing log, a different install or a first run after launch costs
     # accuracy and nothing else.
     opened = eelog.read(str(cfg.get("paths.ee_log", "")))
-    candidates = M.candidates_for_relics(connection, opened.unique_names)
+    candidates = M.candidates_for_relics(connection, opened.unique_names,
+                                         language)
     narrowed = bool(candidates)
     if candidates:
         names = ", ".join(
@@ -107,7 +115,7 @@ def run_trigger(cfg, report=lambda _msg: None) -> TriggerResult:
                 % ",".join("?" * len(opened.unique_names)), opened.unique_names))
         report(f"relics in play: {names}  ({len(candidates)} candidates)")
     else:
-        candidates = M.all_prime_parts(connection)
+        candidates = M.all_prime_parts(connection, language)
         report(f"no relics in the log — matching against "
                f"{len(candidates)} prime parts")
 
@@ -117,13 +125,14 @@ def run_trigger(cfg, report=lambda _msg: None) -> TriggerResult:
         result = _read_and_rank(
             cfg, connection, candidates, reward_count, report,
             grab=lambda region: cap.to_image(cap.grab(game, region.as_tuple())),
-            opened=opened.unique_names, narrowed=narrowed)
+            opened=opened.unique_names, narrowed=narrowed, language=language)
     except Exception as exc:  # noqa: BLE001 - kept, then raised as before
         # A reading that crashed is the RESCAN case too, and its picture is the
         # one worth calibrating on.
         if screen is not None:
             last_screen.remember(
-                _as_bgr(screen), TriggerResult(None, str(exc), reward_count))
+                _as_bgr(screen),
+                TriggerResult(None, error_text(exc), reward_count))
         raise
     if screen is not None:
         # With the reading, so a reader of the store sees the picture and what
@@ -131,7 +140,10 @@ def run_trigger(cfg, report=lambda _msg: None) -> TriggerResult:
         last_screen.remember(_as_bgr(screen), result)
     result.kept_picture = kept
     result.placement, result.header_mask = where, header_mask
-    result.own_relic = eelog.own_relic(str(cfg.get("paths.ee_log", "")))
+    if not eelog.reads_dialogs(language):
+        report(f"the game's log is {gamelang.of(language).label}, its dialog "
+               f"sentences are not known yet: your relic comes from the loader line")
+    result.own_relic = eelog.own_relic(str(cfg.get("paths.ee_log", "")), language)
     return result
 
 
@@ -225,6 +237,7 @@ def run_on_image(cfg, frame, report=lambda _msg: None,
     from wft.relic import eelog, match as M, regions as R
 
     R.load_overrides(cfg)
+    language = gamelang.current(cfg).code
     # After the config, not before it: `load_overrides` replaces the module
     # constants wholesale, so values set by a caller beforehand were silently
     # thrown away — which made the calibration test measure the old regions
@@ -244,9 +257,10 @@ def run_on_image(cfg, frame, report=lambda _msg: None,
     candidates = None
     if use_log:
         opened = eelog.read(str(cfg.get("paths.ee_log", "")))
-        candidates = M.candidates_for_relics(connection, opened.unique_names)
+        candidates = M.candidates_for_relics(connection, opened.unique_names,
+                                             language)
     narrowed = bool(candidates)
-    candidates = candidates or M.all_prime_parts(connection)
+    candidates = candidates or M.all_prime_parts(connection, language)
 
     height, width = frame.shape[:2]
 
@@ -256,7 +270,7 @@ def run_on_image(cfg, frame, report=lambda _msg: None,
                      int(x * width):int((x + region_width) * width)]
 
     return _read_and_rank(cfg, connection, candidates, reward_count, report,
-                          grab=crop, narrowed=narrowed)
+                          grab=crop, narrowed=narrowed, language=language)
 
 
 #: Squad sizes to try, most common first. A four-player squad is the usual
@@ -265,7 +279,7 @@ REWARD_COUNTS = (4, 3, 2)
 
 
 def _read_and_rank(cfg, connection, candidates, reward_count, report, grab,
-                   opened=(), narrowed=False):
+                   opened=(), narrowed=False, language=gamelang.DEFAULT):
     """Read the reward row through `grab`, match the names, rank them.
 
     The row is centred, so three rewards do not sit where four would: reading a
@@ -294,16 +308,30 @@ def _read_and_rank(cfg, connection, candidates, reward_count, report, grab,
     # are real, legible and absent from that list. None when the log narrowed
     # nothing — the candidates already are every prime part, and matching each
     # tile against the same list twice would answer the same question twice.
-    wide = M.all_prime_parts(connection) if narrowed else None
+    wide = M.all_prime_parts(connection, language) if narrowed else None
+
+    # A game in another language is read with that language's data, and against
+    # the names its screen shows; without either a reading would only come out
+    # as nothing recognised, so it says why instead.
+    if language != gamelang.DEFAULT:
+        problem = gamelang.ocr_problem(language)
+        if problem:
+            connection.close()
+            return TriggerResult(None, problem, reward_count, language=language)
+        missing = localnames.missing_text(cfg, language)
+        if missing:
+            report(f"  {missing}; matching against the English names")
 
     attempts: list[tuple[int, int, list]] = []
     try:
-        with E.Engine(psm=E.PSM_BLOCK) as engine, \
-                _ReadAhead(counts, engine, grab, candidates, wide) as ahead:
+        with E.Engine(gamelang.of(language).tesseract,
+                      psm=E.PSM_BLOCK) as engine, \
+                _ReadAhead(counts, engine, grab, candidates, wide,
+                           language) as ahead:
             for attempt in counts:
                 rewards, clean = _read_at(attempt, engine, grab, candidates,
                                           connection, report, wide,
-                                          ahead.tiles(attempt))
+                                          ahead.tiles(attempt), language)
                 attempts.append((attempt, clean, rewards))
                 # Every tile read as a name; nothing to gain by trying a layout
                 # that fits fewer of them.
@@ -311,9 +339,11 @@ def _read_and_rank(cfg, connection, candidates, reward_count, report, grab,
                     break
             rewards = pick_layout(attempts)
     except E.OcrUnavailable as exc:
-        return TriggerResult(None, str(exc), reward_count)
+        return TriggerResult(None, error_text(exc), reward_count,
+                             language=language)
     except cap.CaptureError as exc:
-        return TriggerResult(None, str(exc), reward_count)
+        return TriggerResult(None, error_text(exc), reward_count,
+                             language=language)
     finally:
         connection.close()
 
@@ -321,7 +351,8 @@ def _read_and_rank(cfg, connection, candidates, reward_count, report, grab,
     # is in force for the next one.
     verdict = S.rank(rewards, S.order_from_config(cfg))
     report(f"  {verdict.headline}")
-    return TriggerResult(verdict, None, len(rewards), tuple(opened))
+    return TriggerResult(verdict, None, len(rewards), tuple(opened),
+                         language=language)
 
 
 def pick_layout(attempts: list[tuple[int, int, list]]) -> list:
@@ -384,7 +415,8 @@ def _identified(found, anything) -> bool:
     return bool(found.part_unique or anything.part_unique)
 
 
-def _read_tile(engine, image, candidates, wide, first_look=None, stop=None):
+def _read_tile(engine, image, candidates, wide, first_look=None, stop=None,
+               language=gamelang.DEFAULT):
     """OCR and match one crop: `(raw, found, anything)`.
 
     No database and no report, so it may run off the reading thread.
@@ -398,14 +430,15 @@ def _read_tile(engine, image, candidates, wide, first_look=None, stop=None):
     identified = False
     try:
         raw = E.read_lines(engine.read(image))
-        found = M.match(raw, candidates)
+        found = M.match(raw, candidates, language=language)
         # Does this look like a reward name at all? Asked of every prime part
         # rather than of the relics in play, because a crop that straddles two
         # tiles is wreckage against any list, and a name from a squadmate's
         # relic is a name whatever this player opened. `wide` is None when the
         # candidates already are every prime part, and then `found` is that
         # answer.
-        anything = M.match(raw, wide) if wide is not None else found
+        anything = (M.match(raw, wide, language=language)
+                    if wide is not None else found)
         identified = _identified(found, anything)
     finally:
         if first_look is not None:
@@ -422,8 +455,9 @@ def _read_tile(engine, image, candidates, wide, first_look=None, stop=None):
         second = _enlarged(image)
         if second is not None:
             raw2 = E.read_lines(engine.read(second))
-            found2 = M.match(raw2, candidates)
-            anything2 = M.match(raw2, wide) if wide is not None else found2
+            found2 = M.match(raw2, candidates, language=language)
+            anything2 = (M.match(raw2, wide, language=language)
+                         if wide is not None else found2)
             if _identified(found2, anything2):
                 raw, found, anything = raw2, found2, anything2
     return raw, found, anything
@@ -444,7 +478,9 @@ class _ReadAhead:
     `concurrent` (tesserocr keeps one API object) reads one by one as before.
     """
 
-    def __init__(self, counts, engine, grab, candidates, wide):
+    def __init__(self, counts, engine, grab, candidates, wide,
+                 language=gamelang.DEFAULT):
+        self._language = language
         self._counts = list(counts)
         self._engine = engine
         self._grab = grab
@@ -478,7 +514,8 @@ class _ReadAhead:
                 continue
             futures.append(self._pool.submit(
                 _read_tile, self._engine, image, *self._lists,
-                first_look=first_look, stop=self._stop))
+                first_look=first_look, stop=self._stop,
+                language=self._language))
         self._started[reward_count] = futures
 
     def tiles(self, reward_count):
@@ -499,7 +536,7 @@ class _ReadAhead:
 
 
 def _read_at(reward_count, engine, grab, candidates, connection, report,
-             wide, tiles=None):
+             wide, tiles=None, language=gamelang.DEFAULT):
     """One pass over the row, laid out for `reward_count` tiles.
 
     Returns the rewards and how many of the tiles read as a reward name at all
@@ -518,7 +555,8 @@ def _read_at(reward_count, engine, grab, candidates, connection, report,
         if tiles is None:
             image = grab(R.name_region(position - 1, reward_count))
             read = (None if image is None or getattr(image, "size", 1) == 0
-                    else _read_tile(engine, image, candidates, wide))
+                    else _read_tile(engine, image, candidates, wide,
+                                    language=language))
         else:
             future = tiles[position - 1]
             read = None if future is None else future.result()
@@ -556,7 +594,8 @@ def _read_at(reward_count, engine, grab, candidates, connection, report,
         if found.part_unique:
             rewards.append(
                 S.load_reward(connection, found.part_unique, position,
-                              raw, found.score, retained=retained))
+                              raw, found.score, retained=retained,
+                              language=language))
         else:
             rewards.append(S.Reward(position=position, raw_text=raw))
     return rewards, clean

@@ -9,9 +9,10 @@ what it reports and stores the position the user locked it at.
 """
 from __future__ import annotations
 
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
-    QCheckBox, QColorDialog, QComboBox, QFrame, QGridLayout, QGroupBox, QHBoxLayout,
+    QBoxLayout, QCheckBox, QColorDialog, QComboBox, QFrame, QGridLayout, QGroupBox, QHBoxLayout,
     QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QSpinBox, QVBoxLayout,
     QWidget,
 )
@@ -19,8 +20,10 @@ from PySide6.QtWidgets import (
 from ui import geometry, settings_io, theme
 from ui.overlay import drawing, looks
 from ui.widgets.messages import plain
+from ui.widgets.overlay_preview import OverlayPreview
+from wft.i18n import N_, msg, shown, t
 
-ALIGN_HELP = (
+ALIGN_HELP = N_(
     "While aligning: drag the grid with the left mouse button. Drag the yellow "
     "square at the bottom right, or hold Shift while dragging, to change its "
     "size. The arrow keys move it by 1 pixel, with Shift they change the size; "
@@ -28,12 +31,76 @@ ALIGN_HELP = (
     "Esc takes back what you changed.")
 
 
+#: The fields of "Custom colours": part of the look, label.
+PARTS = (
+    ("frame", N_("Frame of the card to take")),
+    ("take", N_("TAKE THIS")),
+    ("best", N_("Best value of a line")),
+    ("lines", N_("Other lines")),
+    ("box", N_("Background of the lines")),
+    ("tick", N_("Tick on your pick")),
+)
+
+#: The words for the codes of `looks.warnings`.
+WARNINGS = {
+    "light": N_("Hard to read on a light picture."),
+    "box": N_("Hard to read on the background of the lines."),
+    "plain": N_("Close to the colour of the other lines: the best value will not "
+                "stand out."),
+    "page": N_("Hard to read on the cards of the Rewards page."),
+}
+
+
+def _clear_ground(widget: QWidget) -> None:
+    """No ground of its own for a plain container inside a card, or it shows as
+    a patch in the window's colour; the widgets in it keep theirs."""
+    widget.setObjectName("PlainBox")
+    widget.setStyleSheet("#PlainBox { background: transparent; }")
+
+
+class _Beside(QWidget):
+    """Two widgets side by side where there is room for both, else one under
+    the other."""
+
+    def __init__(self, first: QWidget, second: QWidget, parent=None):
+        super().__init__(parent)
+        _clear_ground(self)
+        self.first, self.second = first, second
+        self.box = QBoxLayout(QBoxLayout.TopToBottom, self)
+        self.box.setContentsMargins(0, 0, 0, 0)
+        self.box.setSpacing(theme.px(1.2))
+        self.box.addWidget(first)
+        self.box.addWidget(second)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt override
+        # The width of the stacked form, or it could never get narrow enough to
+        # stack.
+        size = super().minimumSizeHint()
+        size.setWidth(max(self.first.minimumSizeHint().width(),
+                          self.second.minimumWidth()))
+        return size
+
+    def arrange(self) -> None:
+        beside = (not self.first.isHidden()
+                  and self.width() >= self.first.sizeHint().width() + theme.px(36))
+        wanted = QBoxLayout.LeftToRight if beside else QBoxLayout.TopToBottom
+        if self.box.direction() != wanted:
+            self.box.setDirection(wanted)
+        self.box.setAlignment(self.first, Qt.AlignTop if beside else Qt.Alignment())
+        self.box.setAlignment(self.second, Qt.AlignTop if beside else Qt.Alignment())
+        self.box.setStretch(1, 1 if beside else 0)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt override
+        super().resizeEvent(event)
+        self.arrange()
+
+
 def _swatch(colours: dict) -> QIcon:
     """A small icon of a preset: the frame colour with the text colour inside."""
     pixmap = QPixmap(28, 16)
     pixmap.fill(QColor(colours["frame"]))
     painter = QPainter(pixmap)
-    painter.fillRect(5, 4, 18, 8, QColor(colours["text"]))
+    painter.fillRect(5, 4, 18, 8, QColor(colours["best"]))
     painter.end()
     return QIcon(pixmap)
 
@@ -41,13 +108,13 @@ def _swatch(colours: dict) -> QIcon:
 def describe(state: dict | None, running: bool) -> str:
     """The status line for the last `state` message of the helper."""
     if not running or not state or not state.get("shown"):
-        return "Not running" if not running else "Not shown"
+        return msg("Not running") if not running else msg("Not shown")
     position = state.get("position") or {}
     where = (f"x {position.get('x')}, y {position.get('y')}, "
              f"{position.get('w')} × {position.get('h')}")
     if state.get("mode") == "aligning":
-        return f"Aligning at {where}"
-    return f"Shown, locked at {where}"
+        return msg("Aligning at {where}", where=where)
+    return msg("Shown, locked at {where}", where=where)
 
 
 class OverlaysView(QWidget):
@@ -61,7 +128,7 @@ class OverlaysView(QWidget):
         self._state: dict | None = None
         self._build_ui()
         if rewards is not None:
-            rewards.shown.connect(lambda _token: self._reward_status("Shown over the game."))
+            rewards.shown.connect(lambda _token: self._reward_status(t("Shown over the game.")))
             rewards.ended.connect(self._reward_ended)
             rewards.unavailable.connect(self._reward_unavailable)
         client.state.connect(self._on_state)
@@ -80,11 +147,11 @@ class OverlaysView(QWidget):
         outer.setContentsMargins(*theme.page_margins())
         outer.setSpacing(theme.px(0.4))
 
-        title = QLabel("Overlays")
+        title = QLabel(t("Overlays"))
         title.setObjectName("ViewTitle")
-        subtitle = QLabel("Drawings over the game window. They only draw: "
-                          "mouse clicks go through to the game, and nothing is "
-                          "read from the game or sent to it.")
+        subtitle = QLabel(t("Drawings over the game window. They only draw: "
+                            "mouse clicks go through to the game, and nothing is "
+                            "read from the game or sent to it."))
         subtitle.setObjectName("ViewSubtitle")
         subtitle.setWordWrap(True)
         outer.addWidget(title)
@@ -106,85 +173,131 @@ class OverlaysView(QWidget):
         layout.addStretch(1)
 
     def _reward_group(self) -> QGroupBox:
-        group = QGroupBox("Reward overlay")
+        group = QGroupBox(t("Reward overlay"))
         grid = QGridLayout(group)
         grid.setVerticalSpacing(theme.px(0.7))
         grid.setHorizontalSpacing(theme.px(0.8))
         row = 0
 
-        what = QLabel("After you press the hotkey on the reward screen, the "
-                      "recommendation is drawn over the game itself: a frame "
-                      "and TAKE THIS on the card to take, and a few lines "
-                      "under the player names of every card (platinum price, "
-                      "ducats, mastery, what is missing) on a dark background. Click the card you take in the game and a tick "
-                      "shows on it. It goes away with the reward screen, after 15 "
-                      "seconds at the latest. While it is shown, the desktop "
-                      "notification is not sent. The Rewards page stays as it "
-                      "is.")
+        what = QLabel(t("After you press the hotkey on the reward screen, the "
+                        "recommendation is drawn over the game itself: a frame "
+                        "and TAKE THIS on the card to take, and a few lines "
+                        "under the player names of every card (platinum price, "
+                        "ducats, mastery, what is missing) on a background of their own. Click the card you take in the game and a tick "
+                        "shows on it. It goes away with the reward screen, after 15 "
+                        "seconds at the latest. While it is shown, the desktop "
+                        "notification is not sent. The Rewards page stays as it "
+                        "is. The preview in this card shows the overlay in the "
+                        "chosen colours."))
         what.setWordWrap(True)
         grid.addWidget(what, row, 0, 1, 4)
         row += 1
 
-        self.rewards_box = QCheckBox("Show the recommendation over the game")
+        self.rewards_box = QCheckBox(t("Show the recommendation over the game"))
         self.rewards_box.setChecked(bool(self.cfg.get("overlay.rewards", True)))
         self.rewards_box.toggled.connect(self._rewards_toggled)
         grid.addWidget(self.rewards_box, row, 0, 1, 4)
         row += 1
 
-        self.click_box = QCheckBox("Count the card I click as my pick")
-        self.click_box.setToolTip(
+        self.click_box = QCheckBox(t("Count the card I click as my pick"))
+        self.click_box.setToolTip(t(
             "While the overlay is up, left clicks in the game are read to see "
             "which card you click. A tick shows on it, the last card you click "
             "counts, and it is recorded when the overlay goes away (undo on the "
             "Rewards page). Nothing is sent to the game and nothing is stored "
-            "but the card.")
+            "but the card."))
         self.click_box.setChecked(bool(self.cfg.get("overlay.click_to_pick", True)))
         self.click_box.setEnabled(self.rewards_box.isChecked())
         self.click_box.toggled.connect(self._click_toggled)
         grid.addWidget(self.click_box, row, 0, 1, 4)
         row += 1
 
-        grid.addWidget(QLabel("Colours"), row, 0)
+        grid.addWidget(QLabel(t("Colours")), row, 0)
         self.colours_box = QComboBox()
-        self.colours_box.addItem(_swatch(looks.FIXED["red-green"]), "Red frame, green text", "red-green")
+        self.colours_box.addItem(_swatch(looks.FIXED["red-green"]), t("Red frame, green text"), "red-green")  # i18n: the key
         self.colours_box.addItem(_swatch(looks.FIXED["blue-orange"]),
-                                 "Orange frame, blue text (colour-blind safe)", "blue-orange")
+                                 t("Orange frame, blue text (colour-blind safe)"),
+                                 "blue-orange")  # i18n: the key
         for name, colours in looks.theme_presets().items():
-            self.colours_box.addItem(_swatch(colours), f"Theme {name}", name)
-        self.colours_box.addItem("Custom colours", looks.CUSTOM)
-        self.colours_box.setToolTip("The colours of the frame and the text. Applies "
-                                    "the next time the overlay is drawn.")
+            self.colours_box.addItem(
+                _swatch(colours),
+                t("Theme {name}", name=theme.LABELS.get(name, name)), name)
+        self.colours_box.addItem(t("Custom colours"), looks.CUSTOM)
+        self.colours_box.setToolTip(t(
+            "The colours of the overlay, as the preview shows them. With Custom "
+            "colours every part has a field of its own. Applies the next time "
+            "the overlay is drawn. The colour for the best value of a line is "
+            "also used on the Rewards page."))
         wanted = self.cfg.get("overlay.colours")
         self.colours_box.setCurrentIndex(max(0, self.colours_box.findData(wanted)))
         self.colours_box.currentIndexChanged.connect(self._colours_changed)
         grid.addWidget(self.colours_box, row, 1, 1, 3)
         row += 1
 
+        # For a preset there is no field to put the warning under.
+        self.page_hint = QLabel("")
+        self.page_hint.setWordWrap(True)
+        self.page_hint.setStyleSheet(f"color: {theme.WARN};")
+        grid.addWidget(self.page_hint, row, 1, 1, 3)
+        row += 1
+
         self.custom_edits: dict[str, QLineEdit] = {}
         self.custom_swatches: dict[str, QPushButton] = {}
+        self.custom_hints: dict[str, QLabel] = {}
         self.custom_labels: list[QLabel] = []
-        defaults = looks.custom_from_config(self.cfg)
-        for key, title in (("frame", "Frame"), ("text", "Text")):
-            label = QLabel(title)
-            grid.addWidget(label, row, 0)
+        self.custom_fields = QWidget()
+        _clear_ground(self.custom_fields)
+        fields = QGridLayout(self.custom_fields)
+        fields.setContentsMargins(0, 0, 0, 0)
+        fields.setVerticalSpacing(theme.px(0.5))
+        fields.setHorizontalSpacing(theme.px(0.8))
+        saved = looks.custom_from_config(self.cfg)
+        for line, (key, title) in enumerate(PARTS):
+            label = QLabel(shown(title))
+            fields.addWidget(label, 2 * line, 0)
             self.custom_labels.append(label)
-            edit = QLineEdit(defaults[key])
+            edit = QLineEdit(saved[key])
             edit.setMaxLength(7)
-            edit.setMaximumWidth(theme.px(8))
+            edit.setFixedWidth(theme.px(8))
+            if key == "best":
+                edit.setToolTip(t("Also the colour of the best values on the "
+                                  "Rewards page."))
+                label.setText(t("Best value of a line (also on the Rewards page)"))
+                label.setWordWrap(True)
             edit.editingFinished.connect(lambda k=key: self._custom_edited(k))
-            grid.addWidget(edit, row, 1)
+            # A whole colour typed shows at once, without leaving the field.
+            edit.textEdited.connect(
+                lambda text, k=key: looks.valid_hex(text) and self._custom_edited(k))
+            fields.addWidget(edit, 2 * line, 1)
             button = QPushButton("")
             button.setFixedWidth(theme.px(3))
-            button.setToolTip("Pick the colour in a dialog")
+            button.setToolTip(t("Pick the colour in a dialog"))
             button.clicked.connect(lambda _checked=False, k=key: self._custom_pick(k))
-            grid.addWidget(button, row, 2)
+            fields.addWidget(button, 2 * line, 2)
+            hint = QLabel("")
+            hint.setWordWrap(True)
+            fields.addWidget(hint, 2 * line + 1, 0, 1, 3)
             self.custom_edits[key], self.custom_swatches[key] = edit, button
-            row += 1
-        self.custom_hint = QLabel("")
-        self.custom_hint.setWordWrap(True)
-        grid.addWidget(self.custom_hint, row, 0, 1, 4)
+            self.custom_hints[key] = hint
+        fields.setColumnStretch(3, 1)
+
+        shown_look = QWidget()
+        _clear_ground(shown_look)
+        column = QVBoxLayout(shown_look)
+        column.setContentsMargins(0, 0, 0, 0)
+        self.preview = OverlayPreview(looks.look_from_config(self.cfg))
+        caption = QLabel(t("Preview with made-up cards, on a bright picture (left) "
+                           "and a dark one (right)."))
+        caption.setWordWrap(True)
+        caption.setStyleSheet(f"color: {theme.TEXT_DIM};")
+        column.addWidget(caption)
+        column.addWidget(self.preview)
+        shown_look.setMinimumWidth(self.preview.minimumWidth())
+        shown_look.setMaximumWidth(self.preview.maximumWidth())
+        self.colour_area = _Beside(self.custom_fields, shown_look)
+        grid.addWidget(self.colour_area, row, 0, 1, 4)
         row += 1
-        self._contrast_note()
+        self._notes()
         self._sync_custom()
 
         self.reward_status = QLabel("")
@@ -201,10 +314,10 @@ class OverlaysView(QWidget):
         row += 1
 
         buttons = QHBoxLayout()
-        self.test_btn = QPushButton("Show over the last reward screen")
-        self.test_btn.setToolTip("Draws the last reading over the game window for "
-                                 "5 seconds, without checking that the reward "
-                                 "screen is still up")
+        self.test_btn = QPushButton(t("Show over the last reward screen"))
+        self.test_btn.setToolTip(t("Draws the last reading over the game window "
+                                   "for 5 seconds, without checking that the "
+                                   "reward screen is still up"))
         self.test_btn.clicked.connect(self._test_overlay)
         buttons.addWidget(self.test_btn)
         buttons.addStretch(1)
@@ -220,17 +333,17 @@ class OverlaysView(QWidget):
         return group
 
     def _palette_group(self) -> QGroupBox:
-        group = QGroupBox("Palette grid")
+        group = QGroupBox(t("Palette grid"))
         grid = QGridLayout(group)
         grid.setVerticalSpacing(theme.px(0.7))
         grid.setHorizontalSpacing(theme.px(0.8))
         row = 0
 
-        what = QLabel("Lays a grid with the letters A to E and the numbers 1 to "
-                      "18 over the colour palette in the Arsenal, so you can "
-                      "name a cell (for example B7) instead of counting. Put "
-                      "the palette on screen, press Start, then align the grid "
-                      "once; it stays where you lock it.")
+        what = QLabel(t("Lays a grid with the letters A to E and the numbers 1 to "
+                        "18 over the colour palette in the Arsenal, so you can "
+                        "name a cell (for example B7) instead of counting. Put "
+                        "the palette on screen, press Start, then align the grid "
+                        "once; it stays where you lock it."))
         what.setWordWrap(True)
         grid.addWidget(what, row, 0, 1, 4)
         row += 1
@@ -249,19 +362,21 @@ class OverlaysView(QWidget):
         row += 1
 
         buttons = QHBoxLayout()
-        self.start_btn = QPushButton("Start")
+        self.start_btn = QPushButton(t("Start"))
         self.start_btn.setObjectName("Primary")
         self.start_btn.clicked.connect(self._start)
-        self.stop_btn = QPushButton("Stop")
+        self.stop_btn = QPushButton(t("Stop"))
         self.stop_btn.clicked.connect(self._stop)
-        self.unlock_btn = QPushButton("Unlock")
-        self.unlock_btn.setToolTip("Align the grid again")
+        self.unlock_btn = QPushButton(t("Unlock"))
+        self.unlock_btn.setToolTip(t("Align the grid again"))
         self.unlock_btn.clicked.connect(lambda: self.client.send({"cmd": "palette_unlock"}))
-        self.lock_btn = QPushButton("Lock")
-        self.lock_btn.setToolTip("Keep the grid where it is; clicks go through again")
+        self.lock_btn = QPushButton(t("Lock"))
+        self.lock_btn.setToolTip(
+            t("Keep the grid where it is; clicks go through again"))
         self.lock_btn.clicked.connect(lambda: self.client.send({"cmd": "palette_lock"}))
-        self.reset_btn = QPushButton("Reset position")
-        self.reset_btn.setToolTip("Forget the stored position and align the grid anew")
+        self.reset_btn = QPushButton(t("Reset position"))
+        self.reset_btn.setToolTip(
+            t("Forget the stored position and align the grid anew"))
         self.reset_btn.clicked.connect(self._reset)
         for button in (self.start_btn, self.stop_btn, self.unlock_btn,
                        self.lock_btn, self.reset_btn):
@@ -270,30 +385,30 @@ class OverlaysView(QWidget):
         grid.addLayout(buttons, row, 0, 1, 4)
         row += 1
 
-        help_label = QLabel(ALIGN_HELP)
+        help_label = QLabel(shown(ALIGN_HELP))
         help_label.setWordWrap(True)
         help_label.setStyleSheet(f"color: {theme.TEXT_DIM};")
         grid.addWidget(help_label, row, 0, 1, 4)
         row += 1
 
         style = drawing.style_from_config(self.cfg)
-        self.names_box = QCheckBox("Cell names")
-        self.names_box.setToolTip("Write each cell's name into the cell")
+        self.names_box = QCheckBox(t("Cell names"))
+        self.names_box.setToolTip(t("Write each cell's name into the cell"))
         self.names_box.setChecked(style["cell_names"])
         self.names_box.toggled.connect(self._names_changed)
         grid.addWidget(self.names_box, row, 0, 1, 4)
         row += 1
 
-        grid.addWidget(QLabel("Font size"), row, 0)
+        grid.addWidget(QLabel(t("Font size")), row, 0)
         self.font_spin = QSpinBox()
         self.font_spin.setRange(6, 60)
-        self.font_spin.setSuffix(" pt")
+        self.font_spin.setSuffix(t(" pt"))
         self.font_spin.setValue(style["font_pt"])
         self.font_spin.valueChanged.connect(self._font_changed)
         grid.addWidget(self.font_spin, row, 1)
         row += 1
 
-        grid.addWidget(QLabel("Line opacity"), row, 0)
+        grid.addWidget(QLabel(t("Line opacity")), row, 0)
         self.opacity_spin = QSpinBox()
         self.opacity_spin.setRange(5, 100)
         self.opacity_spin.setSuffix(" %")
@@ -329,67 +444,88 @@ class OverlaysView(QWidget):
         try:
             settings_io.save_value(self.cfg, "overlay", "rewards", bool(checked))
         except OSError as exc:
-            QMessageBox.warning(self, "Could not save", plain(str(exc)))
+            QMessageBox.warning(self, t("Could not save"), plain(str(exc)))
         self.click_box.setEnabled(checked)
         self._sync_custom()
         if not checked and self.rewards is not None:
             self.rewards.hide()
 
     def _colours_changed(self, _index: int) -> None:
+        wanted = str(self.colours_box.currentData())
+        in_use = looks.look_from_config(self.cfg)
         try:
-            settings_io.save_value(self.cfg, "overlay", "colours",
-                                   str(self.colours_box.currentData()))
+            # The first time, "Custom colours" starts from the colours in use.
+            # Colours the user saved before are theirs and stay.
+            if wanted == looks.CUSTOM and not settings_io.lines_with_keys(
+                    "overlay", looks.CUSTOM_KEYS):
+                for key, colour in in_use.items():
+                    settings_io.save_value(self.cfg, "overlay", f"custom_{key}", colour)
+                    self.custom_edits[key].setText(colour)
+            settings_io.save_value(self.cfg, "overlay", "colours", wanted)
         except OSError as exc:
-            QMessageBox.warning(self, "Could not save", plain(str(exc)))
+            QMessageBox.warning(self, t("Could not save"), plain(str(exc)))
+        self._notes()
         self._sync_custom()
 
     def _sync_custom(self) -> None:
-        """Show the two custom rows only for "Custom colours"; all colour controls
-        follow the switch for the overlay."""
+        """Show the custom fields only for "Custom colours"; all colour controls
+        follow the switch for the overlay; the preview shows the look in use."""
         custom = self.colours_box.currentData() == looks.CUSTOM
         on = self.rewards_box.isChecked()
         self.colours_box.setEnabled(on)
+        self.custom_fields.setVisible(custom)
         for widget in (*self.custom_labels, *self.custom_edits.values(),
                        *self.custom_swatches.values()):
             widget.setVisible(custom)
             widget.setEnabled(on)
-        self.custom_hint.setVisible(custom and bool(self.custom_hint.text()))
+        for hint in self.custom_hints.values():
+            hint.setVisible(custom and bool(hint.text()))
         for key, edit in self.custom_edits.items():
             colour = looks.valid_hex(edit.text())
             self.custom_swatches[key].setStyleSheet(
                 f"background-color: {colour or theme.BG_CARD};")
+        self.colour_area.arrange()
+        look = looks.look_from_config(self.cfg)
+        self.preview.set_look(look)
+        unreadable = (not custom
+                      and looks.warnings(look, theme.BG_CARD).get("best") == "page")
+        self.page_hint.setText(t("Best values in this colour are hard to read on "
+                                 "the cards of the Rewards page.")
+                               if unreadable else "")
+        self.page_hint.setVisible(unreadable)
 
     def _custom_edited(self, key: str) -> None:
         """Save a custom colour typed or picked; an invalid one is not saved."""
         edit = self.custom_edits[key]
         colour = looks.valid_hex(edit.text())
         if colour is None:
-            self.custom_hint.setStyleSheet(f"color: {theme.BAD};")
-            self.custom_hint.setText(f"Use a colour like {drawing.DEFAULT_LOOK[key]}.")
+            hint = self.custom_hints[key]
+            hint.setStyleSheet(f"color: {theme.BAD};")
+            hint.setText(t("Use a colour like {example}.",
+                           example=drawing.DEFAULT_LOOK[key]))
         else:
-            edit.setText(colour)
+            if edit.text() != colour:
+                edit.setText(colour)
             try:
                 settings_io.save_value(self.cfg, "overlay", f"custom_{key}", colour)
             except OSError as exc:
-                QMessageBox.warning(self, "Could not save", plain(str(exc)))
-            self._contrast_note()
+                QMessageBox.warning(self, t("Could not save"), plain(str(exc)))
+            self._notes()
         self._sync_custom()
 
-    def _contrast_note(self) -> None:
-        """Warn about a custom text colour that is hard to read on a light
-        picture (it is saved all the same), or clear the hint."""
-        text = looks.valid_hex(self.custom_edits["text"].text())
-        if text is not None and looks.contrast(text) < looks.MIN_CONTRAST:
-            self.custom_hint.setStyleSheet(f"color: {theme.WARN};")
-            self.custom_hint.setText("Hard to read on a light picture.")
-        else:
-            self.custom_hint.setText("")
+    def _notes(self) -> None:
+        """Under each field, what is hard to see with the saved custom colours
+        (they are saved all the same)."""
+        found = looks.warnings(looks.custom_from_config(self.cfg), theme.BG_CARD)
+        for key, hint in self.custom_hints.items():
+            code = found.get(key)
+            hint.setStyleSheet(f"color: {theme.WARN};")
+            hint.setText(shown(WARNINGS[code]) if code else "")
 
     def _custom_pick(self, key: str) -> None:
         start = QColor(looks.valid_hex(self.custom_edits[key].text())
                        or drawing.DEFAULT_LOOK[key])
-        picked = QColorDialog.getColor(start, self, "Frame colour" if key == "frame"
-                                       else "Text colour")
+        picked = QColorDialog.getColor(start, self, shown(dict(PARTS)[key]))
         if picked.isValid():
             self.custom_edits[key].setText(picked.name())
             self._custom_edited(key)
@@ -398,7 +534,7 @@ class OverlaysView(QWidget):
         try:
             settings_io.save_value(self.cfg, "overlay", "click_to_pick", bool(checked))
         except OSError as exc:
-            QMessageBox.warning(self, "Could not save", plain(str(exc)))
+            QMessageBox.warning(self, t("Could not save"), plain(str(exc)))
         if self.rewards is not None:
             self.rewards.refresh_arming()
 
@@ -408,15 +544,17 @@ class OverlaysView(QWidget):
         self.reward_error.setVisible(False)
 
     def _reward_ended(self, reason: str) -> None:
-        words = {"header": "The reward screen is gone.", "time": "Time is up.",
-                 "hidden": "Hidden.", "replaced": "Replaced by a new reading.",
-                 "failed": "Stopped."}
+        words = {"header": N_("The reward screen is gone."),
+                 "time": N_("Time is up."), "hidden": N_("Hidden."),
+                 "failed": N_("Stopped.")}
         if reason != "replaced":
-            self.reward_status.setText("Not shown. " + words.get(reason, ""))
+            self.reward_status.setText(
+                f"{t('Not shown.')} {shown(words.get(reason, ''))}")
 
     def _reward_unavailable(self, _token: int) -> None:
-        self.reward_status.setText("Not shown.")
-        self.reward_error.setText(self.rewards.last_error or "The overlay could not be shown.")
+        self.reward_status.setText(t("Not shown."))
+        self.reward_error.setText(
+            shown(self.rewards.last_error) or t("The overlay could not be shown."))
         self.reward_error.setVisible(True)
 
     def _last_reading_args(self):
@@ -426,16 +564,17 @@ class OverlaysView(QWidget):
 
         screen = last_screen.current()
         if screen is None or screen.result is None:
-            return None, "No reward screen has been read yet. Press the hotkey on one first."
+            return None, t("No reward screen has been read yet. Press the hotkey "
+                           "on one first.")
         args = overlay_args(screen.result)
         if args is None:
-            return None, "The last reading found nothing to show."
+            return None, t("The last reading found nothing to show.")
         return args, ""
 
     def _update_test_button(self) -> None:
         args, reason = self._last_reading_args()
         if args is not None and self.rewards.current_placement() is None:
-            reason = "The game window was not found."
+            reason = t("The game window was not found.")
         self.test_btn.setEnabled(not reason)
         self.test_reason.setText(reason)
         self.test_reason.setVisible(bool(reason))
@@ -448,7 +587,7 @@ class OverlaysView(QWidget):
         if args is None or placement is None:
             self._update_test_button()
             return
-        self.reward_status.setText("Showing for 5 seconds.")
+        self.reward_status.setText(t("Showing for 5 seconds."))
         self.reward_error.setVisible(False)
         self.rewards.show(args, placement, None, None, seconds=TEST_SECONDS, test=True)
 
@@ -457,7 +596,7 @@ class OverlaysView(QWidget):
         try:
             settings_io.save_value(self.cfg, "palette_grid", key, value)
         except OSError as exc:
-            QMessageBox.warning(self, "Could not save", plain(str(exc)))
+            QMessageBox.warning(self, t("Could not save"), plain(str(exc)))
         if self.client.running:
             self.client.send({"cmd": "palette_style", "style": self._style()})
 
@@ -481,7 +620,8 @@ class OverlaysView(QWidget):
             try:
                 geometry.save_palette(state["position"])
             except (KeyError, TypeError, ValueError) as exc:
-                self._show_error(f"The position could not be stored: {exc}")
+                self._show_error(msg("The position could not be stored: {error}",
+                                     error=str(exc)))
         self._update_controls()
 
     def _on_failed(self, message: str) -> None:
@@ -493,7 +633,7 @@ class OverlaysView(QWidget):
         self._update_controls()
 
     def _show_error(self, message: str) -> None:
-        self.error.setText(message)
+        self.error.setText(shown(message))
         self.error.setVisible(True)
 
     def _clear_error(self) -> None:
@@ -504,7 +644,7 @@ class OverlaysView(QWidget):
         running = bool(self.client.running)
         state = self._state if running else None
         mode = state.get("mode") if state and state.get("shown") else None
-        self.status.setText(describe(state, running))
+        self.status.setText(shown(describe(state, running)))
         self.start_btn.setEnabled(mode is None)
         self.stop_btn.setEnabled(running)
         self.unlock_btn.setEnabled(mode == "locked")

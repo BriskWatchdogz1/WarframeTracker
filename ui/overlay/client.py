@@ -20,7 +20,8 @@ from PySide6.QtCore import (
 from PySide6.QtNetwork import QLocalServer
 
 from ui.overlay.runtime import runtime_dir
-from wft import logfile
+from wft import i18n, logfile
+from wft.i18n import error_text, msg
 
 #: The folder `ui` lies in; the helper needs it on its import path, the way
 #: `bin/wf-gui` puts it on the tracker's.
@@ -39,7 +40,8 @@ QUIT_WAIT_MS = 1500
 
 def helper_command(socket_name: str) -> tuple[str, list[str]]:
     """Program and arguments of the helper. A function so a test can replace it."""
-    return sys.executable, ["-m", "ui.overlay.helper", "--socket", socket_name]
+    return sys.executable, ["-m", "ui.overlay.helper", "--socket", socket_name,
+                            "--lang", i18n.active()]
 
 
 def first_line(text: str) -> str:
@@ -55,7 +57,7 @@ class OverlayClient(QObject):
     #: A `reward` message of the helper (the reward overlay's state), as a dict.
     reward_state = Signal(dict)
     #: A message the user can read: the helper did not start, or died.
-    failed = Signal(str)
+    failed = Signal(object)
     #: The helper process is gone (ended, stopped or failed).
     stopped = Signal()
 
@@ -129,14 +131,16 @@ class OverlayClient(QObject):
         try:
             folder = runtime_dir()
         except OSError as exc:
-            self.failed.emit(f"The overlay could not open its socket: {exc}")
+            self.failed.emit(msg("The overlay could not open its socket: {error}",
+                                 error=error_text(exc)))
             return False
         name = os.path.join(folder, f"wft-overlay-{os.getuid()}-{os.getpid()}")
         QLocalServer.removeServer(name)
         server = QLocalServer(self)
         server.setSocketOptions(QLocalServer.UserAccessOption)
         if not server.listen(name):
-            self.failed.emit(f"The overlay could not open its socket: {server.errorString()}")
+            self.failed.emit(msg("The overlay could not open its socket: {error}",
+                                 error=server.errorString()))
             server.deleteLater()
             return False
         server.newConnection.connect(self._connected)
@@ -195,7 +199,8 @@ class OverlayClient(QObject):
             elif message.get("type") == "reward":
                 self.reward_state.emit(message)
             elif message.get("type") == "error":
-                self.failed.emit(f"The overlay reported: {message.get('message', '')}")
+                self.failed.emit(msg("The overlay reported: {message}",
+                                 message=message.get("message", "")))
 
     # -- ending -------------------------------------------------------------------
     def _collect_stderr(self) -> None:
@@ -206,12 +211,13 @@ class OverlayClient(QObject):
     def _process_error(self, error) -> None:
         if error == QProcess.FailedToStart and self._process is not None:
             program = self._process.program()
-            self._fail(f"The overlay helper could not be started ({program}): "
-                       f"{self._process.errorString()}")
+            self._fail(msg("The overlay helper could not be started ({program}): "
+                           "{error}", program=program,
+                           error=self._process.errorString()))
 
     def _connect_timed_out(self) -> None:
-        self._fail("The overlay helper did not answer within "
-                   f"{CONNECT_TIMEOUT_MS // 1000} seconds.")
+        self._fail(msg("The overlay helper did not answer within {seconds} "
+                       "seconds.", seconds=CONNECT_TIMEOUT_MS // 1000))
 
     def _terminate_if_still_running(self) -> None:
         if self._process is not None and self._stopping:
@@ -249,11 +255,14 @@ class OverlayClient(QObject):
         self._cleanup()
         if not expected:
             if line:
-                self.failed.emit(f"The overlay helper stopped: {line}")
+                self.failed.emit(msg("The overlay helper stopped: {reason}",
+                                     reason=line))
             elif code != 0 or status != QProcess.NormalExit:
-                self.failed.emit(f"The overlay helper stopped (exit code {code}).")
+                self.failed.emit(msg("The overlay helper stopped (exit code {code}).",
+                                     code=code))
             elif not connected:
-                self.failed.emit("The overlay helper ended before it connected.")
+                self.failed.emit(
+                msg("The overlay helper ended before it connected."))
 
     def _cleanup(self) -> None:
         process, server = self._process, self._server

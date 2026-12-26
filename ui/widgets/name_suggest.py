@@ -10,7 +10,7 @@ from wft.data import db as dbq
 SUGGESTIONS_SHOWN = 20
 
 
-def suggest_on_typing(edit: QLineEdit, names) -> QStringListModel:
+def suggest_on_typing(edit: QLineEdit, names, game=None) -> QStringListModel:
     """Make `edit` offer names while the user types, misspellings included.
 
     `names` is a callable returning the list to choose from (loaded once by the
@@ -19,6 +19,10 @@ def suggest_on_typing(edit: QLineEdit, names) -> QStringListModel:
     it; taking a suggestion sets the text and does not. Nothing is written
     from here: what the field's text resolves to is still decided by the
     field's own Save or Enter.
+
+    `game` is a callable giving the `db.GameNames` to offer the names under;
+    the field then finds them by either name, and whoever reads it turns the
+    text back with `GameNames.english`.
     """
     model = QStringListModel(edit)
     completer = QCompleter(model, edit)
@@ -28,7 +32,8 @@ def suggest_on_typing(edit: QLineEdit, names) -> QStringListModel:
 
     def refill(text: str) -> None:
         model.setStringList(
-            dbq.name_suggestions(text, names(), limit=SUGGESTIONS_SHOWN))
+            dbq.name_suggestions(text, names(), limit=SUGGESTIONS_SHOWN,
+                                 game=game() if game else None))
         if model.rowCount():
             completer.complete()
 

@@ -28,17 +28,23 @@ Tracker to helper (`{"cmd": ...}`):
   covers exactly), `tiles` (the cards as fractions of the window, `[x, y, w, h]`
   each), `best` (index of the recommended card or null), `headline` (the words
   for "nothing to take", used when `best` is null), `lines` (per card a list of
-  up to 4 info lines), `picked` (index of the card the player chose, or null;
-  that card gets a tick), `look` (`frame` and `text`, each "#rrggbb"; anything
-  that is not a colour is the red-green default), `token` (a number
+  up to 4 info lines), `ahead` (per card the indexes of the lines that are the
+  best of the screen; those are drawn in the colour for the best value, the
+  others in the colour for the other lines), `picked` (index of the card the player chose, or null;
+  that card gets a tick), `look` (`frame`, `take`, `best`, `lines`, `box` and
+  `tick`, each "#rrggbb"; anything that is not a colour is the red-green
+  default), `token` (a number
   the helper hands back). The window
   is click-through and takes no focus, always. `reserve` is per card a text or
   null: the box behind that card's lines is never narrower than this text needs,
-  whatever the lines say.
+  whatever the lines say. `notes` is per card a short sentence or null,
+  drawn in a small box under its lines, and `first` the index of a card that
+  gets a thin dashed frame, or null: both say that a late price moved the
+  recommendation.
 * `reward_pick` with `picked` (index or null): set or clear the tick of a shown
   overlay. `reward_hide`.
-* `reward_lines` with `token` and `lines` (as in `reward_show`): replace the
-  info lines of the shown overlay of that token; with `best` (index) also the
+* `reward_lines` with `token`, `lines`, `ahead`, `notes` and `first` (as in
+  `reward_show`): replace the info lines of the shown overlay of that token; with `best` (index) also the
   framed card. Nothing else about it changes; the `reserve` of its
   `reward_show` stays.
   Ignored for any other token and while no overlay is shown.
@@ -75,6 +81,7 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 from ui.overlay import drawing  # noqa: E402
 from ui.overlay.runtime import runtime_dir  # noqa: E402
+from wft import i18n  # noqa: E402
 
 #: Share of the screen height the grid gets when it opens without a position.
 START_HEIGHT_SHARE = 0.7
@@ -115,7 +122,7 @@ class PaletteWindow(QWidget):
     def __init__(self):
         super().__init__()
         self.setAttribute(Qt.WA_TranslucentBackground)
-        self.setWindowTitle("warframe-tracker palette grid")
+        self.setWindowTitle("warframe-tracker palette grid")  # i18n: stays English, names the window
         self.style_ = drawing.merge_style(None)
         self.mode = "hidden"
         #: The last position the user locked (or the tracker handed over); Esc
@@ -283,7 +290,7 @@ class RewardWindow(QWidget):
         super().__init__()
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
-        self.setWindowTitle("warframe-tracker reward overlay")
+        self.setWindowTitle("warframe-tracker reward overlay")  # i18n: stays English, names the window
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
                             | Qt.X11BypassWindowManagerHint | Qt.WindowTransparentForInput
                             | Qt.WindowDoesNotAcceptFocus)
@@ -293,6 +300,9 @@ class RewardWindow(QWidget):
         self.best: int | None = None
         self.headline: str | None = None
         self.lines: list = []
+        self.ahead: list = []
+        self.notes: list = []
+        self.first: int | None = None
         self.reserve: list = []
         self.picked: int | None = None
         self.look: dict = drawing.merge_look(None)
@@ -306,6 +316,9 @@ class RewardWindow(QWidget):
             x, y, w, h = (float(value) for value in tile)
             tiles.append((x, y, w, h))
         self.tiles, self.lines = tiles, _card_lines(command.get("lines"))
+        self.ahead = _card_marks(command.get("ahead"))
+        self.notes = _card_notes(command.get("notes"))
+        self.first = _index(command.get("first"), len(tiles))
         self.reserve = [str(text) if text else None
                         for text in command.get("reserve") or []]
         self.best = _index(command.get("best"), len(tiles))
@@ -327,12 +340,15 @@ class RewardWindow(QWidget):
         self.update()
         self.changed.emit("pick")
 
-    def set_lines(self, token, lines, best=None) -> None:
+    def set_lines(self, token, lines, ahead, best=None, notes=None,
+                  first=None) -> None:
         """Other info lines for the overlay that is up, and another framed card
         when `best` is given; the rest stays."""
         if not self.shown_ or token != self.token:
             return
-        self.lines = _card_lines(lines)
+        self.lines, self.ahead = _card_lines(lines), _card_marks(ahead)
+        self.notes = _card_notes(notes)
+        self.first = _index(first, len(self.tiles))
         if best is not None:
             self.best = _index(best, len(self.tiles))
         self.update()
@@ -348,7 +364,8 @@ class RewardWindow(QWidget):
     def paintEvent(self, _event) -> None:  # noqa: N802 - Qt override
         painter = QPainter(self)
         drawing.draw_rewards(painter, self.rect(), self.tiles, self.best, self.headline, self.lines, self.picked,
-                             self.look, self.reserve)
+                             self.look, self.reserve, self.ahead,
+                             self.notes, self.first)
         painter.end()
 
 
@@ -356,6 +373,16 @@ def _card_lines(lines) -> list:
     """The info lines of a command: a list of texts per card."""
     return [[str(line) for line in (card or [])][:drawing.MAX_LINES]
             for card in (lines or [])]
+
+
+def _card_marks(marks) -> list:
+    """The `ahead` of a command: a list of line indexes per card."""
+    return [[int(index) for index in (card or [])] for card in (marks or [])]
+
+
+def _card_notes(notes) -> list:
+    """The `notes` of a command: a sentence or None per card."""
+    return [str(note) if note else None for note in (notes or [])]
 
 
 def _index(value, count: int) -> int | None:
@@ -422,7 +449,8 @@ class Controller(QObject):
                 self.rewards.pick(command.get("picked"))
             elif name == "reward_lines":
                 self.rewards.set_lines(command.get("token"), command.get("lines"),
-                                       command.get("best"))
+                                       command.get("ahead"), command.get("best"),
+                                       command.get("notes"), command.get("first"))
             elif name == "reward_hide":
                 self.rewards.hide_rewards()
             elif name == "quit":
@@ -446,7 +474,10 @@ def main(argv=None) -> int:
                     "which gives it the name of its local socket; not meant to be run by hand.")
     parser.add_argument("--socket", required=True, metavar="NAME",
                         help="name of the tracker's local socket")
+    parser.add_argument("--lang", default=i18n.DEFAULT, choices=i18n.LANGUAGES,
+                        help="the language of the tracker's interface")
     args = parser.parse_args(argv)
+    i18n.activate(args.lang)
 
     app = QApplication(sys.argv[:1])
     try:

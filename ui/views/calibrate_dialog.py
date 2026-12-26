@@ -21,6 +21,7 @@ from ui.widgets import dialog_size
 from ui.widgets.region_picker import BAND, CARD, RegionPicker
 from ui.widgets.messages import plain
 from wft.capture import window as cap
+from wft.i18n import error_text, N_, shown, t
 from wft.relic import last_screen, shape
 
 #: Where the name sits inside a reward card, as fractions of the card's height,
@@ -35,7 +36,7 @@ NAME_TOP_IN_TILE = 0.750
 NAME_BOTTOM_IN_TILE = 0.985
 
 #: What the keys do, said in the dialog.
-KEYS_HINT = (
+KEYS_HINT = N_(
     "Click the picture, then fit with the keyboard: arrow keys move by 1 pixel "
     "(with Ctrl by 10), Shift + arrows change the size, Alt + Left/Right change "
     "the gap between the cards, Tab switches between the red card and the green "
@@ -72,7 +73,7 @@ class CalibrateDialog(QDialog):
     def __init__(self, cfg, parent=None):
         super().__init__(parent)
         self.cfg = cfg
-        self.setWindowTitle("Calibrate the reward regions")
+        self.setWindowTitle(t("Calibrate the reward regions"))
         # 75em by 52em: the 1100x760 it was at 11pt, and in proportion to the
         # text at every other size - at 20pt the picture had 300 of 760px.
         dialog_size.open_at(self, 75, 52)
@@ -106,10 +107,10 @@ class CalibrateDialog(QDialog):
         self.overrides_note.setTextFormat(Qt.PlainText)
         self.overrides_note.setStyleSheet(theme.text("body", theme.WARN, 600))
         layout.addWidget(self.overrides_note)
-        self.measured_btn = QPushButton("Use the measured values")
-        self.measured_btn.setToolTip(
+        self.measured_btn = QPushButton(t("Use the measured values"))
+        self.measured_btn.setToolTip(t(
             "Remove your own reward-row values from config.toml, so the values "
-            "measured for the program apply again.")
+            "measured for the program apply again."))
         self.measured_btn.clicked.connect(self._use_measured)
         measured_row = QHBoxLayout()
         measured_row.addWidget(self.measured_btn)
@@ -139,18 +140,18 @@ class CalibrateDialog(QDialog):
 
         # What the keys adjust, the gap, and how many cards the row has.
         controls = QHBoxLayout()
-        controls.addWidget(QLabel("Adjusting:"))
-        self.adjust_card = QRadioButton("the red card")
-        self.adjust_band = QRadioButton("the green name band")
+        controls.addWidget(QLabel(t("Adjusting:")))
+        self.adjust_card = QRadioButton(t("the red card"))
+        self.adjust_band = QRadioButton(t("the green name band"))
         self.adjust_card.setChecked(True)
         self.adjust_card.toggled.connect(self._adjust_chosen)
         controls.addWidget(self.adjust_card)
         controls.addWidget(self.adjust_band)
         controls.addSpacing(theme.px(1.0))
-        controls.addWidget(QLabel("Gap between cards:"))
+        controls.addWidget(QLabel(t("Gap between cards:")))
         self.gap_spin = QSpinBox()
         self.gap_spin.setRange(-1, 400)
-        self.gap_spin.setSuffix(" px")
+        self.gap_spin.setSuffix(" px")  # i18n: stays English, a unit
         # Before a card is drawn there is no gap in pixels to show: a "0 px"
         # there read as the gap in force, so it shows a dash.
         self.gap_spin.setSpecialValueText("–")
@@ -159,7 +160,7 @@ class CalibrateDialog(QDialog):
         self.gap_spin.valueChanged.connect(self._gap_chosen)
         controls.addWidget(self.gap_spin)
         controls.addSpacing(theme.px(1.0))
-        controls.addWidget(QLabel("Cards on this screen:"))
+        controls.addWidget(QLabel(t("Cards on this screen:")))
         self.count_box = QComboBox()
         for count in (2, 3, 4):
             self.count_box.addItem(str(count), count)
@@ -169,7 +170,7 @@ class CalibrateDialog(QDialog):
         controls.addStretch(1)
         layout.addLayout(controls)
 
-        self.keys_note = QLabel(KEYS_HINT)
+        self.keys_note = QLabel(shown(KEYS_HINT))
         self.keys_note.setWordWrap(True)
         self.keys_note.setStyleSheet(f"color: {theme.TEXT_DIM};")
         layout.addWidget(self.keys_note)
@@ -186,37 +187,37 @@ class CalibrateDialog(QDialog):
         self.last_btn = QPushButton("")
         self.last_btn.clicked.connect(lambda _checked=False: self._use_last())
         buttons.addWidget(self.last_btn)
-        grab_btn = QPushButton("Capture the game window")
+        grab_btn = QPushButton(t("Capture the game window"))
         grab_btn.clicked.connect(self._capture)
         buttons.addWidget(grab_btn)
-        load_btn = QPushButton("Load a screenshot...")
+        load_btn = QPushButton(t("Load a screenshot..."))
         load_btn.clicked.connect(self._load)
         buttons.addWidget(load_btn)
-        self.current_btn = QPushButton("Start from the current regions")
-        self.current_btn.setToolTip(
+        self.current_btn = QPushButton(t("Start from the current regions"))
+        self.current_btn.setToolTip(t(
             "Put the red card, the gap and the green band where the regions in "
-            "effect now lie, to fit them from there.")
+            "effect now lie, to fit them from there."))
         self.current_btn.setEnabled(False)
         self.current_btn.clicked.connect(self._start_from_current)
         buttons.addWidget(self.current_btn)
-        self.test_btn = QPushButton("Read the names")
-        self.test_btn.setToolTip(
+        self.test_btn = QPushButton(t("Read the names"))
+        self.test_btn.setToolTip(t(
             "Crop the name regions out of this picture and read them, "
-            "so the regions can be checked here rather than mid-mission.")
+            "so the regions can be checked here rather than mid-mission."))
         self.test_btn.setEnabled(False)
         self.test_btn.clicked.connect(self._test_read)
         buttons.addWidget(self.test_btn)
-        self.back_btn = QPushButton("Mark again")
+        self.back_btn = QPushButton(t("Mark again"))
         self.back_btn.clicked.connect(self._restart_marking)
         self.back_btn.setEnabled(False)
         buttons.addWidget(self.back_btn)
         buttons.addStretch(1)
-        self.save_btn = QPushButton("Save")
+        self.save_btn = QPushButton(t("Save"))
         self.save_btn.setObjectName("Primary")
         self.save_btn.setEnabled(False)
         self.save_btn.clicked.connect(self._save)
         buttons.addWidget(self.save_btn)
-        close_btn = QPushButton("Close")
+        close_btn = QPushButton(t("Close"))
         close_btn.clicked.connect(self.reject)
         buttons.addWidget(close_btn)
         layout.addLayout(buttons)
@@ -252,36 +253,41 @@ class CalibrateDialog(QDialog):
 
     def _empty_text(self) -> str:
         key = str(self.cfg.get("hotkey.key", "") or "").strip()
-        press = f"press {key}" if key else "press your hotkey (see Setup)"
-        return (
-            "No picture yet.\n\n"
-            f"A picture comes from a relic run: do one, {press} on the reward "
-            "screen, and come back here. This dialog then offers that screen as "
-            "\"Use the last reward screen\".\n\n"
-            "Or, with Warframe open on a reward screen, \"Capture the game "
-            "window\"; or \"Load a screenshot...\" of the game window alone.\n\n"
-            "Calibrating is only needed when the names come out wrong. The "
-            "default regions are measured for a 16:9 window.")
+        run = (t("A picture comes from a relic run: do one, press {key} on the "
+                 "reward screen, and come back here. This dialog then offers that "
+                 "screen as \"Use the last reward screen\".", key=key)
+               if key else
+               t("A picture comes from a relic run: do one, press your hotkey (see "
+                 "Setup) on the reward screen, and come back here. This dialog then "
+                 "offers that screen as \"Use the last reward screen\"."))
+        return "\n\n".join((
+            t("No picture yet."),
+            run,
+            t("Or, with Warframe open on a reward screen, \"Capture the game "
+              "window\"; or \"Load a screenshot...\" of the game window alone."),
+            t("Calibrating is only needed when the names come out wrong. The "
+              "default regions are measured for a 16:9 window.")))
 
-    # -- getting a picture ---------------------------------------------------
     def _refresh_last_button(self) -> None:
         screen = last_screen.current()
         self.last_btn.setVisible(screen is not None)
         if screen is not None:
-            self.last_btn.setText(
-                f"Use the last reward screen ({last_screen.age_words(screen.age_seconds())})")
+            self.last_btn.setText(t(
+                "Use the last reward screen ({age})",
+                age=last_screen.age_words(screen.age_seconds())))
 
     def _use_last(self) -> None:
         screen = last_screen.current()
         if screen is None:
             return
         reading = screen.reading
-        how = ("it could not be read at all" if reading.failed else
-               f"{reading.recognised} of {reading.total} names were recognised")
+        how = (t("it could not be read at all") if reading.failed else
+               t("{recognised} of {total} names were recognised",
+                 recognised=reading.recognised, total=reading.total))
         self._set_image(self._pixmap_of(screen.image), screen.image,
-                        f"The last reward screen the hotkey read "
-                        f"({last_screen.age_words(screen.age_seconds())}; {how}). "
-                        f"It is the whole game window, kept in memory only.",
+                        t("The last reward screen the hotkey read ({age}; {how}). "
+                          "It is the whole game window, kept in memory only.",
+                          age=last_screen.age_words(screen.age_seconds()), how=how),
                         count=None if reading.failed else reading.total)
 
     @staticmethod
@@ -304,23 +310,24 @@ class CalibrateDialog(QDialog):
             game = cap.find_game(window_class)
             if game is None:
                 QMessageBox.warning(
-                    self, "Game not found",
-                    plain(f"No window of class {window_class!r} is open.\n\n"
-                          f"Open Warframe on a reward screen, or load a screenshot "
-                          f"instead."))
+                    self, t("Game not found"),
+                    plain(t("No window of class {name} is open.\n\n"
+                            "Open Warframe on a reward screen, or load a screenshot "
+                            "instead.", name=repr(window_class))))
                 return
             frame = cap.grab(game)
         except cap.CaptureError as exc:
-            QMessageBox.warning(self, "Capture failed", plain(str(exc)))
+            QMessageBox.warning(self, t("Capture failed"),
+                                plain(shown(error_text(exc))))
             return
         image = cap.to_bgr(frame)
         self._set_image(self._pixmap_of(image), image,
-                        "The game window, captured just now.")
+                        t("The game window, captured just now."))
 
     def _load(self):
         path = file_dialogs.open_file(
-            self, "A screenshot of a reward screen", "",
-            "Images (*.png *.jpg *.jpeg *.bmp);;All files (*)")
+            self, t("A screenshot of a reward screen"), "",
+            t("Images (*.png *.jpg *.jpeg *.bmp);;All files (*)"))
         if not path:
             return
         import cv2
@@ -331,14 +338,16 @@ class CalibrateDialog(QDialog):
             fits = frames_mod.picture_fits(path, int(self.cfg.get(
                 "inventory.max_image_pixels", frames_mod.MAX_IMAGE_PIXELS)))
         except frames_mod.ImageTooLarge as exc:
-            QMessageBox.warning(self, "Image too large", plain(str(exc)))
+            QMessageBox.warning(self, t("Image too large"),
+                                plain(shown(error_text(exc))))
             return
         pixmap = QPixmap(path) if fits else QPixmap()
         frame = cv2.imread(path) if fits else None
         if pixmap.isNull() or frame is None:
-            QMessageBox.warning(self, "Not an image", plain(f"Could not read {path}."))
+            QMessageBox.warning(self, t("Not an image"),
+                                plain(t("Could not read {path}.", path=path)))
             return
-        self._set_image(pixmap, frame, f"Loaded from {path}.",
+        self._set_image(pixmap, frame, t("Loaded from {path}.", path=path),
                         check_shape=True)
 
     def _game_size(self) -> tuple[int, int] | None:
@@ -365,17 +374,18 @@ class CalibrateDialog(QDialog):
         if mismatch is None:
             return ""
         if game is not None:
-            against = (f"The game window is {shape.describe(game)} and this "
-                       f"picture is {shape.describe(picture)}.")
+            against = t("The game window is {window} and this picture is {picture}.",
+                        window=shape.describe(game),
+                        picture=shape.describe(picture))
         else:
-            against = (f"This picture is {shape.describe(picture)}, which is not "
-                       f"the shape of a game window (the game is not running, "
-                       f"so it cannot be compared with it).")
-        return (f"{against} The regions are measured as fractions of the game "
-                f"window, so the picture must show the game and nothing else — "
-                f"not the whole desktop, not a second monitor, not a window "
-                f"frame. Take the screenshot of the game window alone, or use "
-                f"the last reward screen instead.")
+            against = t("This picture is {picture}, which is not the shape of a "
+                        "game window (the game is not running, so it cannot be "
+                        "compared with it).", picture=shape.describe(picture))
+        return t("{problem} The regions are measured as fractions of the game "
+                 "window, so the picture must show the game and nothing else — "
+                 "not the whole desktop, not a second monitor, not a window "
+                 "frame. Take the screenshot of the game window alone, or use "
+                 "the last reward screen instead.", problem=against)
 
     def _set_image(self, pixmap: QPixmap, frame=None, source: str = "",
                    check_shape: bool = False, count: int | None = None):
@@ -418,14 +428,14 @@ class CalibrateDialog(QDialog):
 
     def _show_step(self):
         if self.picker.marks.card is None:
-            self.heading.setText("Mark the leftmost reward card")
-            self.note.setText(
+            self.heading.setText(t("Mark the leftmost reward card"))
+            self.note.setText(t(
                 "Drag a box around the whole first reward on the left - artwork "
                 "and name, without the coloured bar below it. The "
                 "name band (green) and the other cards (orange) appear at once; "
-                "then fit them with the keys.")
+                "then fit them with the keys."))
         else:
-            self.heading.setText("Fit it, then save")
+            self.heading.setText(t("Fit it, then save"))
             self.note.setText(self._sanity_note())
 
     def _refresh_overrides(self) -> None:
@@ -438,11 +448,12 @@ class CalibrateDialog(QDialog):
         if not found:
             self.overrides_note.setText("")
             return
-        lines = "\n".join(f"{key}: yours {value:.4f}, measured {builtin:.4f}"
+        lines = "\n".join(t("{key}: yours {value}, measured {builtin}", key=key,
+                            value=f"{value:.4f}", builtin=f"{builtin:.4f}")
                           for key, value, builtin in found)
-        self.overrides_note.setText(
+        self.overrides_note.setText(t(
             "The tool is using your own calibration from config.toml, not the "
-            f"measured values:\n{lines}")
+            "measured values:\n{lines}", lines=lines))
 
     def _use_measured(self) -> None:
         """Take the reward-row keys out of config.toml, after asking."""
@@ -454,9 +465,10 @@ class CalibrateDialog(QDialog):
             return
         lines = settings_io.lines_with_keys("regions.reward", keys)
         answer = QMessageBox.question(
-            self, "Use the measured values?",
-            plain(f"These lines are removed from [regions.reward] in\n"
-                  f"{settings_io.target_config_path()}:\n\n" + "\n".join(lines)),
+            self, t("Use the measured values?"),
+            plain(t("These lines are removed from [regions.reward] in\n"
+                    "{path}:\n\n{lines}", path=settings_io.target_config_path(),
+                    lines="\n".join(lines))),
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         if answer != QMessageBox.Yes:
             return
@@ -549,20 +561,21 @@ class CalibrateDialog(QDialog):
             return ""
         notes = []
         if not 0.05 < values["tile_width"] < 0.25:
-            notes.append(
-                f"A tile width of {values['tile_width']:.3f} of the window is "
-                f"unusual. Four tiles should span roughly half the screen.")
+            notes.append(t(
+                "A tile width of {value} of the window is unusual. Four tiles "
+                "should span roughly half the screen.",
+                value=f"{values['tile_width']:.3f}"))
         if not 0.3 < values["row_centre_x"] < 0.7:
-            notes.append(
-                f"The row would be centred at {values['row_centre_x']:.3f}, "
-                f"which is a long way off centre. Did the first box land on "
-                f"the leftmost tile?")
+            notes.append(t(
+                "The row would be centred at {value}, which is a long way off "
+                "centre. Did the first box land on the leftmost tile?",
+                value=f"{values['row_centre_x']:.3f}"))
         if notes:
             return "  ".join(notes)
-        return ("The red frame is the first card, the orange ones the rest of "
-                "the row, the green band is where the names are read (both "
-                "lines of a wrapped name). Check the numbers below, then "
-                "\"Read the names\" and save.")
+        return t("The red frame is the first card, the orange ones the rest of "
+                 "the row, the green band is where the names are read (both "
+                 "lines of a wrapped name). Check the numbers below, then "
+                 "\"Read the names\" and save.")
 
     def _values(self) -> dict[str, float] | None:
         """The region constants, as fractions of the picture, from the marks."""
@@ -571,9 +584,12 @@ class CalibrateDialog(QDialog):
     def _summarise(self):
         marks = self.picker.marks
         x, y, w, h = marks.card
-        pixels = (f"card x {x}, y {y}, {w} x {h} px  ·  gap {marks.gap} px  ·  "
-                  f"name band y {y + marks.band_dy}, {marks.band_height} px high  "
-                  f"(picture {marks.width} x {marks.height})")
+        pixels = t("card x {x}, y {y}, {w} x {h} px  ·  gap {gap} px  ·  "
+                   "name band y {band_y}, {band_height} px high  "
+                   "(picture {width} x {height})", x=x, y=y, w=w, h=h,
+                   gap=marks.gap, band_y=y + marks.band_dy,
+                   band_height=marks.band_height, width=marks.width,
+                   height=marks.height)
         values = self._values()
         self.result.setText(
             pixels + "\n" + "  ·  ".join(f"{key} {value:.5f}" for key, value in values.items()))
@@ -608,7 +624,7 @@ class CalibrateDialog(QDialog):
         frame = self._frame()
         if frame is None or self._values() is None:
             return
-        self.result.setText("Reading...")
+        self.result.setText(t("Reading..."))
         QApplication.processEvents()
 
         keys = ("tile_top", "tile_height", "tile_width", "tile_gap",
@@ -625,19 +641,19 @@ class CalibrateDialog(QDialog):
             result = run_on_image(self.cfg, frame, regions=self._values(),
                                   use_log=False)
         except Exception as exc:  # noqa: BLE001 - a failed test is a result
-            self.result.setText(f"Could not read: {exc}")
+            self.result.setText(t("Could not read: {error}", error=exc))
             return
         finally:
             for key, value in saved.items():
                 setattr(regions_mod, key.upper(), value)
 
         if result.error:
-            self.result.setText(result.error)
+            self.result.setText(shown(result.error))
             return
         verdict = result.verdict
         seen = "   ·   ".join(
-            f"{r.position}: {r.name or r.raw_text.strip() or '(nothing)'}"
-            for r in verdict.rewards) if verdict else "(nothing)"
+            f"{r.position}: {r.shown_name or r.raw_text.strip() or t('(nothing)')}"
+            for r in verdict.rewards) if verdict else t("(nothing)")
         self.result.setText(seen)
         self.tested.emit(result)
 
@@ -646,8 +662,9 @@ class CalibrateDialog(QDialog):
             # Ask, don't forbid: the shape test cannot see everything and a
             # 32:9 monitor is a legitimate window. But the default answer is no.
             answer = QMessageBox.question(
-                self, "This picture may not be the game window",
-                plain(f"{self.shape_warning}\n\nSave these regions anyway?"),
+                self, t("This picture may not be the game window"),
+                plain(t("{problem}\n\nSave these regions anyway?",
+                        problem=self.shape_warning)),
                 QMessageBox.Save | QMessageBox.Cancel, QMessageBox.Cancel)
             if answer != QMessageBox.Save:
                 return
@@ -661,7 +678,7 @@ class CalibrateDialog(QDialog):
         regions_mod.load_overrides(self.cfg)
         self._refresh_overrides()
         QMessageBox.information(
-            self, "Saved",
-            "The reward regions are written to config.toml and are in effect "
-            "now. Press the hotkey on a reward screen to check them.")
+            self, t("Saved"),
+            t("The reward regions are written to config.toml and are in effect "
+              "now. Press the hotkey on a reward screen to check them."))
         self.accept()

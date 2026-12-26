@@ -19,7 +19,9 @@ from PySide6.QtWidgets import (
 
 
 from ui import geometry as _geometry, theme
+from wft import guide, portable
 from wft.data import db as dbq
+from wft.i18n import N_, shown, t
 from ui.widgets.ticker import TickerLabel
 
 
@@ -80,14 +82,15 @@ class MainWindow(QMainWindow):
     #: what feeds it second, and leave the configuration where configuration
     #: belongs.
     NAV_GROUPS = [
-        ("Playing", ["Rewards", "Fissures", "Plan", "Overlays"]),
-        ("Collection", ["Collection", "Ducats", "Rivens", "Import"]),
-        ("Trading", ["I want", "I offer"]),
+        (N_("Playing"), [N_("Rewards"), N_("Fissures"), N_("Plan"), N_("Overlays")]),
+        (N_("Collection"), [N_("Collection"), N_("Ducats"), N_("Rivens"),
+                            N_("Import")]),
+        (N_("Trading"), [N_("I want"), N_("I offer")]),
     ]
     #: Pinned to the bottom, out of the groups. Setup is what a newcomer needs
     #: first and an old hand never again, Settings is the rest of the
     #: configuration; neither is something the application is for.
-    NAV_FOOTER = ["Setup", "Settings"]
+    NAV_FOOTER = [N_("Setup"), N_("Settings")]
     NAV_ITEMS = [name for _group, names in NAV_GROUPS for name in names] + NAV_FOOTER
 
     def __init__(self, cfg, relic_panel=None, parent=None):
@@ -101,7 +104,7 @@ class MainWindow(QMainWindow):
         # "Not ready" on the Rewards page points at Setup with a button.
         if relic_panel is not None and hasattr(relic_panel, "setup_requested"):
             relic_panel.setup_requested.connect(lambda: self.select("Setup"))
-        self.setWindowTitle("warframe-tracker")
+        self.setWindowTitle("warframe-tracker")  # i18n: stays English, the program's name
         #: Whether moving and resizing are stored (`ui.geometry`). Off for the
         #: self-test, whose offscreen window would overwrite the user's.
         self.remember_geometry = True
@@ -181,11 +184,18 @@ class MainWindow(QMainWindow):
             self.update_banner.setVisible(False)
             return
         version, page = found
-        self.update_banner.setText(
-            f"<b>Version {version} is available</b> (you have "
-            f"{version_mod.number()}). <a href=\"{html.escape(page)}\">Release page</a> - "
-            "how to install it: <b>How to update</b> in the guide "
-            "(GUIDE.pdf).")
+        text = t(
+            "<b>Version {new} is available</b> (you have {current}). "
+            "<a href=\"{page}\">Release page</a> - how to install it: "
+            "<b>{chapter}</b> in the guide ({guide}).",
+            new=version, current=version_mod.number(), page=html.escape(page),
+            chapter=guide.UPDATE_CHAPTER, guide=guide.PDF)
+        if portable.active():
+            # The release page offers two archives, and the normal one cannot
+            # be installed where this one runs.
+            text += " " + t("This is the portable download: take the file "
+                            "with <b>portable</b> in its name.")
+        self.update_banner.setText(text)
         self.update_banner.setStyleSheet(
             f"background: {theme.ACCENT}; color: {theme.ON_ACCENT};")
         self.update_banner.setVisible(True)
@@ -205,9 +215,9 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        title = QLabel("warframe-tracker")
+        title = QLabel("warframe-tracker")  # i18n: stays English, the program's name
         title.setObjectName("SidebarTitle")
-        subtitle = QLabel("relic & inventory helper")
+        subtitle = QLabel(t("relic & inventory helper"))
         subtitle.setObjectName("SidebarSubtitle")
         # Wraps rather than widening the whole sidebar: it is the longest
         # string in there and the least important.
@@ -223,11 +233,11 @@ class MainWindow(QMainWindow):
         #: the row number any more.
         self._nav_rows: dict[int, str] = {}
         for group, names in self.NAV_GROUPS:
-            heading = QListWidgetItem(group.upper(), self.nav_list)
+            heading = QListWidgetItem(shown(group).upper(), self.nav_list)
             heading.setFlags(Qt.NoItemFlags)
             heading.setData(Qt.UserRole, "heading")
             for name in names:
-                QListWidgetItem(name, self.nav_list)
+                QListWidgetItem(shown(name), self.nav_list)
                 self._nav_rows[self.nav_list.count() - 1] = name
         self.nav_list.currentRowChanged.connect(self._on_nav_changed)
         self.nav_list.setIconSize(QSize(16, 16))
@@ -241,7 +251,7 @@ class MainWindow(QMainWindow):
         self.nav_footer = NavList()
         self.nav_footer.setObjectName("NavList")
         for name in self.NAV_FOOTER:
-            QListWidgetItem(name, self.nav_footer)
+            QListWidgetItem(shown(name), self.nav_footer)
         self.nav_footer.setIconSize(QSize(16, 16))
         self.nav_footer.setTextElideMode(Qt.ElideRight)
         self.nav_footer.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -428,20 +438,20 @@ class MainWindow(QMainWindow):
 
         manifests = sorted(self.cfg.manifest_dir.glob("Export*_en.json"))
         if not manifests:
-            self.set_status("No catalogue and no manifests — open Setup "
-                            "and press Download game data.")
+            self.set_status(t("No catalogue and no manifests — open Setup "
+                              "and press Download game data."))
             return
 
         from ui.workers.task import TaskWorker
 
-        self.set_status(f"Building the catalogue from {len(manifests)} "
-                        f"manifest(s) already on disk…")
+        self.set_status(t("Building the catalogue from {count} manifest(s) "
+                          "already on disk…", count=len(manifests)))
         worker = TaskWorker(_build_catalogue, self.cfg)
         worker.finished_ok.connect(self._catalogue_built)
         worker.failed.connect(
-            lambda message: self.set_status(
-                f"Could not build the catalogue: {message} — open Setup "
-                f"and press Download game data."))
+            lambda message: self.set_status(t(
+                "Could not build the catalogue: {message} — open Setup "
+                "and press Download game data.", message=message)))
         self._catalogue_worker = worker
         worker.start()
 
@@ -465,8 +475,9 @@ class MainWindow(QMainWindow):
                     break
         self._refresh_status()
         total = counts.get("items", 0) + counts.get("parts", 0)
-        self.set_status(f"Catalogue built — {total} name(s) to match against. "
-                        f"Vault status is not in it; Setup fetches that.")
+        self.set_status(t("Catalogue built — {total} name(s) to match against. "
+                          "Vault status is not in it; Setup fetches that.",
+                          total=total))
 
     def _refresh_status(self) -> None:
         """Say what the database holds and how old its facts are.
@@ -503,17 +514,26 @@ class MainWindow(QMainWindow):
         # `inventory_summary` reports by source; the bar wants the total.
         parts = summary.get("part_total", 0)
         built = summary.get("item_total", 0)
-        def phrase(days, noun: str, missing: str) -> str:
+        def phrase(days, today: str, old: str, missing: str) -> str:
             if days is None:
                 return missing
-            return f"{noun} from today" if days <= 0 else f"{noun} {days} day(s) old"
+            return today if days <= 0 else old
 
-        self.set_status(
-            f"{parts} part(s) · {built} built · {relics} relic(s) · "
-            f"{mastered} of {trackable} mastered · "
-            f"{phrase(stock_age, 'inventory import', 'inventory never imported')} · "
-            f"{phrase(mastery_age, 'mastery import', 'mastery import not recorded yet')} · "
-            f"{phrase(age, 'vault status', 'vault status never fetched')}")
+        self.set_status(" · ".join((
+            t("{count} part(s)", count=parts),
+            t("{count} built", count=built),
+            t("{count} relic(s)", count=relics),
+            t("{mastered} of {total} mastered", mastered=mastered,
+              total=trackable),
+            phrase(stock_age, t("inventory import from today"),
+                   t("inventory import {days} day(s) old", days=stock_age),
+                   t("inventory never imported")),
+            phrase(mastery_age, t("mastery import from today"),
+                   t("mastery import {days} day(s) old", days=mastery_age),
+                   t("mastery import not recorded yet")),
+            phrase(age, t("vault status from today"),
+                   t("vault status {days} day(s) old", days=age),
+                   t("vault status never fetched")))))
 
     def show_rewards(self) -> None:
         """Bring the rewards page forward, for a hotkey the user just pressed.

@@ -24,6 +24,9 @@ import subprocess
 from dataclasses import dataclass
 from typing import Literal
 
+from wft import portable
+from wft.i18n import msg
+
 PageMode = Literal[6, 7, 8, 10]
 
 #: Page segmentation modes, named for what they actually assume.
@@ -80,8 +83,11 @@ class Engine:
 
         if _BACKEND == "none":
             raise OcrUnavailable(
-                "no OCR backend: install 'tesseract' and 'tesseract-data-eng', "
-                "optionally 'tesserocr' for the faster in-process API")
+                msg("no OCR backend: 'tesseract' is missing ({hint})",
+                    hint=portable.package_hint('tesseract'))
+                if portable.active() else
+                msg("no OCR backend: install 'tesseract' and 'tesseract-data-eng', "
+                    "optionally 'tesserocr' for the faster in-process API"))
 
         if _BACKEND == "tesserocr":
             self._api = tesserocr.PyTessBaseAPI(lang=language, psm=psm)  # type: ignore

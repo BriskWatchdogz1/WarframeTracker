@@ -17,6 +17,7 @@ from PySide6.QtCore import QObject, Signal
 from ui.workers.task import TaskWorker
 from wft.data import db as dbq
 from wft.data import pictures
+from wft.i18n import msg
 from wft.profile import fetch
 
 
@@ -120,7 +121,8 @@ class PictureFetcher(QObject):
             finally:
                 connection.close()
         except Exception as exc:  # noqa: BLE001 - shown, not raised into the event loop
-            message = f"the result could not be recorded: {exc}"
+            message = msg("the result could not be recorded: {error}",
+                          error=str(exc))
         # Lists that already drew a placeholder draw the picture next time.
         try:
             from ui.widgets import thumbs

@@ -1,0 +1,7 @@
+PySide6-Essentials==6.12.1
+shiboken6==6.12.1
+numpy==2.5.5
+opencv-python-headless==5.1.0.95
+rapidfuzz==3.14.7
+Pillow==13.0.0
+evdev-binary==2.0.0

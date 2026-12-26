@@ -30,6 +30,7 @@ import time
 import urllib.error
 import urllib.request
 
+import pin_language  # noqa: E402,F401  the interface in English
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp(prefix="wft-config-")
@@ -1322,6 +1323,96 @@ for seconds, stuck in ((0.3, False), (60, True)):
           and ("did not end in time" in done.stderr) == stuck,
           f"leaving during a lookup of {seconds} s: exit code {done.returncode}, "
           f"said {done.stdout!r}, {done.stderr[-600:]!r}")
+
+# -- which card is ahead in which line ----------------------------------
+from ui.widgets.reward_card import details_for, line_leaders  # noqa: E402
+
+
+def cards(*facts):
+    """Ranked rewards from dicts, each a recognised part unless it says not."""
+    return S.rank([S.Reward(position=i + 1, **{
+        "raw_text": f"Part {i}", "part_unique": f"P:{i}", "name": f"Part {i}",
+        "item_name": "Item", "active_relics": 1, **fact})
+        for i, fact in enumerate(facts)]).rewards
+
+
+def ahead(rewards, *platinum):
+    """Per card what it leads; a number is a price, a string a state."""
+    prices = {r.part_unique: (RP.RewardPrice(RP.PRICED, p) if isinstance(p, int)
+                              else RP.RewardPrice(p))
+              for r, p in zip(rewards, platinum) if p is not None}
+    leads = line_leaders(rewards, prices)
+    return [set(leads[r.position]) for r in rewards]
+
+
+def of(kind, leads):
+    return [i for i, kinds in enumerate(leads) if kind in kinds]
+
+
+three = cards({"ducats": 45, "own_chance": 0.3}, {"ducats": 100, "own_chance": 0.1},
+              {"ducats": 15, "own_chance": 0.2})
+got = ahead(three, 10, 3, 5)
+check((of("platinum", got), of("ducats", got), of("chance", got)) == ([0], [1], [1]),
+      f"best line: the three comparisons give {got}")
+got = ahead(cards({"ducats": 45, "own_chance": 0.1}, {"ducats": 45, "own_chance": 0.1}),
+            7, 7)
+check(got == [set(), set()], f"best line: all equal marked {got}")
+got = ahead(three, 10, 10, 5)
+check(of("platinum", got) == [0, 1], f"best line: two sharing the best give {got}")
+for other in (RP.UNTRADED, RP.NO_SELLER, RP.WAITING, RP.UNREACHABLE, RP.PAUSED, None):
+    got = ahead(three, 10, other, other)
+    check(of("platinum", got) == [], f"best line: one price beside {other!r} gives {got}")
+got = ahead(three, 10, RP.UNTRADED, 5)
+check(of("platinum", got) == [0], f"best line: an untradable card gives {got}")
+# The rarest card has no line about the relics: nobody is marked.
+got = ahead(cards({"own_chance": 0.0, "active_relics": 0}, {"own_chance": 0.1},
+                  {"own_chance": 0.3}))
+check(of("chance", got) == [], f"best line: the rarest without a line gives {got}")
+got = ahead(cards({"own_chance": 0.0}, {"own_chance": 0.3}))
+check(of("chance", got) == [0], f"best line: rare with only relics left gives {got}")
+# Compared as shown: two cards that both read "~30%" are level, and of two
+# that only say how many relics still drop them, the fewer is the rarer.
+got = ahead(cards({"own_chance": 0.304}, {"own_chance": 0.298}, {"own_chance": 0.5}))
+check(of("chance", got) == [0, 1], f"best line: 30.4% and 29.8% give {got}")
+got = ahead(cards({"own_chance": 0.304}, {"own_chance": 0.298}))
+check(of("chance", got) == [], f"best line: two cards reading ~30% give {got}")
+got = ahead(cards({"own_chance": 0.0, "active_relics": 2},
+                  {"own_chance": 0.02, "active_relics": 1}, {"own_chance": 0.3}))
+check(of("chance", got) == [1], f"best line: 2 relics beside 1 relic gives {got}")
+# Forma and an unreadable card never lead and are not counted.
+mixed = cards({"ducats": 45, "own_chance": 0.3},
+              {"item_name": "Forma Blueprint", "name": "Forma Blueprint",
+               "ducats": 100, "own_chance": 0.0},
+              {"part_unique": None, "name": "", "ducats": 100, "own_chance": 0.0})
+got = ahead(mixed, 10, 99, None)
+check(got == [set(), set(), set()], f"best line: Forma or an unread card counted: {got}")
+# Not mastered yet beside an already mastered one; a wanted part beside one
+# that is not. Level on all cards, or Forma on the other side: nobody.
+have = {"owned_count": 1, "item_mastered": True}
+got = ahead(cards(have, {**have, "item_mastered": False}, {**have, "item_mastered": False},
+                  {**have, "owned_count": 0}))
+check(of("mastery", got) == [1, 2] and of("missing", got) == [3],
+      f"best line: mastery and missing give {got}")
+got = ahead(cards(have, have))
+check(got == [set(), set()], f"best line: two mastered parts held give {got}")
+got = ahead(cards({"owned_count": 0}, {"owned_count": 0}))
+check(got == [set(), set()], f"best line: two new missing parts give {got}")
+got = ahead(cards({"owned_count": 0}, {"item_name": "Forma Blueprint",
+                                       "name": "Forma Blueprint"}, {"part_unique": None}))
+check(got == [set(), set(), set()],
+      f"best line: a lone part beside Forma and an unread card gives {got}")
+# On the page the mastery line already has the colour it would take.
+fresh = cards(have, {**have, "item_mastered": False})
+check(details_for(fresh[1]) == details_for(fresh[1], frozenset({"mastery", "missing"})),
+      "best line: the two new comparisons changed a card of the page")
+
+# The card's lines take the colour; the words stay.
+plain = details_for(three[1])
+marked = details_for(three[1], frozenset({"ducats", "chance"}))
+check([text for text, _key in plain] == [text for text, _key in marked]
+      and [key for _text, key in plain] == ["text", "good", "dim", "dim"]
+      and [key for _text, key in marked] == ["text", "good", "best", "best"],
+      f"best line: the card's lines are {plain} and {marked}")
 
 if problems:
     print("FAILED")

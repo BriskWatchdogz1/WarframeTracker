@@ -24,6 +24,7 @@ from ui.widgets import tables
 from ui.widgets.dialog_size import fit_dialog
 from ui.widgets.tables import keep_rows, simple_table
 from wft.data import db as dbq
+from wft.i18n import figure, shown, t
 
 
 #: Rows of the list that stay visible however much text is above it.
@@ -33,11 +34,14 @@ MIN_ROWS = 6
 class MasteryImport(QDialog):
     """The mastery the profile knows about and this database does not."""
 
-    def __init__(self, connection, found: dict, parent=None):
+    def __init__(self, connection, found: dict, parent=None, names=None):
         super().__init__(parent)
         self.conn = connection
+        game = names or dbq.GameNames(connection)
         self.rows = found["mastered"]
-        self.setWindowTitle("Mastery from your profile")
+        if game.active:
+            self.rows = sorted(self.rows, key=lambda row: game.key(row[1]))
+        self.setWindowTitle(t("Mastery from your profile"))
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(*theme.card_margins())
@@ -49,21 +53,22 @@ class MasteryImport(QDialog):
         # saying which. A number that changes for reasons the screen does not
         # explain reads as a bug in the import.
         total = len(self.rows) + int(found.get("already", 0))
-        heading = QLabel(
-            f"{len(self.rows)} new — {total} mastered in total")
+        heading = QLabel(t("{added} new — {total} mastered in total",
+                           added=len(self.rows), total=total))
         heading.setObjectName("DialogTitle")
         layout.addWidget(heading)
 
-        note = QLabel(
-            f"Warframe\u2019s profile records the affinity earned on every item "
-            f"the account has levelled, whether or not it is still owned \u2014 "
-            f"which is why this finds what a scan of the inventory cannot. "
-            f"The profile lists {total} item(s) at their rank cap. "
-            f"{found['already']} of those are already marked here, so "
-            f"{len(self.rows)} would be added. {found['short']} more have not "
-            f"reached their cap yet and are left alone.\n\n"
-            f"Mastery cannot be un-set by a later scan, so it is worth a look "
-            f"before writing.")
+        note = QLabel(t(
+            "Warframe\u2019s profile records the affinity earned on every item "
+            "the account has levelled, whether or not it is still owned \u2014 "
+            "which is why this finds what a scan of the inventory cannot. "
+            "The profile lists {total} item(s) at their rank cap. "
+            "{already} of those are already marked here, so "
+            "{added} would be added. {short} more have not "
+            "reached their cap yet and are left alone.\n\n"
+            "Mastery cannot be un-set by a later scan, so it is worth a look "
+            "before writing.", total=total, already=found['already'],
+            added=len(self.rows), short=found['short']))
         note.setWordWrap(True)
         note.setObjectName("ViewSubtitle")
         layout.addWidget(note)
@@ -72,7 +77,7 @@ class MasteryImport(QDialog):
         # long and the dialog is the page. It keeps six rows whatever the note
         # above it takes - at 20pt the note took the dialog and the list had
         # 88px, one row of twelve.
-        table = simple_table(["", "Item", "Affinity earned"], len(self.rows),
+        table = simple_table(["", t("Item"), t("Affinity earned")], len(self.rows),
                              stretch=1, fit=False)
 
         self.boxes = []
@@ -85,8 +90,8 @@ class MasteryImport(QDialog):
             inner.addWidget(box)
             inner.addStretch(1)
             table.setCellWidget(row, 0, holder)
-            table.setItem(row, 1, QTableWidgetItem(name))
-            value = QTableWidgetItem(f"{xp:,}")
+            table.setItem(row, 1, QTableWidgetItem(game(name)))
+            value = QTableWidgetItem(shown(figure(xp, ",")))
             value.setForeground(QColor(theme.TEXT_DIM))
             table.setItem(row, 2, value)
             self.boxes.append(box)
@@ -96,19 +101,19 @@ class MasteryImport(QDialog):
         layout.addWidget(table, 1)
 
         buttons = QHBoxLayout()
-        none_btn = QPushButton("Uncheck all")
+        none_btn = QPushButton(t("Uncheck all"))
         none_btn.clicked.connect(
             lambda: [box.setChecked(False) for box in self.boxes])
         buttons.addWidget(none_btn)
-        all_btn = QPushButton("Check all")
+        all_btn = QPushButton(t("Check all"))
         all_btn.clicked.connect(
             lambda: [box.setChecked(True) for box in self.boxes])
         buttons.addWidget(all_btn)
         buttons.addStretch(1)
-        cancel = QPushButton("Cancel")
+        cancel = QPushButton(t("Cancel"))
         cancel.clicked.connect(self.reject)
         buttons.addWidget(cancel)
-        self.write_btn = QPushButton("Mark as mastered")
+        self.write_btn = QPushButton(t("Mark as mastered"))
         self.write_btn.setObjectName("Primary")
         self.write_btn.clicked.connect(self._write)
         buttons.addWidget(self.write_btn)

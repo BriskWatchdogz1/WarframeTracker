@@ -27,6 +27,7 @@ import sys
 import tempfile
 import time
 
+import pin_language  # noqa: E402,F401  the interface in English
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 from wft import config as config_mod  # noqa: E402

@@ -16,6 +16,9 @@ needed (the config loader uses `tomllib`).
 drifts from the Qt the desktop runs, and a virtualenv breaks whenever Arch moves
 to a new Python minor version. The system's PySide6 is the desktop's own Qt.
 
+**`tesseract-data-deu`** reads the reward screen of a game set to German,
+beside the English data. `wf doctor` and the Setup page say when it is missing.
+
 **Pillow** (`python-pillow`) is in the package list and should stay there. The
 reward path needs it to turn a captured window into an image. Only the video
 import can do without it: it uses Pillow to hand a dozen crops to each
@@ -78,11 +81,52 @@ the `input` group was just added or is not active yet, and points at
 `GUIDE.pdf` when the archive holds it. `WFT_START_COMMAND` replaces the command
 that is started; the tests set it to a placeholder.
 
+On a system set to German (`LC_ALL`, `LC_MESSAGES`, `LANG`, then `LANGUAGE`, as
+the program reads them) the installer speaks German and points at
+`GUIDE.de.pdf`. Its German texts and the German lines of the menu entry are in
+`install-texts.de.sh` beside it; without that file it speaks English.
+
 To update, unpack the new archive anywhere and run `./install.sh` from it. It
 finds the old folder by the `wf-gui` link and, at a terminal, offers to close
 the old version, move the old folder to the trash and the new one into its
 place. Nothing the program writes lives in its folder except Python's
 `__pycache__`.
+
+## Portable download (systems without pacman)
+
+The same release plus a folder `runtime/` beside `install.sh`: a
+python-build-standalone Python with the Python packages as wheels
+(PySide6 with its own Qt), tesseract from an unpacked AppImage with `eng` and
+`deu` data, small wrappers in `runtime/bin`, `VERSIONS.txt`, `SHA256SUMS`
+(run `sha256sum -c SHA256SUMS` inside `runtime/`), and `LICENSES.md` with the
+texts in `runtime/licenses`. Where this differs from the section above:
+
+- `install.sh` sees `runtime/`, installs no packages and checks the parts
+  with the same code as `wf doctor` (`wft.readiness`).
+- `wf` and `wf-gui` in `~/.local/bin` are small starter scripts, not links,
+  and the menu entry starts `runtime/bin/wf-gui`. The wrappers drop
+  `PYTHONPATH`, `PYTHONHOME`, the Python packages of the home folder,
+  `LD_LIBRARY_PATH` and Qt plugin paths before they start the bundled Python.
+- The system still provides X11 and the other libraries Qt borrows, and
+  `xdotool`, `xprop` and `notify-send`. `wf doctor` names what is missing.
+- With `ujust` present the input group is added with
+  `ujust add-user-to-input-group add`; `--add-input-group` does it without a
+  question.
+
+To build it from a finished release archive (needs `uv`; every version and
+checksum is in `packaging/portable/sources.toml`):
+
+```
+python3 packaging/portable/build.py warframe-tracker.tar.gz OUTDIR
+```
+
+The downloads are kept in `OUTDIR/cache` (`--cache` moves them), and with
+`--offline` a filled cache is enough. The same input gives a byte-identical
+archive.
+
+Tested in a Bazzite container without network or screen, and in a bare Fedora
+container as a counter-check. Not tested on a real Bazzite machine: the
+hotkey, capturing the game window, the overlays over the game, notifications.
 
 ## Configuration
 
@@ -161,12 +205,13 @@ recording wrote rather than adding to it. Nothing reaches the database until
 pictures of its own.
 
 The tool recognises Prime parts and blueprints, built Warframes, weapons and
-companions, and relics, and ignores everything else it knows about, so a tab can
-be recorded without worrying what is in it. Which in-game tab holds which of
-these is not documented here; capture the ones that list what you want tracked.
-Cosmetics (skins, helmets) read as the Warframe they belong to and make up most
-of what lands in the review queue; the cosmetics tab is not in a capture of the
-Warframes tab, so leave it out. A big, readable capture matters: the reference
+companions, and relics, and ignores everything else it knows about. Record one
+tab at a time: Warframes, Weapons, Companions (with ONLY SELLABLE ticked, which
+hides the beasts and their own names), Prime Parts, Vehicles, Archwing Weapons,
+Necramechs and Relics. The tab that shows the whole inventory is not for the
+tool: most of it is untracked, and what resembles a tracked name there
+(cosmetics above all, which read as the Warframe they belong to) lands in the
+review queue. A big, readable capture matters: the reference
 captures were 4K, and 1080p has been tried only on 4K pictures scaled down.
 
 - **Recording:** open a tab, then scroll slowly from top to bottom. The tool
@@ -323,10 +368,12 @@ packages, on the building machine only:
 
 - `python-markdown` and `qt6-webengine` (with PySide6's QtWebEngine) for
   `packaging/build_guide.py`, which prints `docs/GUIDE.md` to `GUIDE.pdf` and
-  PATCHNOTES.md to `PATCHNOTES.pdf`; without QtWebEngine it falls back to
+  PATCHNOTES.md to `PATCHNOTES.pdf`, and `docs/GUIDE.de.md` and
+  `PATCHNOTES.de.md` to `GUIDE.de.pdf` and `PATCHNOTES.de.pdf`; without QtWebEngine it falls back to
   QTextDocument and QPdfWriter, which is plainer;
-- `tesseract` and `poppler` (`pdfinfo`, `pdftoppm`) for the private-word check
-  and the page count; `optipng` to compress the guide's pictures (optional);
+- `tesseract` with `tesseract-data-deu` (for the German pictures and pages;
+  without it the build warns and reads them as English only) and `poppler`
+  (`pdfinfo`, `pdftoppm`) for the private-word check and the page count; `optipng` to compress the guide's pictures (optional);
 - unprivileged user namespaces (`unshare -rmn`) for `packaging/guide_shots.py`,
   which renders the pictures with an empty `/home` and no network;
 - the reference database of the machine (the pictures are made from a copy of it
@@ -339,12 +386,13 @@ packages, on the building machine only:
   anyway (for somebody who builds the public repository for themselves) and says
   that nothing was checked, as a dry run always does.
 
-The pictures and the PDFs are not in git (`/docs/guide/` and `/GUIDE.pdf` are
-ignored): they are made for every archive. The archive holds the two PDFs only;
-`docs/GUIDE.md`, PATCHNOTES.md and the loose pictures stay out (`export-ignore`), so
-the recipient has one document per purpose. PATCHNOTES.md gets a new section,
-newest first, for every archive that goes out: the changes a recipient notices,
-one line each, not every commit.
+The pictures and the PDFs are not in git (`/docs/guide/`, `/docs/guide-de/` and
+the PDFs are ignored): they are made for every archive. The archive holds the
+four PDFs only; the `.md` sources and the loose pictures stay out
+(`export-ignore`), so the recipient has one document per purpose and language.
+PATCHNOTES.md gets a new section, newest first, for every archive that goes out:
+the changes a recipient notices, one line each, not every commit.
+PATCHNOTES.de.md and `wft/whatsnew.de.toml` get the same in German.
 
 Two options help while preparing a release. `packaging/make-release.sh --dry-run`
 runs every step except the tests and the hand-over (about 2 minutes, from HEAD

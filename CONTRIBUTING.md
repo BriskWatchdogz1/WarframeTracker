@@ -43,12 +43,17 @@ two at the same time (a parallel run has made the interface test fail before):
 ```bash
 python3 tests/test_badges.py
 python3 tests/test_droptables.py
+python3 tests/test_game_language.py
+python3 tests/test_guide_de.py
+python3 tests/test_i18n.py
 python3 tests/test_inventory_fixtures.py
 python3 tests/test_picture_fetch.py
+python3 tests/test_portable.py
 python3 tests/test_profile_fetch.py
 python3 tests/test_ranking.py
 python3 tests/test_reference_update.py
 python3 tests/test_release_skip.py
+python3 tests/test_report.py
 python3 tests/test_reward_prices.py
 python3 tests/test_riven.py
 python3 tests/test_trading.py
@@ -86,6 +91,18 @@ there; at the end it lists its 15 slowest checks.
   `XDG_CONFIG_HOME` and `XDG_DATA_HOME` at scratch folders; every test that
   writes a database writes a scratch one or a copy.
 
+## A new text in the interface
+
+The interface is English and German. A text a person reads is written through
+the catalogue: `t("...")` where it is shown, `msg("...")` where it is made and
+shown later (`wft/i18n/__init__.py` lists the rest), with the English text
+written out at the call. Its German text goes into `wft/i18n/de.py` under that
+English one, with the same placeholders; `tests/test_i18n.py` fails on a missing
+or stale one. A changed name of a button, page or card goes into
+`docs/GUIDE.de.md` too (`tests/test_guide_de.py` holds the two guides against
+each other). A new message of the installer gets its German text in
+`install-texts.de.sh`, under the English format string.
+
 ## Debugging the scan
 
 These environment variables make the inventory scan show its work. They only
@@ -108,11 +125,13 @@ print or write when set, and nothing in the interface sets them.
   change in plain words, and a body that says what was wrong and what was
   measured. Tests that belong to the change go in their own last commit.
 - A change to a button, a page, a card or an installer text goes into
-  [docs/GUIDE.md](docs/GUIDE.md) in the same change; the guide is what
-  `GUIDE.pdf` is made from.
+  [docs/GUIDE.md](docs/GUIDE.md) and [docs/GUIDE.de.md](docs/GUIDE.de.md) in the
+  same change; the guides are what `GUIDE.pdf` and `GUIDE.de.pdf` are made from.
 - A release gets a section at the top of [PATCHNOTES.md](PATCHNOTES.md) (only
-  what a player notices, one line each) and an entry in `wft/whatsnew.toml`;
-  `packaging/make-release.sh` checks that both name the same version and date.
+  what a player notices, one line each) and an entry in `wft/whatsnew.toml`, and
+  the same in `PATCHNOTES.de.md` and `wft/whatsnew.de.toml`;
+  `packaging/make-release.sh` checks that they name the same version and date
+  and the same number of lines.
 - Building a release is described in [docs/SETUP.md](docs/SETUP.md#building-a-release);
   run `packaging/make-release.sh --dry-run` first after changing the script,
   the guide or the patch notes.

@@ -33,6 +33,8 @@ import os
 import re
 from dataclasses import dataclass
 
+from wft import gamelang
+
 #: Timestamp (seconds since game start) and projection path, from one line.
 #: Anchored on the parenthesis the resource loader puts around the path so a
 #: mention in some other context cannot be mistaken for a load.
@@ -193,7 +195,8 @@ def reward_names(connection, unique_names: list[str]) -> list[str]:
 #
 # The four relics of a screen are everybody's; which one is the player's the
 # loader lines do not say. Two other lines do, measured in the player's own log
-# for six reward screens (English game language only):
+# for six reward screens (English game language only; the sentences of the two
+# dialogs are kept per language in `wft.gamelang`):
 #
 #   * Equipping a relic in the lobby asks for confirmation, and the dialog is
 #     logged with the relic's printed name:
@@ -226,15 +229,48 @@ def reward_names(connection, unique_names: list[str]) -> list[str]:
 # as long as those lines follow each other within `SCREEN_GAP_SECONDS`.
 # Nothing here keeps a player name or an id: the lines are matched, not stored.
 
-_EQUIP = re.compile(
-    r"^(\d+\.\d+)\s.*Dialog::CreateOkCancel\(description=Are you sure you want "
-    r"to equip (.+? Relic)(?: \[([A-Z]+)\])? for this mission\?")
-_REFINE = re.compile(
-    r"^(\d+\.\d+)\s.*Dialog::CreateOkCancel\(description=Are you sure you want "
-    r"to refine and equip (.+? Relic)(?: \[([A-Z]+)\])?\? It will cost")
-#: The refinement word of a dialog, to the identifier's suffix (db.REFINEMENTS).
-_DIALOG_REFINEMENTS = {"INTACT": "Bronze", "EXCEPTIONAL": "Silver",
-                       "FLAWLESS": "Gold", "RADIANT": "Platinum"}
+def _dialog_patterns(code: str) -> tuple[re.Pattern, re.Pattern] | None:
+    """(equip, refine) patterns for a log in this language, or None when its
+    sentences are not known. The sentences and the shape of a relic's name are
+    in `wft.gamelang`."""
+    language = gamelang.of(code)
+    if not (language.equip_sentence and language.refine_sentence):
+        return None
+    name = language.relic_shape.replace(" [{refinement}]", "")
+    name = (re.escape(name).replace(re.escape("{era}"), r"(?P<era>.+?)")
+            .replace(re.escape("{code}"), r"(?P<code>[^\s\]\[?]+)"))
+    relic = name + r"(?: \[(?P<refinement>[^\]\r\n]+)\])?"
+
+    def pattern(sentence: str) -> re.Pattern:
+        body = re.escape(sentence).replace(re.escape("{relic}"), relic)
+        return re.compile(r"^(?P<at>\d+\.\d+)\s.*Dialog::CreateOkCancel"
+                          r"\(description=" + body)
+
+    return pattern(language.equip_sentence), pattern(language.refine_sentence)
+
+
+def reads_dialogs(code: str) -> bool:
+    """Whether the equip and refine dialogs are looked for in a log in this
+    language; without them the loader line alone names the player's relic."""
+    return _dialog_patterns(code) is not None
+
+
+def _english_name(match: re.Match) -> str:
+    """The relic a dialog names, as the database has it ("Meso D8 Relic")."""
+    shape = gamelang.of(gamelang.DEFAULT).relic_shape.replace(" [{refinement}]", "")
+    return shape.format(era=match["era"], code=match["code"])
+
+
+def _dialog_suffix(code: str, word: str) -> str | None:
+    """The identifier's suffix for the refinement word of a dialog, or None.
+    The words of a language are in the order of the suffixes."""
+    wanted = gamelang.fold(word, code).upper()
+    for suffix, name in zip(_REFINEMENT_SUFFIXES, gamelang.of(code).refinements):
+        if gamelang.fold(name, code).upper() == wanted:
+            return suffix
+    return None
+
+
 _MARKER = re.compile(
     r"^(\d+\.\d+)\s.*VoidProjections: (?:OpenVoidProjectionRewardScreen|\w+ gets reward)")
 _LOCAL_LOADED = re.compile(
@@ -276,7 +312,7 @@ class OwnRelic:
     refined_from: str | None = None
 
 
-def _own_from_text(text: str) -> OwnRelic | None:
+def _own_from_text(text: str, language: str = gamelang.DEFAULT) -> OwnRelic | None:
     """The own relic of the last reward screen in `text`, or None.
 
     None also when the text holds no reward screen, or when the screen's
@@ -284,6 +320,7 @@ def _own_from_text(text: str) -> OwnRelic | None:
     includes a text that starts inside that stretch; the caller widens in that
     case.
     """
+    patterns = _dialog_patterns(language)
     markers: list[float] = []
     # Equip dialogs: (at, name, refinement suffix or None for an unprinted one).
     dialogs: list[tuple[float, str, str | None]] = []
@@ -295,15 +332,19 @@ def _own_from_text(text: str) -> OwnRelic | None:
     armed: float | None = None
     for line in text.splitlines():
         if "Dialog::CreateOkCancel" in line:
-            match = _EQUIP.match(line)
-            if match:
-                dialogs.append((float(match.group(1)), match.group(2),
-                                _DIALOG_REFINEMENTS.get(match.group(3) or "")))
+            if patterns is None:
                 continue
-            match = _REFINE.match(line)
+            equip, refine = patterns
+            match = equip.match(line)
             if match:
-                refines.append((float(match.group(1)), match.group(2),
-                                _DIALOG_REFINEMENTS.get(match.group(3) or "INTACT")))
+                dialogs.append((float(match["at"]), _english_name(match),
+                                _dialog_suffix(language, match["refinement"] or "")))
+                continue
+            match = refine.match(line)
+            if match:
+                refines.append((float(match["at"]), _english_name(match),
+                                _dialog_suffix(language, match["refinement"])
+                                if match["refinement"] else "Bronze"))
         elif "VoidProjections:" in line:
             match = _MARKER.match(line)
             if match:
@@ -365,8 +406,11 @@ def _refinement_of(unique: str) -> str | None:
     return next((suffix for suffix in _REFINEMENT_SUFFIXES if unique.endswith(suffix)), None)
 
 
-def own_relic(log_path: str) -> OwnRelic | None:
+def own_relic(log_path: str, language: str = gamelang.DEFAULT) -> OwnRelic | None:
     """The player's own relic for the latest reward screen, or None.
+
+    `language` is the game's (`wft.gamelang`): its dialog sentences are looked
+    for when they are known, else only the loader line answers.
 
     Reads from the end in growing blocks until the equip dialog of that screen,
     or its local loader line, is in the text, up to `OWN_MAX_SEARCH_BYTES`. Any failure is None: the
@@ -377,7 +421,7 @@ def own_relic(log_path: str) -> OwnRelic | None:
         size = os.path.getsize(path)
         window = TAIL_BYTES
         while True:
-            found = _own_from_text(_tail(path, window))
+            found = _own_from_text(_tail(path, window), language)
             if found is not None:
                 return found
             if window >= size or window >= OWN_MAX_SEARCH_BYTES:

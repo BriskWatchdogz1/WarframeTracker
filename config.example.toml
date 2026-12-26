@@ -67,6 +67,27 @@ manifests = [
     "ExportDrones_en.json",
 ]
 
+# The same export in another language of the game, fetched only while the game
+# is set to that language ([game] language), by the same update and no more
+# often. {language} becomes its code ("de").
+local_index_url = "https://origin.warframe.com/PublicExport/index_{language}.txt.lzma"
+# The manifests that name things; the game's own screens are read against these
+# names.
+local_manifests = [
+    "ExportWarframes_{language}.json",
+    "ExportWeapons_{language}.json",
+    "ExportResources_{language}.json",
+    "ExportSentinels_{language}.json",
+    "ExportUpgrades_{language}.json",
+    "ExportCustoms_{language}.json",
+    # Only to be recognised and dismissed on the inventory screens.
+    "ExportGear_{language}.json",
+    "ExportRelicArcane_{language}.json",
+    "ExportKeys_{language}.json",
+    "ExportFusionBundles_{language}.json",
+    "ExportDrones_{language}.json",
+]
+
 # Vaulted status: Digital Extremes' official drop tables, one HTML page with
 # every mission, bounty and enemy reward table plus the contents of every
 # relic. A relic that some reward table drops is available; every other relic
@@ -233,6 +254,14 @@ remind_after_days = 14
 auto_fetch = true
 
 [game]
+# The language the game is set to, which decides what the reward screen is read
+# as: "auto" takes what the game's log says (English when there is no log or it
+# names a language the tracker does not know), "en" and "de" say it. The
+# language of the tracker's own interface is [interface] below. A change
+# applies to the next reading; the names of a new language come with the next
+# game data update. Settings -> Appearance has a list for it.
+language = "auto"
+
 # How the game window is recognised, case-insensitively: a window whose class
 # contains this value, or whose title is exactly this value.
 #
@@ -279,6 +308,14 @@ keep_rewards_days = 30
 # inert everywhere else.
 key = ""
 
+[interface]
+# The language of the tracker's own window, overlay and messages: "auto" (the
+# system's when it is one of the two, else English), "en" or "de". It applies
+# from the next start. The names of things in the game follow the game's
+# language ([game]) instead, and the log, `wf doctor` and `wf report` stay
+# English. Settings -> Appearance has a list for it.
+language = "auto"
+
 [display]
 # Interface theme. One of: Orokin, Midnight, Blue Steel, Dark, Light.
 # Orokin is taken from the game's own reward screens; Midnight and Blue Steel
@@ -310,18 +347,35 @@ rewards = true
 # and nothing is sent to the game. Needs the 'input' group like the hotkey. true
 # or false. The Overlays page has a checkbox for it; a change applies at once.
 click_to_pick = true
-# The colours of the frame and the text of the overlay. "red-green" (red frame,
-# green text), "blue-orange" (orange frame, sky-blue text; safe with red-green
-# colour blindness), the name of an app theme ("Orokin", "Midnight", "Blue
-# Steel", "Dark": its accent for the frame, its green for the text; a theme whose
-# text reads badly on a light picture is not offered), or "custom" for the two
-# colours below. The Overlays page has a list for it; a change applies the next
-# time the overlay is drawn.
+# The colours of the overlay. "red-green" (red frame, green text),
+# "blue-orange" (orange frame, sky-blue text; safe with red-green colour
+# blindness), the name of an app theme ("Orokin", "Midnight", "Blue Steel",
+# "Dark": its accent for the frame, its green for the text; a theme whose text
+# reads badly on a light picture is not offered), or "custom" for the colours
+# below. The Overlays page has a list for it and a preview; a change applies the
+# next time the overlay is drawn. The colour for the best value of a line is also
+# the one on the cards of the Rewards page.
 colours = "red-green"
-# The colours for colours = "custom", as "#rrggbb". The Overlays page has fields
-# and a colour dialog for them.
+# The colours for colours = "custom", as "#rrggbb". The Overlays page has a field
+# and a colour dialog for each of the six parts; the first time "Custom colours" is
+# picked in its list, they start with the colours in use.
+# The frame round the card to take.
 custom_frame = "#ff2a2a"
+# TAKE THIS, the best values and the tick, as far as their own keys below are
+# empty. The Overlays page has no field for this key.
 custom_text = "#3ddc6b"
+# TAKE THIS above the card; empty: custom_text.
+custom_take = ""
+# The best value of each line under the cards; empty: custom_text.
+custom_best = ""
+# The other lines under the cards; empty: light grey (#d9dde5).
+custom_lines = ""
+# The box behind the lines; empty: near black (#080a10). It stays half
+# transparent.
+custom_box = ""
+# The disc of the tick on your pick; empty: custom_text. The tick in it is white,
+# or black on a very light disc.
+custom_tick = ""
 
 [palette_grid]
 # The look of the grid the Overlays page lays over the colour palette in the

@@ -24,6 +24,7 @@ import threading
 import time
 from dataclasses import dataclass
 
+from wft.i18n import msg
 from wft.relic import score as S
 
 
@@ -111,7 +112,7 @@ def age_words(seconds: float) -> str:
     """"just now", "4 min ago", "3 h ago": the age as the buttons say it."""
     minutes = int(seconds // 60)
     if minutes < 1:
-        return "just now"
+        return msg("just now")
     if minutes < 120:
-        return f"{minutes} min ago"
-    return f"{minutes // 60} h ago"
+        return msg("{minutes} min ago", minutes=minutes)
+    return msg("{hours} h ago", hours=minutes // 60)

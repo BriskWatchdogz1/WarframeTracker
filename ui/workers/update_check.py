@@ -12,6 +12,7 @@ from PySide6.QtCore import QObject, Signal
 from ui.workers.task import TaskWorker
 from wft import updatecheck, version as version_mod
 from wft.data import db as dbq
+from wft.i18n import msg
 from wft.profile import fetch
 
 
@@ -55,7 +56,7 @@ class UpdateChecker(QObject):
             connection = dbq.connect(self.cfg.db_path)
             try:
                 self._row = fetch.record(connection, at, kind, None,
-                                         "no answer recorded", updatecheck.JOB)
+                                         fetch.NO_ANSWER, updatecheck.JOB)
             finally:
                 connection.close()
         except Exception:  # noqa: BLE001 - nowhere to log: no request either
@@ -86,7 +87,8 @@ class UpdateChecker(QObject):
                 connection.close()
         except Exception as exc:  # noqa: BLE001 - shown, not raised into the event loop
             result = {"kind": "failed", "status": None, "version": "", "url": "",
-                      "message": f"the answer could not be recorded: {exc}"}
+                      "message": msg("the answer could not be recorded: {error}",
+                                     error=str(exc))}
         result = dict(result, manual=self._kind == "manual")
         self.finished.emit(result)
 

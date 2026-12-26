@@ -14,7 +14,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from wft import config  # noqa: E402
-from wft.data import build, db as dbq, publicexport as pe, vaulted  # noqa: E402
+from wft import gamelang  # noqa: E402
+from wft.data import build, db as dbq, localnames, publicexport as pe, vaulted  # noqa: E402
 
 
 def cmd_update(args) -> int:
@@ -33,6 +34,15 @@ def cmd_update(args) -> int:
         print(f"\nDownloading {len(targets)} manifest(s):")
         pe.download(cfg, targets, progress=lambda name, i, n: print(f"  [{i}/{n}] {name}"))
 
+    language = gamelang.current(cfg).code
+    local_failed = False
+    try:
+        localnames.refresh(cfg, language, force=args.force, report=print)
+    except Exception as exc:  # noqa: BLE001 - the English update goes on
+        local_failed = True
+        print(f"\n{gamelang.of(language).label.upper()} NAMES NOT UPDATED: {exc}",
+              file=sys.stderr)
+
     notes: list[str] = []
     print("\nBuilding database…")
     counts = build.build(cfg, notes)
@@ -42,7 +52,7 @@ def cmd_update(args) -> int:
     status = _apply_vault(cfg, notes)
     for note in notes:
         print(f"  note: {note}")
-    return status
+    return status or int(local_failed)
 
 
 def _apply_vault(cfg, notes: list[str]) -> int:
@@ -332,7 +342,8 @@ def cmd_check_grid(args) -> int:
     scan_mod._visit_tiles = capture
     connection = dbq.connect(cfg.db_path)
     print(f"reading {args.video} …")
-    scan_mod.scan(args.video, connection, movement_step=args.step)
+    scan_mod.scan(args.video, connection, movement_step=args.step,
+                  language=gamelang.current(cfg).code)
     scan_mod._visit_tiles = original
 
     grid = seen.get("grid")
@@ -395,7 +406,13 @@ def cmd_scan(args) -> int:
     conn = dbq.connect(cfg.db_path)
     step = args.step if args.step is not None else frames_mod.MOVEMENT_STEP
 
+    language = gamelang.current(cfg)
     print(f"Reading {Path(args.video).name}")
+    print(f"  game language   {language.describe()}")
+    problem = scan_mod.unreadable(conn, language.code)
+    if problem:
+        print(f"  cannot be read here: {problem}")
+        return 1
     started = time.perf_counter()
 
     last = [0.0]
@@ -409,7 +426,8 @@ def cmd_scan(args) -> int:
             last[0] = now
             print(f"  {progress.describe()}", flush=True)
 
-    result = scan_mod.scan(args.video, conn, movement_step=step, progress=show)
+    result = scan_mod.scan(args.video, conn, movement_step=step, progress=show,
+                           language=language.code)
     elapsed = time.perf_counter() - started
 
     print(f"\n{result.frames_read} frames in {elapsed / 60:.1f} min")

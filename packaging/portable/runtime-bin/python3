@@ -1,0 +1,13 @@
+#!/bin/sh
+# The bundled Python, kept apart from whatever the user's shell sets up: no
+# PYTHONPATH or PYTHONHOME, no packages from the home folder (conda, pip
+# --user), no foreign Qt or libraries. The bundled tools come first on PATH.
+# The environment is inherited, so the overlay helper starts the same way.
+case "$0" in */*) here=${0%/*} ;; *) here=. ;; esac
+base=$(cd "$here/../.." && pwd -P) || exit 1
+unset PYTHONHOME PYTHONPATH PYTHONSTARTUP PYTHONPLATLIBDIR PYTHONUSERBASE PYTHONEXECUTABLE
+unset LD_LIBRARY_PATH QT_PLUGIN_PATH QT_QPA_PLATFORM_PLUGIN_PATH QML_IMPORT_PATH QML2_IMPORT_PATH
+PYTHONNOUSERSITE=1
+PATH="$base/runtime/bin:${PATH:-/usr/bin:/bin}"
+export PYTHONNOUSERSITE PATH
+exec "$base/runtime/python/bin/python3" "$@"

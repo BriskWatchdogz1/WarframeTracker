@@ -22,6 +22,8 @@ import os
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPolygonF
 
+from wft.i18n import N_
+
 from wft.paths import private_dir
 
 #: Every theme defines the same keys. A missing one is a bug rather than a
@@ -77,6 +79,10 @@ THEMES: dict[str, dict[str, str]] = {
 }
 
 DEFAULT_THEME = "Orokin"
+
+#: The names that are words, as the interface shows them; the others are names.
+#: What is saved stays the key of `THEMES`.
+LABELS = {"Dark": N_("Dark"), "Light": N_("Light")}
 
 #: Condensed for headings, because the game sets its own in narrow capitals and
 #: because a condensed face holds a long item name in a table column without

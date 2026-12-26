@@ -18,19 +18,21 @@
 # every check has passed; dist holds that one archive and nothing else. Nothing is
 # uploaded or published. The script refuses to build from a dirty tree (the
 # archive is made from HEAD, so uncommitted work would silently be missing),
-# checks that wft/whatsnew.toml and PATCHNOTES.md name the same version and date,
-# runs the tests, makes the guide (pictures of the interface from
-# packaging/guide_shots.py, GUIDE.pdf from docs/GUIDE.md by packaging/build_guide.py;
-# neither is in git, they are made here from the reference data of this
-# machine) and PATCHNOTES.pdf from PATCHNOTES.md, puts the two PDFs into the
-# archive (docs/GUIDE.md, PATCHNOTES.md and the loose pictures stay out: the PDFs
-# hold them, and one document per purpose cannot disagree with a second copy),
+# checks that wft/whatsnew.toml and PATCHNOTES.md name the same version and date
+# (and the German wft/whatsnew.de.toml and PATCHNOTES.de.md the same versions and
+# number of lines), runs the tests, makes the guides (pictures of the interface
+# from packaging/guide_shots.py in English and German, GUIDE.pdf from
+# docs/GUIDE.md and GUIDE.de.pdf from docs/GUIDE.de.md by packaging/build_guide.py;
+# none of them is in git, they are made here from the reference data of this
+# machine) and PATCHNOTES.pdf and PATCHNOTES.de.pdf from the patch notes, puts the
+# four PDFs into the archive (the .md sources and the loose pictures stay out: the
+# PDFs hold them, and one document per purpose cannot disagree with a second copy),
 # then unpacks the result into a scratch directory and checks what a recipient
 # would get: no files meant only for the build, none of this machine's paths or user
-# name, a filled-in version stamp, both PDFs, every picture docs/GUIDE.md names made
+# name, a filled-in version stamp, the four PDFs, every picture a guide names made
 # and every picture made shown, none of the words in the private word list (in
-# text files, in the pictures and on the PDF pages), and a first start with
-# empty home that does not crash.
+# text files, in the pictures and on the PDF pages; the German ones are read with
+# tesseract's deu+eng), and a first start with empty home that does not crash.
 #
 # The tests are mandatory for every release. Their result is remembered per git
 # tree: after a pass the tree hash (git rev-parse HEAD^{tree}), the time and the
@@ -52,12 +54,14 @@ set -euo pipefail
 
 TESTS=(test_badges.py test_droptables.py test_inventory_fixtures.py
        test_ranking.py test_riven.py test_release_skip.py test_trading.py test_reward_prices.py test_profile_fetch.py test_picture_fetch.py
-       test_reference_update.py test_update_check.py test_report.py test_ui_smoke.py)
+       test_reference_update.py test_update_check.py test_report.py test_game_language.py test_portable.py test_i18n.py test_guide_de.py test_ui_smoke.py)
 # Must match the export-ignore lines in .gitattributes.
-EXCLUDED=(docs/GUIDE.md docs/guide docs/UI-LAYOUT.md tests
-          packaging/make-release.sh packaging/guide_shots.py
-          packaging/build_guide.py packaging/private_words.py .gitattributes
-          .gitignore README.md CONTRIBUTING.md SECURITY.md PATCHNOTES.md)
+EXCLUDED=(docs/GUIDE.md docs/GUIDE.de.md docs/guide docs/guide-de
+          docs/UI-LAYOUT.md tests packaging/make-release.sh
+          packaging/guide_shots.py packaging/build_guide.py
+          packaging/private_words.py packaging/portable .gitattributes
+          .gitignore README.md CONTRIBUTING.md SECURITY.md PATCHNOTES.md
+          PATCHNOTES.de.md)
 PRIVATE_WORDS=${WFT_PRIVATE_WORDS:-$HOME/.config/warframe-tracker/release-private-words.txt}
 
 # -- remembered test result ----------------------------------------------------
@@ -163,6 +167,13 @@ fi
 # dry run only reports a disagreement: between releases the version is not
 # dated yet, and the real build stops here within seconds, before the tests.
 step "Version number"
+for file in wft/whatsnew.de.toml PATCHNOTES.de.md; do
+    [ -f "$file" ] || fail "$file is missing"
+done
+# Needs no date, so a dry run fails on it too.
+python3 -m wft.whatsnew --translations wft/whatsnew.toml PATCHNOTES.md \
+    || fail "the German list of releases or patch notes do not match the English ones"
+echo "ok  wft/whatsnew.de.toml and PATCHNOTES.de.md match the English versions and lines"
 number=$(python3 -c 'from wft import version; print(version.number())')
 if python3 -m wft.whatsnew wft/whatsnew.toml PATCHNOTES.md; then
     echo "ok  version $number, dated and the same in PATCHNOTES.md"
@@ -180,9 +191,11 @@ step "Guide text"
 python3 -c 'import sys; sys.path.insert(0, "packaging"); import build_guide
 from pathlib import Path
 build_guide.markdown_to_html(Path("docs/GUIDE.md"))
-build_guide.markdown_to_html(Path("PATCHNOTES.md"), contents=False)' \
-    || fail "docs/GUIDE.md or PATCHNOTES.md does not survive python-markdown (see above)"
-echo "ok  docs/GUIDE.md and PATCHNOTES.md keep their lists"
+build_guide.markdown_to_html(Path("PATCHNOTES.md"), contents=False)
+build_guide.markdown_to_html(Path("docs/GUIDE.de.md"), language="de")
+build_guide.markdown_to_html(Path("PATCHNOTES.de.md"), contents=False, language="de")' \
+    || fail "a guide or patch notes file does not survive python-markdown (see above)"
+echo "ok  both guides and both patch notes keep their lists"
 
 # -- 2. tests --------------------------------------------------------------
 step "Tests"
@@ -235,19 +248,25 @@ step "Guide"
 hash=$(git log -1 --format=%h)
 date=$(git log -1 --format=%cd --date=format:%Y-%m-%d)
 guide="$SCRATCH/guide"
-mkdir -p "$guide/guide"
-cp docs/GUIDE.md "$guide/GUIDE.md"
-shots_args=(--out "$guide/guide")
-[ -z "${WFT_GUIDE_DB:-}" ] || shots_args+=(--source-db "$WFT_GUIDE_DB")
-python3 packaging/guide_shots.py "${shots_args[@]}" \
-    || fail "packaging/guide_shots.py failed"
-python3 packaging/build_guide.py --source "$guide/GUIDE.md" --out "$guide/GUIDE.pdf" \
-    --stamp "Release $number, $hash, $date" || fail "packaging/build_guide.py failed"
-cp PATCHNOTES.md "$guide/PATCHNOTES.md"
-python3 packaging/build_guide.py --source "$guide/PATCHNOTES.md" \
-    --out "$guide/PATCHNOTES.pdf" --stamp "Release $number, $hash, $date" --no-contents \
-    || fail "packaging/build_guide.py failed on PATCHNOTES.md"
-chmod 644 "$guide/GUIDE.pdf" "$guide/PATCHNOTES.pdf" "$guide"/guide/*.png
+mkdir -p "$guide/guide" "$guide/guide-de"
+cp docs/GUIDE.md docs/GUIDE.de.md PATCHNOTES.md PATCHNOTES.de.md "$guide/"
+db_args=()
+[ -z "${WFT_GUIDE_DB:-}" ] || db_args=(--source-db "$WFT_GUIDE_DB")
+stamp="Release $number, $hash, $date"
+# The English set, then the German one: same pictures, same names.
+for lang in en de; do
+    suffix= folder=guide
+    [ "$lang" = en ] || suffix=.de folder=guide-de
+    python3 packaging/guide_shots.py --lang "$lang" --out "$guide/$folder" "${db_args[@]}" \
+        || fail "packaging/guide_shots.py --lang $lang failed"
+    python3 packaging/build_guide.py --lang "$lang" --source "$guide/GUIDE$suffix.md" \
+        --out "$guide/GUIDE$suffix.pdf" --stamp "$stamp" \
+        || fail "packaging/build_guide.py failed on GUIDE$suffix.md"
+    python3 packaging/build_guide.py --lang "$lang" --source "$guide/PATCHNOTES$suffix.md" \
+        --out "$guide/PATCHNOTES$suffix.pdf" --stamp "$stamp" --no-contents \
+        || fail "packaging/build_guide.py failed on PATCHNOTES$suffix.md"
+done
+chmod 644 "$guide"/*.pdf "$guide"/guide/*.png "$guide"/guide-de/*.png
 
 # -- 4. archive ------------------------------------------------------------
 step "Archive"
@@ -260,7 +279,7 @@ plain="$SCRATCH/release.tar"
 git archive --format=tar --prefix=warframe-tracker/ -o "$plain" HEAD
 tar -rf "$plain" --owner=0 --group=0 --numeric-owner \
     --mtime="$(git log -1 --format=%cI)" --transform 's,^,warframe-tracker/,' \
-    -C "$guide" GUIDE.pdf PATCHNOTES.pdf
+    -C "$guide" GUIDE.pdf GUIDE.de.pdf PATCHNOTES.pdf PATCHNOTES.de.pdf
 gzip -n -c "$plain" > "$archive"
 echo "$archive"
 
@@ -295,51 +314,75 @@ esac
 [ "$stamp_commit" = "$hash" ] || fail "stamp says '$stamp_commit', expected '$hash'"
 echo "ok  version stamp filled in ($stamp_commit)"
 
-# -- the guide inside the archive --------------------------------------------
-[ -f "$tree/GUIDE.pdf" ] || fail "GUIDE.pdf is not in the archive"
-pages=$(pdfinfo "$tree/GUIDE.pdf" | sed -n 's/^Pages:[[:space:]]*//p')
-[ "${pages:-0}" -gt 1 ] || fail "GUIDE.pdf has ${pages:-no} page(s), expected more than 1"
-echo "ok  GUIDE.pdf is in the archive, $pages pages"
-[ -f "$tree/PATCHNOTES.pdf" ] || fail "PATCHNOTES.pdf is not in the archive"
-notes_pages=$(pdfinfo "$tree/PATCHNOTES.pdf" | sed -n 's/^Pages:[[:space:]]*//p')
-[ "${notes_pages:-0}" -ge 1 ] || fail "PATCHNOTES.pdf has no pages"
-echo "ok  PATCHNOTES.pdf is in the archive, $notes_pages page(s)"
-
-# The pictures live inside GUIDE.pdf only. Checked where they were made: every
-# picture docs/GUIDE.md names was made (build_guide.py stops on a missing one too),
-# and every picture made is shown - one nobody shows is a wasted shot.
-pictures=$(grep -oE '!\[[^]]*\]\([^)]+\)' "$guide/GUIDE.md" | sed -E 's/.*\(([^)]+)\)$/\1/' | sort -u)
-[ -n "$pictures" ] || fail "docs/GUIDE.md names no pictures"
-count=0
-while IFS= read -r picture; do
-    [ -f "$guide/$picture" ] || fail "docs/GUIDE.md names $picture and it was not made"
-    count=$((count + 1))
-done <<<"$pictures"
-echo "ok  all $count pictures docs/GUIDE.md names were made"
-for file in "$guide"/guide/*.png; do
-    grep -qF "guide/$(basename "$file")" "$guide/GUIDE.md" \
-        || fail "guide/$(basename "$file") was made and docs/GUIDE.md does not show it"
+# -- the guides inside the archive -------------------------------------------
+for suffix in "" .de; do
+    [ -f "$tree/GUIDE$suffix.pdf" ] || fail "GUIDE$suffix.pdf is not in the archive"
+    pages=$(pdfinfo "$tree/GUIDE$suffix.pdf" | sed -n 's/^Pages:[[:space:]]*//p')
+    [ "${pages:-0}" -gt 1 ] || fail "GUIDE$suffix.pdf has ${pages:-no} page(s), expected more than 1"
+    echo "ok  GUIDE$suffix.pdf is in the archive, $pages pages"
+    [ -f "$tree/PATCHNOTES$suffix.pdf" ] || fail "PATCHNOTES$suffix.pdf is not in the archive"
+    notes_pages=$(pdfinfo "$tree/PATCHNOTES$suffix.pdf" | sed -n 's/^Pages:[[:space:]]*//p')
+    [ "${notes_pages:-0}" -ge 1 ] || fail "PATCHNOTES$suffix.pdf has no pages"
+    echo "ok  PATCHNOTES$suffix.pdf is in the archive, $notes_pages page(s)"
 done
-echo "ok  every picture made is shown by docs/GUIDE.md"
+
+# The pictures live inside the guide PDFs only. Checked where they were made:
+# every picture a guide names was made (build_guide.py stops on a missing one
+# too), and every picture made is shown - one nobody shows is a wasted shot.
+counts=()
+for pair in GUIDE.md:guide GUIDE.de.md:guide-de; do
+    source=${pair%:*} folder=${pair#*:}
+    pictures=$(grep -oE '!\[[^]]*\]\([^)]+\)' "$guide/$source" | sed -E 's/.*\(([^)]+)\)$/\1/' | sort -u)
+    [ -n "$pictures" ] || fail "docs/$source names no pictures"
+    count=0
+    while IFS= read -r picture; do
+        [ -f "$guide/$picture" ] || fail "docs/$source names $picture and it was not made"
+        count=$((count + 1))
+    done <<<"$pictures"
+    echo "ok  all $count pictures docs/$source names were made"
+    for file in "$guide/$folder"/*.png; do
+        grep -qF "$folder/$(basename "$file")" "$guide/$source" \
+            || fail "$folder/$(basename "$file") was made and docs/$source does not show it"
+    done
+    echo "ok  every picture made in $folder/ is shown by docs/$source"
+    counts+=("$count")
+done
 
 # -- private words -------------------------------------------------------------
-# Text files and names, every picture (tesseract) and every page of the PDF
+# Text files and names, every picture (tesseract) and every page of the PDFs
 # (pdftoppm, then tesseract). The list itself is never copied or printed; a hit
 # prints the word that was found and where. The user name of this machine is
-# looked for as well: the pictures are rendered under another one.
+# looked for as well: the pictures are rendered under another one. The German
+# pictures and pages are read with German and English.
 step "Private words"
 words_checked=no
+german_ocr=yes
 if [ -f "$PRIVATE_WORDS" ]; then
     python3 packaging/private_words.py --words "$PRIVATE_WORDS" --word "$user" \
         --tree "$tree" --images "$guide/guide" --pdf "$tree/GUIDE.pdf" \
         --pdf "$tree/PATCHNOTES.pdf" \
         || fail "the private word check found something, or could not run (above)"
+    ocr_args=(--ocr-lang deu+eng)
+    # Read into a variable: `grep -q` on the pipe would end tesseract early,
+    # which pipefail takes for a failure.
+    ocr_languages=$(tesseract --list-langs 2>&1)
+    if ! grep -qx deu <<<"$ocr_languages"; then
+        german_ocr=no
+        ocr_args=()
+        printf '%s\n' "WARNING: tesseract has no German data (tesseract-data-deu)." \
+            "         THE GERMAN PICTURES AND PAGES ARE ONLY READ AS ENGLISH: a name with an" \
+            "         umlaut can get through." >&2
+    fi
+    python3 packaging/private_words.py --words "$PRIVATE_WORDS" --word "$user" \
+        "${ocr_args[@]}" --images "$guide/guide-de" --pdf "$tree/GUIDE.de.pdf" \
+        --pdf "$tree/PATCHNOTES.de.pdf" \
+        || fail "the private word check of the German guide found something, or could not run (above)"
     words_checked=yes
     echo "ok  no private word in text files, pictures or PDF pages"
 else
     printf '%s\n' "WARNING: no private word list at $PRIVATE_WORDS" \
         "         (set WFT_PRIVATE_WORDS, or create that file: one word per line)." \
-        "         NOTHING WAS CHECKED for names in the text, the pictures or the PDF." >&2
+        "         NOTHING WAS CHECKED for names in the text, the pictures or the PDFs." >&2
 fi
 
 # -- 6. first start --------------------------------------------------------
@@ -407,8 +450,10 @@ echo "build:   $hash, $date"
 echo "archive: $archive"
 echo "size:    $(du -h "$archive" | cut -f1) ($(stat -c %s "$archive") bytes)"
 echo "sha256:  $(sha256sum "$archive" | cut -d' ' -f1)"
-echo "guide:   GUIDE.pdf $pages pages, $count pictures; PATCHNOTES.pdf $notes_pages page(s)"
-if [ "$words_checked" = yes ]; then
+echo "guides:  GUIDE.pdf and GUIDE.de.pdf, ${counts[0]} and ${counts[1]} pictures; both PATCHNOTES PDFs"
+if [ "$words_checked" = yes ] && [ "$german_ocr" = no ]; then
+    echo "words:   private word list checked, the German pictures and pages only as English" >&2
+elif [ "$words_checked" = yes ]; then
     echo "words:   private word list checked"
 else
     echo "words:   NOT CHECKED (no word list)" >&2

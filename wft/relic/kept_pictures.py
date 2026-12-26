@@ -17,6 +17,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from wft.i18n import dated, figure, msg, msgn
+
 #: Old flat pictures (`reward-*.jpg`) are counted too, but never aged out:
 #: only folders named exactly like a day are ever moved.
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -119,14 +121,18 @@ def summarize(folder: Path) -> Summary:
 def describe(summary: Summary) -> str:
     """The status line of the Settings group."""
     if summary.count == 0:
-        return "No pictures yet"
+        return msg("No pictures yet")
     megabytes = summary.size / 1_000_000
-    text = f"{summary.count} pictures, {megabytes:.0f} MB" \
-        if summary.count != 1 else f"1 picture, {megabytes:.1f} MB"
+    text = msgn("1 picture, {size} MB", "{n} pictures, {size} MB",
+                summary.count,
+                size=figure(megabytes, ".1f" if summary.count == 1 else ".0f"))
     if summary.first and summary.last:
-        span = (summary.first if summary.first == summary.last
-                else f"{summary.first} to {summary.last}")
-        text += f", {span}"
+        if summary.first == summary.last:
+            text = msg("{pictures}, {day}", pictures=text, day=dated(summary.first))
+        else:
+            text = msg("{pictures}, {first} to {last}", pictures=text,
+                       first=dated(summary.first),
+                       last=dated(summary.last))
     return text
 
 

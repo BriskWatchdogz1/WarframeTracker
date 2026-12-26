@@ -24,22 +24,24 @@ from PySide6.QtWidgets import (
 )
 
 from ui import file_dialogs, settings_io, theme
-from ui.views.ducat_view import GONE, _action, _clickable
+from ui.views.ducat_view import GONE, GONE_HEADER, _action, _clickable
 from ui.widgets.filter_chips import ALL, FilterChips
 from ui.widgets.market_lookup import MarketLookup
 from ui.widgets.tables import Sort, order_by, simple_table, sortable
 from ui.widgets.messages import plain
+from wft.i18n import N_, dated, join, shown, t, tn
+from wft.i18n import fill as filled
 from wft import trading
 from wft.data import db as dbq
 
 #: Page name in the navigation -> kind.
-PAGES = {"I want": "want", "I offer": "offer"}
+PAGES = {N_("I want"): "want", N_("I offer"): "offer"}
 
-GOT_ONE = "Got one"
+GOT_ONE = N_("Got one")
 #: Highest value of the "I want" limit; 0 is no limit.
 MAX_MISSING_LIMIT = 20
 
-_NOTHING_TO_COPY = "Nothing to copy: no part matches the filters."
+_NOTHING_TO_COPY = N_("Nothing to copy: no part matches the filters.")
 #: How long "Copy message" reads "Copied" after a click.
 COPIED_MS = 2000
 
@@ -65,7 +67,7 @@ def _when(stamp: str | None, missing: str) -> str:
     when = _parse(stamp)
     if when is None:
         return missing
-    return f"{when:%Y-%m-%d} ({age_words(stamp)})"
+    return t("{date} ({age})", date=dated(when), age=age_words(stamp))
 
 
 class TradingView(MarketLookup, QWidget):
@@ -99,14 +101,14 @@ class TradingView(MarketLookup, QWidget):
         outer.setContentsMargins(*theme.page_margins())
         outer.setSpacing(theme.px(0.55))
 
-        title = QLabel("I want" if want else "I offer")
+        title = QLabel(t("I want") if want else t("I offer"))
         title.setObjectName("ViewTitle")
         outer.addWidget(title)
         subtitle = QLabel(
-            "Prime sets you are missing parts of, as a message for the "
-            "trading chat." if want else
-            "Prime parts no set of yours needs, as a message for the "
-            "trading chat.")
+            t("Prime sets you are missing parts of, as a message for the "
+              "trading chat.") if want else
+            t("Prime parts no set of yours needs, as a message for the "
+              "trading chat."))
         subtitle.setObjectName("ViewSubtitle")
         subtitle.setWordWrap(True)
         outer.addWidget(subtitle)
@@ -146,20 +148,20 @@ class TradingView(MarketLookup, QWidget):
 
         row = QHBoxLayout()
         if want:
-            row.addWidget(QLabel("Sets missing at most"))
+            row.addWidget(QLabel(t("Sets missing at most")))
             self.limit_spin = QSpinBox()
             self.limit_spin.setRange(0, MAX_MISSING_LIMIT)
             self.limit_spin.setValue(
                 self._stored_int("max_missing", 2, 0, MAX_MISSING_LIMIT))
             row.addWidget(self.limit_spin)
-            row.addWidget(QLabel("parts (0 = no limit)"))
+            row.addWidget(QLabel(t("parts (0 = no limit)")))
         else:
-            row.addWidget(QLabel("Cheapest seller asks at most"))
+            row.addWidget(QLabel(t("Cheapest seller asks at most")))
             self.limit_spin = QSpinBox()
             self.limit_spin.setRange(0, 9999)
             self.limit_spin.setValue(self._stored_int("max_platinum", 0, 0, 9999))
             row.addWidget(self.limit_spin)
-            row.addWidget(QLabel("platinum (0 = no limit)"))
+            row.addWidget(QLabel(t("platinum (0 = no limit)")))
         # Typing a number commits on Enter or leaving the field; the arrows
         # commit at once. So a value being typed is never written half-way.
         self.limit_spin.setKeyboardTracking(False)
@@ -174,28 +176,30 @@ class TradingView(MarketLookup, QWidget):
         layout.addWidget(self.hidden_label)
 
         if want:
-            self.unmastered_box = QCheckBox("Only sets I have not mastered")
+            self.unmastered_box = QCheckBox(
+                t("Only sets I have not mastered"))
             self.unmastered_box.setChecked(True)
-            self.vaulted_box = QCheckBox("Vaulted only")
+            self.vaulted_box = QCheckBox(t("Vaulted only"))
             for box in (self.unmastered_box, self.vaulted_box):
                 box.toggled.connect(self._filters_changed)
                 layout.addWidget(box)
         else:
-            self.unpriced_box = QCheckBox("Include parts without a price")
+            self.unpriced_box = QCheckBox(t("Include parts without a price"))
             self.unpriced_box.setChecked(not self.limit_spin.value())
             self.unpriced_box.clicked.connect(self._unpriced_clicked)
             self.unpriced_box.toggled.connect(self._filters_changed)
             layout.addWidget(self.unpriced_box)
 
-        self.chips = FilterChips(list(trading.CATEGORIES.items()), all_label="All")
+        self.chips = FilterChips([(key, shown(word)) for key, word
+                                  in trading.CATEGORIES.items()])
         self.chips.changed.connect(self._filters_changed)
         layout.addWidget(self.chips)
 
         row = QHBoxLayout()
-        row.addWidget(QLabel("Trade for"))
+        row.addWidget(QLabel(t("Trade for")))
         self.trade_combo = QComboBox()
         for value, label in trading.TRADE_FOR.items():
-            self.trade_combo.addItem(label, value)
+            self.trade_combo.addItem(shown(label), value)
         stored = trading.trade_for_or_default(
             self.cfg.get(f"trading.{self.kind}_trade_for", trading.DEFAULT_TRADE_FOR))
         self.trade_combo.setCurrentIndex(self.trade_combo.findData(stored))
@@ -216,7 +220,7 @@ class TradingView(MarketLookup, QWidget):
         layout = QVBoxLayout(card)
         layout.setContentsMargins(*theme.card_margins())
         layout.setSpacing(theme.px(0.6))
-        heading = QLabel("Message")
+        heading = QLabel(t("Message"))
         heading.setObjectName("CardHeading")
         layout.addWidget(heading)
 
@@ -227,14 +231,14 @@ class TradingView(MarketLookup, QWidget):
         layout.addWidget(self.preview)
 
         row = QHBoxLayout()
-        self.copy_button = QPushButton("Copy message")
+        self.copy_button = QPushButton(t("Copy message"))
         self.copy_button.setObjectName("Primary")
         self.copy_button.clicked.connect(self._copy)
-        self.csv_button = QPushButton("Save as CSV...")
+        self.csv_button = QPushButton(t("Save as CSV..."))
         self.csv_button.clicked.connect(self._save_csv)
-        self.html_button = QPushButton("Save as HTML...")
+        self.html_button = QPushButton(t("Save as HTML..."))
         self.html_button.clicked.connect(self._save_html)
-        self.browser_button = QPushButton("Open in browser")
+        self.browser_button = QPushButton(t("Open in browser"))
         self.browser_button.clicked.connect(self._open_in_browser)
         self.copy_note = QLabel("")
         self.copy_note.setWordWrap(True)
@@ -254,10 +258,10 @@ class TradingView(MarketLookup, QWidget):
         row.addStretch(1)
         layout.addLayout(row)
         layout.addWidget(self.copy_note)
-        hint = QLabel(
+        hint = QLabel(t(
             "Save as CSV opens in a spreadsheet; Save as HTML makes a page to "
             "look at, print or send. Open in browser writes that page to "
-            f"{self._browser_path()}, replacing it each time.")
+            "{path}, replacing it each time.", path=self._browser_path()))
         hint.setWordWrap(True)
         hint.setStyleSheet(f"color: {theme.TEXT_DIM};")
         layout.addWidget(hint)
@@ -272,7 +276,8 @@ class TradingView(MarketLookup, QWidget):
         try:
             settings_io.save_value(self.cfg, "trading", key, value)
         except OSError as exc:
-            self.copy_note.setText(f"Could not save the setting: {exc}")
+            self.copy_note.setText(t("Could not save the setting: {error}",
+                                     error=str(exc)))
 
     def trade_for(self) -> str:
         """The setting the message follows: "ducats", "platinum" or "both"."""
@@ -364,11 +369,11 @@ class TradingView(MarketLookup, QWidget):
         _empty(self.table_holder)
 
         age = trading.data_age(self.conn)
-        self.age_label.setText(
-            f"Stock last changed: {_when(age.stock_changed, 'never recorded')}. "
-            f"Mastery last imported: "
-            f"{_when(age.mastery_imported, 'not recorded yet')}. "
-            "Import first if either is old.")
+        self.age_label.setText(t(
+            "Stock last changed: {stock}. Mastery last imported: {mastery}. "
+            "Import first if either is old.",
+            stock=_when(age.stock_changed, t("never recorded")),
+            mastery=_when(age.mastery_imported, t("not recorded yet"))))
 
         rows = self.rows()
         self._show_hidden_sets()
@@ -378,15 +383,16 @@ class TradingView(MarketLookup, QWidget):
 
         self._rows = rows
         self._update_preview()
-        self.copy_note.setText("" if rows else _NOTHING_TO_COPY)
+        self.copy_note.setText("" if rows else shown(_NOTHING_TO_COPY))
         self.copied_note.setText("")
 
     def _show_hidden_sets(self) -> None:
         """"I want": how many sets the limit hides, from the same call as the rows."""
         hidden = self._hidden_sets if self.kind == "want" else 0
         self.hidden_label.setText(
-            f"{hidden} more set(s) miss more than {self.limit_spin.value()} "
-            "parts; 0 lists them all." if hidden else "")
+            tn("{n} more set(s) miss more than {limit} parts; 0 lists them all.",
+               "{n} more set(s) miss more than {limit} parts; 0 lists them all.",
+               hidden, limit=self.limit_spin.value()) if hidden else "")
         self.hidden_label.setVisible(bool(hidden))
 
     def _update_preview(self, *_args) -> None:
@@ -395,8 +401,8 @@ class TradingView(MarketLookup, QWidget):
         # From the lookup button's own plan, so "asks for them" is never said
         # beside a button that would not ask.
         self.price_hint.setText(
-            trading.price_hint(self._rows, self._lookup_plan(
-                [r.part_unique for r in self._rows]))
+            shown(trading.price_hint(self._rows, self._lookup_plan(
+                [r.part_unique for r in self._rows])))
             if self.trade_for() != "ducats" else "")
         for button in (self.copy_button, self.csv_button, self.html_button,
                        self.browser_button):
@@ -405,26 +411,41 @@ class TradingView(MarketLookup, QWidget):
     def _table(self, rows: list) -> None:
         want = self.kind == "want"
         if not rows:
-            note = QLabel("No part matches the filters.")
+            note = QLabel(t("No part matches the filters."))
             note.setStyleSheet(f"color: {theme.TEXT_FAINT};")
             self.table_holder.addWidget(note)
             return
 
-        headers = ["Category", "Item", "Part", "Count", "Ducats", "Platinum",
-                   "Set"] + (["Needs"] if want else []) + [
-                   "Got it?" if want else "Gone?"]
-        shown = list(rows)
-        table = simple_table(headers, len(shown), stretch=1, scroll_x=True)
+        headers = [t("Category"), t("Item"), t("Part"), t("Count"), t("Ducats"),
+                   t("Platinum"), t("Set")] + ([t("Needs")] if want else []) + [
+                   t("Got it?") if want else shown(GONE_HEADER)]
+        listed = list(rows)
+        table = simple_table(headers, len(listed), stretch=1, scroll_x=True)
         rank = {key: i for i, key in enumerate(trading.CATEGORIES)}
         needs = trading.TEXTS["needs"]
 
+        # The table shows the game's names; the message, the files and what
+        # goes to the market stay English.
+        game = dbq.game_names(self.cfg, self.conn)
+
+        def part_name(row) -> str:
+            if not game.active:
+                return row.part
+            found = self.conn.execute(
+                "SELECT name FROM parts WHERE unique_name = ?",
+                (row.part_unique,)).fetchone()
+            return game.short(found["name"], row.item) if found else row.part
+
+        parts = {row.part_unique: part_name(row) for row in listed}
+
         def need_text(row) -> str:
-            return ", ".join(needs.format(n=n, item=item) for n, item in row.needs)
+            return join(", ", [filled(needs, n=n, item=game(item))
+                               for n, item in row.needs])
 
         columns = {
             0: Sort(lambda r: rank[r.category]),
-            1: Sort(lambda r: r.item.lower()),
-            2: Sort(lambda r: r.part.lower()),
+            1: Sort(lambda r: game.key(r.item)),
+            2: Sort(lambda r: parts[r.part_unique].lower()),
             3: Sort(lambda r: r.count, descending_first=True),
             4: Sort(lambda r: r.ducats or 0, descending_first=True),
             5: Sort(lambda r: -1 if r.sell_min is None else r.sell_min,
@@ -434,20 +455,22 @@ class TradingView(MarketLookup, QWidget):
         }
         if want:
             columns[7] = Sort(need_text)
-        owners = [None] * len(shown)
+        owners = [None] * len(listed)
 
         def fill() -> None:
-            order_by(shown, columns, self._order,
-                     tiebreak=lambda r: (rank[r.category], r.item.lower()))
-            owners[:] = [{"unique": r.item_unique, "name": r.item} for r in shown]
-            for index, row in enumerate(shown):
+            order_by(listed, columns, self._order,
+                     tiebreak=lambda r: (rank[r.category], game.key(r.item)))
+            owners[:] = [{"unique": r.item_unique, "name": r.item}
+                         for r in listed]
+            for index, row in enumerate(listed):
                 cells = [
-                    trading.CATEGORIES[row.category], row.item, row.part,
+                    shown(trading.CATEGORIES[row.category]), game(row.item),
+                    parts[row.part_unique],
                     f"x{row.count}",
                     str(row.ducats) if row.ducats else "—",
                     self._platinum_text(row), f"{row.held}/{row.total}"]
                 if want:
-                    cells.append(need_text(row))
+                    cells.append(shown(need_text(row)))
                 for column, text in enumerate(cells):
                     cell = QTableWidgetItem(text)
                     if column == 5 and row.sell_min is not None:
@@ -461,10 +484,10 @@ class TradingView(MarketLookup, QWidget):
         fill()
         _clickable(self, table, owners)
         table.cellClicked.connect(
-            lambda row, column: (self._act(shown[row])
+            lambda row, column: (self._act(listed[row])
                                  if column == len(headers) - 1 else None))
-        table.setToolTip("Click an item to see its set, a heading to reorder, "
-                         "or the last column once it is booked")
+        table.setToolTip(t("Click an item to see its set, a heading to reorder, "
+                           "or the last column once it is booked"))
         sortable(table, columns, self._order, fill)
         self.table_holder.addWidget(table)
 
@@ -472,7 +495,8 @@ class TradingView(MarketLookup, QWidget):
     def _platinum_text(row) -> str:
         if row.sell_min is None:
             return "—"
-        return f"{row.sell_min}p · {age_words(row.price_at)}"
+        return t("{price}p · {age}", price=row.sell_min,
+                 age=age_words(row.price_at))
 
     # -- the actions ----------------------------------------------------------
     def _act(self, row) -> None:
@@ -490,12 +514,16 @@ class TradingView(MarketLookup, QWidget):
     def _gone(self, row) -> None:
         """One spare piece left the shelf; the floor is `trade_spare`'s."""
         held = dbq.owned_count(self.conn, row.part_unique)
-        name = f"{row.item} {row.part}"
+        game = dbq.game_names(self.cfg, self.conn)
+        found = self.conn.execute("SELECT name FROM parts WHERE unique_name = ?",
+                                  (row.part_unique,)).fetchone()
+        name = (game(found["name"]) if game.active and found
+                else f"{row.item} {row.part}")
         answer = QMessageBox.question(
-            self, f"{name} — gone?",
-            plain(f"{name}: {held} → {held - 1}\n\n"
-                  f"1 of the {row.count} spare. What its set still needs stays on "
-                  f"the shelf."),
+            self, t("{name} — gone?", name=name),
+            plain(f"{name}: {held} → {held - 1}\n\n" + t(
+                "1 of the {count} spare. What its set still needs stays on "
+                "the shelf.", count=row.count)),
             QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
         if answer != QMessageBox.Yes:
             return
@@ -504,7 +532,7 @@ class TradingView(MarketLookup, QWidget):
 
     def _suggested(self, extension: str) -> str:
         name = "i-want" if self.kind == "want" else "i-offer"
-        return f"{name}-{_today():%Y-%m-%d}.{extension}"
+        return f"{name}-{_today():%Y-%m-%d}.{extension}"  # i18n: a file name
 
     def _browser_path(self) -> Path:
         name = "i-want" if self.kind == "want" else "i-offer"
@@ -517,30 +545,33 @@ class TradingView(MarketLookup, QWidget):
             with open(path, "w", encoding="utf-8", newline="") as handle:
                 handle.write(text)
         except OSError as exc:
-            self.copy_note.setText(f"Could not write {path}: {exc}")
+            self.copy_note.setText(t("Could not write {path}: {error}",
+                                     path=path, error=str(exc)))
             return False
         return True
 
     def _save_csv(self) -> None:
         path = file_dialogs.save_file(
-            self, "Save the list as CSV", self._suggested("csv"),
-            "CSV (*.csv);;All files (*)")
+            self, t("Save the list as CSV"), self._suggested("csv"),
+            t("CSV (*.csv);;All files (*)"))
         if path and self._write(Path(path), self.csv_text()):
-            self.copy_note.setText(f"Saved {len(self._rows)} row(s) to {path}.")
+            self.copy_note.setText(tn("Saved {n} row(s) to {path}.",
+                                      "Saved {n} row(s) to {path}.",
+                                      len(self._rows), path=path))
 
     def _save_html(self) -> None:
         path = file_dialogs.save_file(
-            self, "Save the list as a web page", self._suggested("html"),
-            "Web page (*.html);;All files (*)")
+            self, t("Save the list as a web page"), self._suggested("html"),
+            t("Web page (*.html);;All files (*)"))
         if path and self._write(Path(path), self.html_text()):
-            self.copy_note.setText(f"Saved the page to {path}.")
+            self.copy_note.setText(t("Saved the page to {path}.", path=path))
 
     def _open_in_browser(self) -> None:
         path = self._browser_path()
         if not self._write(path, self.html_text()):
             return
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
-        self.copy_note.setText(f"Opened {path}")
+        self.copy_note.setText(t("Opened {path}", path=path))
 
     def _copy(self) -> None:
         text = self.preview.toPlainText()
@@ -549,11 +580,12 @@ class TradingView(MarketLookup, QWidget):
         # that; a QMimeData of our own made the process end in a segmentation
         # fault under the offscreen platform.
         QApplication.clipboard().setText(text)
-        self.copied_note.setText(f"Copied ({len(text)} characters). "
-                                 "Paste it into the chat.")
+        self.copied_note.setText(t("Copied ({count} characters). "
+                                   "Paste it into the chat.", count=len(text)))
         # The button answers too, for a moment, where the eye already is.
-        self.copy_button.setText("Copied")
-        QTimer.singleShot(COPIED_MS, lambda: self.copy_button.setText("Copy message"))
+        self.copy_button.setText(t("Copied"))
+        QTimer.singleShot(
+            COPIED_MS, lambda: self.copy_button.setText(t("Copy message")))
 
 
 def _empty(layout) -> None:

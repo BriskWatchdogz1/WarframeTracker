@@ -1,0 +1,121 @@
+# Warframe Tracker — Neuerungen
+
+Die Änderungen, die man wissen sollte, die neuesten zuerst. Wie jetzt alles
+funktioniert, steht in GUIDE.de.pdf.
+
+## 1.7 — 2026-12-26
+
+Ersetzt 1.6.1 (2026-12-25).
+
+- **Die ganze Oberfläche auf Deutsch, mit Anleitung und Installationsprogramm: Einstellungen oder Systemsprache.**
+- **Ein deutsches Spiel wird gelesen: Belohnungsbildschirm, Namen auf jeder Seite, Inventar-Import.**
+- **Overlay und Belohnungskarten markieren den besten Wert jeder Zeile; jede Farbe des Overlays stellst du selbst ein, mit Vorschau.**
+- **Die Spielsprache folgt deinem System, wenn das Log des Spiels keine nennt.**
+- **Der Inventar-Import nennt die Reiter zum Aufnehmen und fragt nach, bevor er eine Aufnahme des ganzen Inventars prüft.**
+- **Versetzt ein später Platinum-Preis die Empfehlung, sagen die Karten das und markieren die erste Empfehlung.**
+
+## 1.6.1 — 2026-12-25
+
+Ersetzt 1.6 (2026-12-25).
+
+- **Du stellst ein, wie viel der Platinum-Preis in der Empfehlung zählt.**
+- **Bildschirme mit 2 oder 3 Belohnungen werden etwa 3-mal so schnell gelesen.**
+- **Ein Bericht zum Weitergeben, wenn etwas nicht stimmt: `wf report` oder ein Knopf in den Einstellungen.**
+- **Das Log hält auch Starts, Abstürze, Anfragen an Server und Importe fest.**
+- **Abgesichert nach einer Sicherheitsprüfung: Downloads, Sicherungen, das Installationsprogramm, das Overlay.**
+- **Aufräumen der Belohnungsbilder lässt Ordner in Ruhe, die noch anderes enthalten.**
+- **Nur das eigene Fenster des Spiels gilt als Spiel, keine Browserseite darüber.**
+
+## 1.6 — 2026-12-25
+
+Ersetzt 1.5.2 (2026-12-23).
+
+- **Platinum-Preise auf dem Belohnungsbildschirm und im Overlay.**
+- **Preise gelten 7 Tage, auf jeder Seite.**
+- **Ein Knopf fragt den Markt erneut nach allen Preisen.**
+
+## 1.5.2 — 2026-12-23
+
+Ersetzt 1.5.1 (2026-10-31).
+
+- **Neue Primes bekommen einen Platinum-Preis.**
+- **Die Zeile über fehlende Preise nennt die Teile, die der Markt nicht handelt.**
+
+## 1.5.1 — 2026-10-31
+
+Ersetzt 1.5 (2026-10-28).
+
+- **Die Belohnungskarte zählt, was die ganze Kette braucht.**
+- **Das Programm sagt dir, wenn es eine neuere Version gibt.**
+
+## 1.5 — 2026-10-28
+
+Ersetzt 1.3 (2026-10-23).
+
+- **Die Einstellungen haben Reiter.**
+- **Du legst die Reihenfolge der Empfehlung fest.**
+- **Du wählst die schnellen Risse.**
+- **„Als Nächstes öffnen“ ist einfacher und fragt nicht mehr nach fertigen Sets.**
+- **Bestien zählen für die Meisterschaft.**
+- **Weniger Fragen nach einem Scan.**
+- **1x für dich behalten.**
+- **Prüfen nach einem Scan.**
+- **Prüfen nach einem Scan.**
+- **Prüfen mit einer Hand.**
+- **Requiem-Relikte.**
+- **Übersicht vor dem Schreiben.**
+- **Die Meisterschaft holt sich selbst.**
+- **Die Bilder holen sich selbst.**
+- **Die Spieldaten aktualisieren sich selbst.**
+- **Fragen zu Relikten behalten die Verfeinerung.**
+- **Handelslisten.**
+- **Ein Klick, nachdem der Bildschirm zu war.**
+- **Zeilen „weg?“ für alles.**
+- **Fehlgelesene Werte beim Scan.**
+- **Weniger Prozessorlast.**
+- **Verfeinern in der Mission.**
+- **Statuszeile.**
+- **Neue Lizenz.**
+
+## 1.3 — 2026-10-23
+
+Ersetzt 1.2 (2026-10-21).
+
+- **Handel.**
+- **Nachricht für den Chat.**
+- **Nach einem Handel.**
+- **Hinzufügen und korrigieren.**
+- **Gebaut, aber noch nicht gemeistert.**
+- **Dein Relikt nach einem Belohnungsbildschirm.**
+
+## 1.2 — 2026-10-21
+
+Ersetzt 1.1 (2026-10-18).
+
+- **Belohnungs-Overlay.**
+- **Farben des Overlays.**
+- **Anklicken zum Wählen.**
+- **1 Wahl je Belohnungsbildschirm.**
+- **Dein eigenes Relikt.**
+- **Pixelgenaues Kalibrieren.**
+- **Logdateien.**
+- **Seite Overlays.**
+- **Belohnungsbilder.**
+- **Versionsnummern.**
+
+## 1.1 — 2026-10-18
+
+Ersetzt 1.0 (2026-10-14).
+
+- **Seite Einrichtung.**
+- **Hotkey.**
+- **Spiel-Log.**
+- **Belohnungsbildschirme.**
+- **Inventar-Import.**
+- **Anzahlen.**
+- **Fenster.**
+- **Benachrichtigung.**
+- **Installationsprogramm.**
+- **Anleitung.**
+- **Von vorn anfangen.**
+- **Aktualisieren.**

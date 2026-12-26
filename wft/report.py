@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 from wft import config as config_mod
-from wft import logfile, redact, startinfo, version
+from wft import logfile, redact, startinfo, uilang, version
 from wft.paths import private_dir
 
 KEEP = 5
@@ -134,7 +134,7 @@ def _settings(cfg) -> list[str]:
 
 
 def _game(cfg) -> list[str]:
-    out = []
+    out = [f"interface language: {uilang.current(cfg)}"]
     try:
         from wft.capture import window as cap
         wanted = str(cfg.get("game.window_class", ""))

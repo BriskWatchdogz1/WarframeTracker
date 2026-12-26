@@ -23,6 +23,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 from ui import settings_io, theme
 from ui.workers.hotkey import KeyCaptureWorker
 from wft.capture import keys
+from wft.i18n import t
 
 #: How long a choice or a check waits for a key before giving up. Long enough to
 #: find the key, short enough that a forgotten page does not read the keyboard
@@ -56,11 +57,11 @@ class KeyPicker(QWidget):
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(theme.px(0.8))
-        self.choose_btn = QPushButton("Choose a key…")
+        self.choose_btn = QPushButton(t("Choose a key…"))
         self.choose_btn.setObjectName("Primary")
         self.choose_btn.clicked.connect(self._choose_clicked)
         row.addWidget(self.choose_btn)
-        self.check_btn = QPushButton("Test the key")
+        self.check_btn = QPushButton(t("Test the key"))
         self.check_btn.clicked.connect(self._check_clicked)
         self.check_btn.setVisible(with_check_button)
         row.addWidget(self.check_btn)
@@ -74,7 +75,7 @@ class KeyPicker(QWidget):
         if time.monotonic() < self._settled_at:
             return
         if self.mode == "pick":
-            self.cancel("Cancelled.")
+            self.cancel(t("Cancelled."))
         else:
             self.start_pick()
 
@@ -87,8 +88,10 @@ class KeyPicker(QWidget):
             self.start_check()
 
     def _sync_buttons(self) -> None:
-        self.choose_btn.setText("Cancel" if self.mode == "pick" else "Choose a key…")
-        self.check_btn.setText("Stop testing" if self.mode == "check" else "Test the key")
+        self.choose_btn.setText(t("Cancel") if self.mode == "pick"
+                                else t("Choose a key…"))
+        self.check_btn.setText(t("Stop testing") if self.mode == "check"
+                               else t("Test the key"))
         self.check_btn.setEnabled(self.mode == "check" or (
             self.mode is None and bool(self._hotkey())))
 
@@ -102,15 +105,17 @@ class KeyPicker(QWidget):
     # -- the two modes -----------------------------------------------------
     def start_pick(self) -> None:
         self._begin("pick")
-        self._say(f"Press the key you want to use, now. {CANCEL_KEY.capitalize()} cancels.",
+        self._say(t("Press the key you want to use, now. {key} cancels.",
+                  key=CANCEL_KEY.capitalize()),
                   theme.ACCENT)
 
     def start_check(self) -> None:
         if not self._hotkey():
-            self._say("Choose a key first.", theme.WARN)
+            self._say(t("Choose a key first."), theme.WARN)
             return
         self._begin("check")
-        self._say(f"Press {self._hotkey()} now to check that it arrives.", theme.ACCENT)
+        self._say(t("Press {key} now to check that it arrives.", key=self._hotkey()),
+                  theme.ACCENT)
 
     def _begin(self, mode: str) -> None:
         self._stop_worker()
@@ -145,7 +150,7 @@ class KeyPicker(QWidget):
     def _on_pressed(self, name: str) -> None:
         if self.mode == "pick":
             if name == CANCEL_KEY:
-                self.cancel("Cancelled.")
+                self.cancel(t("Cancelled."))
                 return
             self._save(name)
         elif self.mode == "check":
@@ -153,19 +158,19 @@ class KeyPicker(QWidget):
                 self._stop_worker()
                 self.mode = None
                 self._settled_at = time.monotonic() + SETTLE_SECONDS
-                self._say(f"Received {name}. This key arrives.", theme.GOOD)
+                self._say(t("Received {name}. This key arrives.", name=name), theme.GOOD)
                 self._sync_buttons()
                 self.received.emit(name)
             else:
-                self._say(f"That was {name}; the hotkey is {self._hotkey()}. "
-                          f"Press {self._hotkey()}.", theme.WARN)
+                self._say(t("That was {name}; the hotkey is {key}. Press {key}.",
+                            name=name, key=self._hotkey()), theme.WARN)
 
     def _save(self, name: str) -> None:
         try:
             settings_io.save_value(self.cfg, "hotkey", "key", name)
         except OSError as exc:
             self.cancel("")
-            self._say(f"Could not save the key: {exc}", theme.BAD)
+            self._say(t("Could not save the key: {error}", error=exc), theme.BAD)
             return
         self._stop_worker()
         self.mode = None
@@ -175,12 +180,14 @@ class KeyPicker(QWidget):
         # Straight into the check: pressing the key once more is the proof that
         # it arrives, and the user is holding it already.
         self.start_check()
-        self._say(f"{name} is saved. Press it now to check that it arrives.",
+        self._say(t("{name} is saved. Press it now to check that it arrives.",
+                    name=name),
                   theme.ACCENT)
 
-    def _on_problem(self, text: str) -> None:
+    def _on_problem(self, problem) -> None:
         self.cancel("")
-        self._say(text + " Setup, \"Keyboard access\", says what to do.", theme.BAD)
+        self._say(t("{problem} Setup, \"Keyboard access\", says what to do.",
+                    problem=problem), theme.BAD)
 
     def _on_worker_finished(self, worker) -> None:
         # Only the current worker's end counts; a replaced one finishes late.
@@ -190,8 +197,9 @@ class KeyPicker(QWidget):
         if self.mode is not None:
             was = self.mode
             self.mode = None
-            self._say("No key was pressed. Try again." if was == "pick"
-                      else "No key was pressed. Press \"Test the key\" to try again.",
+            self._say(t("No key was pressed. Try again.") if was == "pick"
+                      else t("No key was pressed. Press \"Test the key\" to try "
+                             "again."),
                       theme.WARN)
             self._sync_buttons()
 

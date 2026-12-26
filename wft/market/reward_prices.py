@@ -17,6 +17,7 @@ from __future__ import annotations
 import threading
 from typing import NamedTuple
 
+from wft.i18n import N_, grouped, msg
 from wft.market import client as market
 from wft.relic.score import is_forma, rank
 
@@ -43,11 +44,11 @@ class PriceAnswer(NamedTuple):
 
 #: The words under a reward, by state; a price shows its number instead.
 _WORDS = {
-    WAITING: "waiting",
-    NO_SELLER: "no seller",
-    UNTRADED: "not tradable",
-    UNREACHABLE: "market unreachable",
-    PAUSED: "lookups paused",
+    WAITING: N_("waiting"),
+    NO_SELLER: N_("no seller"),
+    UNTRADED: N_("not tradable"),
+    UNREACHABLE: N_("market unreachable"),
+    PAUSED: N_("lookups paused"),
 }
 
 #: The item list as a step of `look_up`, beside the names of parts.
@@ -128,6 +129,12 @@ def ranked_with(verdict, prices: dict | None):
     return rank(verdict.rewards, verdict.order)
 
 
+def marked(verdict) -> list:
+    """The positions a verdict marks: the card to take and the alternative."""
+    return [reward and reward.position
+            for reward in (verdict.best, verdict.alternative)]
+
+
 def line(reward, prices: dict | None) -> str | None:
     """The price line of one reward, or None when it gets none."""
     if prices is None:
@@ -154,8 +161,9 @@ def reserve(reward, prices: dict | None) -> str | None:
 
 
 def _text(price: RewardPrice) -> str:
-    words = str(price.platinum) if price.state == PRICED else _WORDS[price.state]
-    return f"platinum: {words}"
+    words = (grouped(price.platinum) if price.state == PRICED
+             else _WORDS[price.state])
+    return msg("platinum: {price}", price=words)
 
 
 def _of_row(row) -> RewardPrice:

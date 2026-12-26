@@ -49,6 +49,7 @@ from pathlib import Path
 
 from wft import net
 from wft.data import db as dbq
+from wft.i18n import error_text, msg
 #: Imported rather than copied. The string identifies this tool to the same
 #: publisher; a second copy is a second truth waiting to drift.
 from wft.world.fissures import USER_AGENT
@@ -88,7 +89,8 @@ def _decode(body: bytes) -> str:
     try:
         return body.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
-        raise RivenError(f"the riven file is not readable text: {exc}") from exc
+        raise RivenError(msg("the riven file is not readable text: {error}",
+                             error=str(exc))) from exc
 
 
 def _parse(text: str) -> list[dict]:
@@ -101,7 +103,8 @@ def _parse(text: str) -> list[dict]:
     try:
         payload = json.loads(quoted, parse_constant=_refuse_constant)
     except ValueError as exc:
-        raise RivenError(f"the riven file did not parse: {exc}") from exc
+        raise RivenError(msg("the riven file did not parse: {error}",
+                             error=str(exc))) from exc
     rows = []
     for row in payload if isinstance(payload, list) else []:
         if not isinstance(row, dict):
@@ -163,7 +166,7 @@ def _week_from_last_modified(header: str | None) -> str | None:
 def _url(cfg) -> str:
     url = str(cfg.get("sources.riven_prices_url", "") or "").strip()
     if not url:
-        raise RivenError("no sources.riven_prices_url is configured")
+        raise RivenError(msg("no sources.riven_prices_url is configured"))
     return url
 
 
@@ -187,10 +190,12 @@ def fetch(cfg) -> tuple[str, list[dict]]:
             made.got(response, body)
             last_modified = response.headers.get("Last-Modified")
     except urllib.error.HTTPError as exc:
-        raise RivenError(f"{request.host} answered {exc.code}") from exc
+        raise RivenError(msg("{host} answered {code}", host=request.host,
+                             code=exc.code)) from exc
     except (urllib.error.URLError, TimeoutError, OSError,
             http.client.HTTPException) as exc:
-        raise RivenError(f"could not reach {request.host}: {exc}") from exc
+        raise RivenError(msg("could not reach {host}: {error}",
+                             host=request.host, error=error_text(exc))) from exc
     week = _week_from_last_modified(last_modified) or _current_week()
     return week, _parse(_decode(body))
 
@@ -243,9 +248,9 @@ def refresh_if_stale(cfg, db_path: Path) -> str | None:
     _attempted = True
     week, rows = fetch(cfg)
     if len(rows) < SANITY_FLOOR:
-        raise RivenError(
-            f"the riven file parsed to {len(rows)} rows where a week has "
-            f"~800 — refusing to store it")
+        raise RivenError(msg(
+            "the riven file parsed to {count} rows where a week has "
+            "~800 — refusing to store it", count=len(rows)))
     conn = dbq.connect(db_path)
     try:
         store(conn, week, rows)

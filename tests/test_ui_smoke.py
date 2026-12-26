@@ -20,6 +20,7 @@ import shutil
 import sys
 import tempfile
 
+import pin_language  # noqa: E402,F401  the interface in English
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -2700,6 +2701,122 @@ def _check_the_collection_marks_mastery(app, cfg, problems: list) -> None:
     print(f"collection mastery : {banked['name']} marked, "
           f"{open_['name']} left open")
 
+def _check_the_interface_language_is_chosen(app, cfg, problems: list) -> None:
+    """The card "Interface language": a choice is written to the config in
+    the test's folder, another language than the running one is offered with a
+    restart, "auto" follows the system, and the variable wins over both.
+    """
+    from ui import settings_io
+    from ui.views.settings_view import SettingsView
+    from wft import i18n, uilang
+
+    scratch = os.environ.get("XDG_CONFIG_HOME", "")
+    target = settings_io.target_config_path()
+    if not scratch or not str(target).startswith(scratch):
+        problems.append("interface language: the config would be written outside "
+                        "the test's folder; not checked")
+        return
+    names = ("LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE", i18n.ENVIRONMENT)
+    environment = {name: os.environ.get(name) for name in names}
+    saved, running = cfg.get("interface.language", "auto"), i18n.active()
+    page = None
+
+    def system(locale: str) -> None:
+        for name in names:
+            os.environ.pop(name, None)
+        os.environ["LANG"] = locale
+
+    def offered() -> str:
+        """What the card says about a restart, "" when it offers none."""
+        shows = (page.restart_btn.isVisibleTo(page),
+                 page.restart_label.isVisibleTo(page))
+        if shows[0] != shows[1]:
+            problems.append(f"interface language: the restart line shows {shows}")
+        return page.restart_label.text() if shows[0] else ""
+
+    def choose(code: str) -> None:
+        page.interface_box.setCurrentIndex(page.interface_box.findData(code))
+
+    try:
+        system("en_US.UTF-8")
+        i18n.activate("en")
+        cfg.override("interface.language", "auto")
+        page = SettingsView(cfg)
+        restarted = []
+        page._restart = lambda: restarted.append(True)
+        entries = [page.interface_box.itemText(i)
+                   for i in range(page.interface_box.count())]
+        if entries != ["Automatic (the system's language)", "English", "Deutsch"]:
+            problems.append(f"interface language: the list offers {entries}")
+        if offered():
+            problems.append("interface language: a restart is offered at once")
+        if page.interface_label.text() != \
+                "In use: English (the system's language).":
+            problems.append(f"interface language: {page.interface_label.text()!r}")
+        choose("de")
+        written = target.read_text() if target.is_file() else ""
+        if '[interface]' not in written or 'language = "de"' not in \
+                written.split("[interface]")[-1]:
+            problems.append("interface language: German was not written")
+        if cfg.get("interface.language") != "de":
+            problems.append("interface language: the running config kept "
+                            f"{cfg.get('interface.language')!r}")
+        if "Deutsch" not in offered():
+            problems.append(f"interface language: no restart for German: "
+                            f"{offered()!r}")
+        if page.interface_label.text() != "In use: English.":
+            problems.append(f"interface language, waiting: "
+                            f"{page.interface_label.text()!r}")
+        page.restart_btn.click()
+        if restarted != [True]:
+            problems.append(f"interface language: the button restarted "
+                            f"{len(restarted)} time(s)")
+        # A reading on the Import page that is not written yet is asked about.
+        from types import SimpleNamespace
+
+        stack = SimpleNamespace(currentIndex=lambda: 2)
+        page._pages = {"Import": SimpleNamespace(stack=stack)}
+        page._confirm = lambda *_texts: False
+        page.restart_btn.click()
+        if restarted != [True]:
+            problems.append("interface language: restarted over an unwritten "
+                            "reading that was not given up")
+        del page._pages
+        choose("en")
+        if offered():
+            problems.append("interface language: English needs no restart")
+        for locale, want in (("de_DE.UTF-8", "de"), ("en_US.UTF-8", "en")):
+            system(locale)
+            choose("en")
+            choose("auto")
+            got = i18n.resolve(cfg.get("interface.language"))
+            if got != want or bool(offered()) != (want != "en"):
+                problems.append(f"interface language: auto on {locale} is {got!r}, "
+                                f"restart {offered()!r}")
+        os.environ[i18n.ENVIRONMENT] = "en"
+        choose("de")
+        if offered() or "WFT_UI_LANGUAGE" not in page.interface_label.text():
+            problems.append("interface language: the variable does not win: "
+                            f"{page.interface_label.text()!r}, {offered()!r}")
+        if uilang.chosen(cfg) != "de":
+            problems.append("interface language: the setting is lost beside the "
+                            "variable")
+        print("settings, interface language: written, restart offered, auto "
+              "follows the system, the variable wins")
+    finally:
+        for name, value in environment.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+        i18n.activate(running)
+        if target.is_file():
+            settings_io.set_value("interface", "language", "auto")
+        cfg.override("interface.language", saved)
+        if page is not None:
+            page.deleteLater()
+
+
 def _check_settings_tabs_and_quick_missions(app, cfg, problems: list) -> None:
     """Settings has six tabs, and the Fissures tab decides what is quick.
 
@@ -2726,7 +2843,9 @@ def _check_settings_tabs_and_quick_missions(app, cfg, problems: list) -> None:
     page = board_page = None
     try:
         page = SettingsView(cfg)
-        want = {"Appearance": ["Appearance"], "Game data": ["Reference data"],
+        want = {"Appearance": ["Appearance", "Interface language",
+                               "Game language"],
+                "Game data": ["Reference data"],
                 "Capture": ["Capture", "Reward pictures"],
                 "Rewards": ["Rewards page", "Platinum prices",
                             "Order of the recommendation"],
@@ -2747,7 +2866,8 @@ def _check_settings_tabs_and_quick_missions(app, cfg, problems: list) -> None:
                      "force_btn", "auto_box", "log_view", "window_class_edit",
                      "hotkey_edit", "regions_status", "notify_box", "keep_box",
                      "keep_dir_edit", "keep_days_spin", "log_folder_btn",
-                     "reward_prices_box", "quick_reset_btn", "whatsnew_button"):
+                     "reward_prices_box", "quick_reset_btn", "whatsnew_button",
+                     "interface_box", "language_box"):
             widget = getattr(page, attr, None)
             if widget is None:
                 problems.append(f"settings tabs: {attr} is gone")
@@ -3568,6 +3688,21 @@ def _check_the_ducat_page_counts_a_piece_once(cfg, problems: list) -> None:
     if not any(row["freed"] for row in spares):
         problems.append("ducats: a mastered set's pieces are not marked as "
                         "freed, so the user cannot see what is being traded")
+
+    # The heading counts copies and kinds apart. It once named only the rows
+    # as "part(s)", so a second copy of a part already listed left the number
+    # where it was and the count looked stuck.
+    from PySide6.QtWidgets import QWidget
+    copies = sum(row["spare"] for row in spares)
+    if copies <= len(spares):
+        problems.append("ducats: the test shelf no longer holds several "
+                        "copies of one part, so the heading is not tested")
+    wanted = f"{copies} part(s) of {len(spares)} kind(s)"
+    texts = [widget.text() for widget in page.findChildren(QWidget)
+             if callable(getattr(widget, "text", None))]
+    if not any(wanted in text for text in texts):
+        problems.append(f"ducats: the heading of the spare parts does not "
+                        f"say '{wanted}'")
 
     # Surplus in the database, absent from this page. The two questions are
     # different: what is spare stays true of a worthless blueprint, and the
@@ -4513,6 +4648,72 @@ def _check_the_apply_table_can_be_hit(app, cfg, problems: list) -> None:
     finally:
         theme.apply(previous[0], previous[1])
         app.setStyleSheet(previous[2])
+
+
+def _check_the_import_asks_about_the_whole_inventory(app, problems: list) -> None:
+    """A scan of the tab that lists everything is asked about before the review.
+
+    Going back is the default; only "Review anyway" opens the review.
+    """
+    from PySide6.QtWidgets import QMessageBox
+
+    from ui.views import import_view as import_mod
+    from wft import config as config_mod
+    from wft.inventory import scan as scan_mod
+
+    patches = _Patches()
+    seen: list = []
+    press = []
+
+    def run(box):
+        buttons = {b.text(): b for b in box.buttons()}
+        seen.append((box.text(), sorted(buttons),
+                     box.defaultButton().text(), box.escapeButton().text()))
+        if press:
+            buttons[press.pop()].click()
+        return 0
+
+    patches.set(QMessageBox, "exec", run)
+    view = import_mod.ImportView(config_mod.load())
+    try:
+        patches.set(view, "_prepare_review", lambda: None)
+
+        def hand_over(whole, language="en"):
+            view.video_path = "recording.mp4"
+            view.stack.setCurrentIndex(import_mod.PAGE_PROCESSING)
+            view._hand_over(scan_mod.ScanResult(
+                [], 1, 1, 1, 1, object(), language=language,
+                whole_inventory=whole))
+            return view.stack.currentIndex()
+
+        if hand_over(False) != import_mod.PAGE_REVIEW or seen:
+            problems.append("whole inventory: a scan of one tab is asked about")
+        # Closed without a button, as by Enter or Escape on the default.
+        if (hand_over(True) != import_mod.PAGE_SELECT
+                or view.scan_result is not None or view.video_path is not None):
+            problems.append("whole inventory: closing the question did not go "
+                            "back to the choice")
+        if not seen:
+            problems.append("whole inventory: nothing was asked")
+            return
+        text, buttons, default, escape = seen[-1]
+        if (" ALL," not in text
+                or buttons != ["Choose again", "Review anyway"]
+                or default != "Choose again" or escape != "Choose again"):
+            problems.append(f"whole inventory: wrong question {seen[-1]}")
+        press.append("Choose again")
+        if hand_over(True) != import_mod.PAGE_SELECT:
+            problems.append("whole inventory: Choose again opened the review")
+        press.append("Review anyway")
+        if (hand_over(True, "de") != import_mod.PAGE_REVIEW
+                or view.scan_result is None):
+            problems.append("whole inventory: Review anyway did not open the "
+                            "review")
+        if " ALLE," not in seen[-1][0]:
+            problems.append("whole inventory: a German game's tab is not named")
+    finally:
+        patches.restore()
+        view.deleteLater()
 
 
 def _check_the_import_page_follows_a_theme_change(app, problems: list) -> None:
@@ -5654,6 +5855,329 @@ def _check_the_download_button_runs_the_shared_update(app, problems: list) -> No
           "failure stays on the card")
 
 
+def _check_setup_says_what_a_german_game_lacks(app, problems: list) -> None:
+    """With the game set to German and no German names fetched yet, the data
+    card of Setup is a note that says so; with names it is done, and an English
+    game is done without them."""
+    from ui import app as app_mod
+    from wft import gamelang
+    from wft.data import db as dbq
+
+    patches = _Patches()
+    windows = []
+    try:
+        _machine(patches, "active", 3)
+        # Whether Tesseract's German data is installed is this machine's affair.
+        patches.set(gamelang, "ocr_problem", lambda language: None)
+        for language, names, want in (("de", False, "note"), ("de", True, "done"),
+                                      ("en", False, "done")):
+            cfg = _setup_cfg(data=True, key="F8")
+            cfg.override("game.language", language)
+            connection = dbq.connect(cfg.db_path)
+            if names:
+                connection.execute("INSERT INTO local_names(unique_name, language, name) "
+                                   "VALUES('/Test/Part', 'de', 'Teil')")
+                connection.commit()
+            connection.close()
+            _app, window = app_mod.build_application(cfg, "Setup")
+            windows.append(window)
+            window.show()
+            _settle(app)
+            card = window._pages["Setup"].cards["data"]
+            said = "German names" in card.text.text()
+            if card.kind != want or said != (want == "note"):
+                problems.append(f"setup, game {language}, names {names}: the data card is "
+                                f"{card.kind!r} and says {card.text.text()!r}")
+    finally:
+        for window in windows:
+            window.close()
+        patches.restore()
+    print("setup, game language: a German game without its names is a note on the "
+          "data card, with them and in English it is done")
+
+
+_PAGE_RELIC_ID = "/Lotus/Types/Game/Projections/T2VoidProjectionTest"
+
+
+def _named_catalogue(cfg) -> None:
+    """A catalogue of 3 sets and 1 relic with German names beside it."""
+    import german_data
+
+    from wft.data import db as dbq
+
+    connection = dbq.connect(cfg.db_path)
+    connection.executescript(
+        (pathlib.Path(dbq.__file__).resolve().parent / "schema.sql").read_text())
+    for unique in ("/P/Braton", "/P/Lex", "/P/Paris"):
+        connection.execute("INSERT INTO items(unique_name, name, category, is_prime) "
+                           "VALUES(?,?,'primary',1)",
+                           (unique, german_data.PAGE_NAMES[unique][0]))
+    for unique, item in (("/P/BratonStock", "/P/Braton"), ("/P/BratonBarrel", "/P/Braton"),
+                         ("/P/LexReceiver", "/P/Lex"), ("/P/ParisString", "/P/Paris")):
+        connection.execute("INSERT INTO parts(unique_name, name, item_unique, ducats) "
+                           "VALUES(?,?,?,45)",
+                           (unique, german_data.PAGE_NAMES[unique][0], item))
+    for unique, (_english, german) in german_data.PAGE_NAMES.items():
+        connection.execute("INSERT INTO local_names(unique_name, language, name) "
+                           "VALUES(?, 'de', ?)", (unique, german))
+    for suffix in ("Bronze", "Platinum"):
+        relic = _PAGE_RELIC_ID + suffix
+        connection.execute("INSERT INTO relics(unique_name, name, tier, vaulted) "
+                           "VALUES(?, 'Meso D8 Relic', 'Meso', 0)", (relic,))
+        for part in ("/P/BratonStock", "/P/BratonBarrel", "/P/LexReceiver"):
+            connection.execute("INSERT INTO relic_rewards(relic_unique, part_unique, "
+                               "rarity) VALUES(?,?,'COMMON')", (relic, part))
+    connection.commit()
+    dbq.set_part_count(connection, "/P/BratonStock", 3, "test")
+    dbq.set_part_count(connection, "/P/ParisString", 2, "test")
+    dbq.set_item_mastered(connection, "/P/Paris")
+    dbq.set_item_count(connection, "/P/Lex", 2, "test")
+    dbq.set_relic_count(connection, _PAGE_RELIC_ID + "Bronze", 2, "test")
+    connection.commit()
+    connection.close()
+
+
+def _said_by(widget) -> str:
+    """Every text a page shows: tables, lists, labels, boxes, buttons."""
+    from PySide6.QtWidgets import (
+        QAbstractButton, QLabel, QListWidget, QTableWidget,
+    )
+
+    said = [widget.windowTitle()]
+    said += [w.text() for kind in (QLabel, QAbstractButton)
+             for w in widget.findChildren(kind)]
+    for listing in widget.findChildren(QListWidget):
+        said += [listing.item(i).text() for i in range(listing.count())]
+    for table in widget.findChildren(QTableWidget):
+        said += [table.item(r, c).text() for r in range(table.rowCount())
+                 for c in range(table.columnCount()) if table.item(r, c)]
+    return "\n".join(said)
+
+
+def _check_the_pages_use_the_games_names(app, problems: list) -> None:
+    """With the game set to German every page names parts, items and relics as
+    the game does, finds them by either name and takes them typed; what is
+    written stays English, and an English game shows English."""
+    from types import SimpleNamespace
+
+    import german_data
+    from PySide6.QtWidgets import QLineEdit, QTableWidget
+
+    from ui.views import (
+        ducat_view, fissure_view, import_view, inventory_view, library_view,
+        plan_view, relic_control_view, relic_panel, trading_view,
+    )
+    from ui.widgets.reward_card import details_for
+    from wft.capture import window as cap
+    from wft.relic import score as S
+    from ui.widgets.import_history import ImportHistory
+    from ui.widgets.item_detail import ItemDetail
+    from ui.widgets.mastery_import import MasteryImport
+    from ui.widgets.relic_detail import RelicDetail
+    from ui.widgets.review_widget import ReviewWidget
+    from wft.data import db as dbq
+
+    names = german_data.PAGE_NAMES
+    stock, barrel = names["/P/BratonStock"], names["/P/BratonBarrel"]
+    relic, radiant = german_data.PAGE_RELIC
+    cfg = _setup_cfg(data=False, key="F8")
+    _named_catalogue(cfg)
+    log = pathlib.Path(cfg.data_dir_path()) / "EE.log"
+    log.write_text(f"100.000 Sys [Info]: ResourceLoader 0x1 ({_PAGE_RELIC_ID}Bronze) "
+                   "Found 1 items\n")
+    cfg.override("paths.ee_log", str(log))
+    before = cfg.get("game.language", "auto")
+    widgets = []
+    patches = _Patches()
+    # The window of a running game is this machine's affair, not the check's.
+    patches.set(cap, "find_game", lambda _window_class: None)
+
+    def keep(widget):
+        widgets.append(widget)
+        return widget
+
+    try:
+        for language in ("en", "de"):
+            german = language == "de"
+            cfg.override("game.language", language)
+            pick = 1 if german else 0
+            connection = dbq.connect(cfg.db_path)
+            game = dbq.game_names(cfg, connection)
+
+            def expect(where, widget, *wanted):
+                said = _said_by(widget)
+                for pair in wanted:
+                    name = pair[pick]
+                    if name not in said:
+                        problems.append(f"{where}, game {language}: {name!r} is not shown")
+
+            part, item = (stock[0], stock[1]), names["/P/Braton"]
+            relics = ("Meso D8 Relic", relic)
+
+            plan = keep(plan_view.PlanView(cfg))
+            plan.refresh()
+            expect("plan", plan, barrel, item)
+            find = next(e for e in plan.findChildren(QLineEdit)
+                        if e.placeholderText() == "Filter by item or part name")
+            table = next(t for t in plan.findChildren(QTableWidget)
+                         if t.columnCount() == 6)
+            for text in ("barrel", barrel[pick].split()[-1]):
+                find.setText(text)
+                if all(table.isRowHidden(r) for r in range(table.rowCount())):
+                    problems.append(f"plan filter {text!r}, game {language}: nothing")
+            ducats = keep(ducat_view.DucatView(cfg))
+            ducats.refresh()
+            expect("ducats", ducats, part, names["/P/Lex"], names["/P/Paris"])
+            inventory = keep(inventory_view.InventoryView(cfg))
+            inventory.refresh()
+            expect("inventory", inventory, part, item, names["/P/Lex"])
+            library = keep(library_view.LibraryView(cfg))
+            library.refresh()
+            library.relic_list.setCurrentRow(0)
+            _settle(app)
+            expect("library items", library.items_page, item, part)
+            expect("library relics", library.relics_page, relics, part)
+            # The heading over a part's relics names the part as the tables do.
+            heads = [line for line in _said_by(library.items_page).splitlines()
+                     if line.startswith("Relics dropping ")]
+            known = {f"Relics dropping {name[pick]}" for name in names.values()}
+            if not heads or any(head not in known for head in heads):
+                problems.append(f"library, game {language}: the heading over the relics "
+                                f"says {heads!r}")
+            fissures = keep(fissure_view.FissureView(cfg))
+            fissures.refresh()
+            _settle(app)
+            expect("open next", fissures, relics, barrel)
+            for kind, row in (("want", barrel), ("offer", stock)):
+                trading = keep(trading_view.TradingView(cfg, kind))
+                trading.refresh()
+                expect(f"trading {kind}", trading, item)
+                said = _said_by(trading)
+                short = row[pick].replace(item[pick], "").strip(" :")
+                if short not in said.split("\n"):
+                    problems.append(f"trading {kind}, game {language}: no part {short!r}")
+                # What goes to other players and the market stays English.
+                message = trading.message()
+                if item[0] not in message or (german and item[1] in message):
+                    problems.append(f"trading {kind}, game {language}: the message "
+                                    f"says {message!r}")
+            expect("item dialog", keep(ItemDetail(connection, "/P/Braton", item[0],
+                                                  names=game)), item, part, relics)
+            expect("relic dialog", keep(RelicDetail(connection, "Meso D8 Relic",
+                                                    names=game)), relics, part)
+            expect("mastery import", keep(MasteryImport(
+                connection, {"mastered": [("/P/Lex", "Lex Prime", 5)], "already": 0,
+                             "short": 0}, names=game)), names["/P/Lex"])
+            panel = keep(relic_panel.RelicPanel(cfg))
+            panel._show_briefing()
+            expect("relic briefing", panel, relics, barrel)
+
+            control = keep(relic_control_view.RelicControlView(cfg, panel))
+            control._poll.stop()
+            _settle(app)
+            expect("relics in play", control, relics)
+            reward = S.load_reward(connection, "/P/BratonStock", 1, "x",
+                                   language=language)
+            S.rank([reward])
+            lines = "\n".join(text for text, _key in details_for(reward))
+            short = barrel[pick].replace(item[pick], "").strip(" :")
+            if item[pick] not in lines or f"needs {short}" not in lines:
+                problems.append(f"reward card, game {language}: {lines!r}")
+
+            # Searching and typing: either name in a German game.
+            for text in (item[0].split()[0], item[pick].split()[-1].lower()):
+                library.item_search.setText(text)
+                library._reload_items()
+                if item[pick] not in _said_by(library.items_page):
+                    problems.append(f"library search {text!r}, game {language}: nothing")
+            for text in ("Meso D8", relic if german else "Meso"):
+                library.relic_search.setText(text)
+                if relics[pick] not in _said_by(library.relics_page):
+                    problems.append(f"relic search {text!r}, game {language}: nothing")
+
+            typed = barrel[pick]
+            held = dbq.owned_count(connection, "/P/BratonBarrel")
+            inventory.name_edit.setText(typed.lower())
+            inventory.count_spin.setValue(held + 2)
+            inventory._add_entry()
+            if dbq.owned_count(connection, "/P/BratonBarrel") != held + 2:
+                problems.append(f"add and correct, game {language}: {typed!r} was not "
+                                f"written: {inventory.add_feedback.text()!r}")
+            if typed not in inventory.add_feedback.text():
+                problems.append(f"add and correct, game {language}: said "
+                                f"{inventory.add_feedback.text()!r}")
+            inventory.name_edit.setText(radiant if german else "Meso D8 Relic [Radiant]")
+            inventory.count_spin.setValue(4)
+            inventory._add_entry()
+            if dbq.relic_count(connection, _PAGE_RELIC_ID + "Platinum") != 4:
+                problems.append(f"add and correct, game {language}: the radiant relic "
+                                f"was not written: {inventory.add_feedback.text()!r}")
+            inventory.mastery_edit.setText(item[pick])
+            inventory._set_mastery(False)
+            if item[pick] not in inventory.mastery_feedback.text():
+                problems.append(f"mastery by hand, game {language}: said "
+                                f"{inventory.mastery_feedback.text()!r}")
+
+            review = keep(import_view.ImportView(cfg))
+            found = review._resolve_typed(radiant if german else
+                                          "Meso D8 Relic [Radiant]")
+            if found is None or found.unique_name != _PAGE_RELIC_ID + "Platinum":
+                problems.append(f"review, game {language}: the typed relic is {found}")
+            card = keep(ReviewWidget(
+                "Braton", 1, [(stock[0], 90.0, "/P/BratonStock", None)],
+                known=review._known_names(), resolve=review._resolve_typed,
+                game=review.game))
+            expect("review card", card, part)
+            if card.decision()[-1] != stock[0]:
+                problems.append(f"review card, game {language}: answers {card.decision()}")
+            card.manual_radio.setChecked(True)
+            card.manual_edit.setText(typed)
+            if not card.manual_is_resolvable() or "no such" in card.manual_hint.text():
+                problems.append(f"review card, game {language}: typed {typed!r}: "
+                                f"{card.manual_hint.text()!r}")
+            review.scan_result = SimpleNamespace(
+                frames={}, confident=[SimpleNamespace(
+                    name=stock[0], display_name=stock[0], part_unique="/P/BratonStock",
+                    item_unique=None, relic_unique=None, quantity=9, rank=None,
+                    reading="x", score=99.0, evidence=None, category="primary")])
+            review.clusters, review.rows = [], []
+            review.auto_boxes, review.accepted_rows = {}, {}
+            review._build_apply_table([])
+            expect("apply table", review.apply_table.parentWidget(), part)
+
+            connection.execute("DELETE FROM observations")
+            connection.execute("DELETE FROM imports")
+            number = dbq.start_import(connection, "clip.mp4", tiles=1)
+            dbq.record_observation(connection, number, "part", "/P/BratonStock", 0, 3)
+            connection.commit()
+            history = keep(ImportHistory(connection,
+                                         names=lambda: dbq.game_names(cfg, connection)))
+            expect("import history", history, part)
+
+            panel.pick_manual.setText(typed)
+            held = dbq.owned_count(connection, "/P/BratonBarrel")
+            panel._confirm_typed()
+            if dbq.owned_count(connection, "/P/BratonBarrel") != held + 1:
+                problems.append(f"typed pick, game {language}: {typed!r} was not booked: "
+                                f"{panel.pick_feedback.text()!r}")
+            if typed not in panel.pick_feedback.text():
+                problems.append(f"typed pick, game {language}: said "
+                                f"{panel.pick_feedback.text()!r}")
+            # Back to the shelf of the first round.
+            dbq.set_part_count(connection, "/P/BratonBarrel", 0, "test")
+            dbq.set_relic_count(connection, _PAGE_RELIC_ID + "Platinum", 0, "test")
+            connection.commit()
+            connection.close()
+    finally:
+        cfg.override("game.language", before)
+        for widget in widgets:
+            widget.deleteLater()
+        _settle(app)
+        patches.restore()
+    print("game names: every page names, finds and takes parts, items and relics "
+          "as a German game does, and in English as before")
+
+
 class _FakeKeyboard:
     """An input device that the listeners can select on and read from.
 
@@ -6280,6 +6804,217 @@ def _trigger_result(texts, named):
     return TriggerResult(S.rank(rewards), None, len(texts))
 
 
+def _check_a_german_reward_screen(app, cfg, problems: list) -> None:
+    """A German game's reward screen is read as the same parts and named the
+    way the game names them; the log and an English game stay as before.
+    """
+    import german_data
+
+    from ui.views import relic_panel as RP
+    from ui.workers import relic_trigger as RT
+    from wft import gamelang
+    from wft.data import db as dbq
+    from wft.ocr import engine as E
+    from wft.relic import match as M
+
+    problem = gamelang.ocr_problem("de")
+    if E.backend() == "none" or problem:
+        print(f"SKIPPED: the German reward screen needs Tesseract's German data "
+              f"({problem or 'no OCR backend'})")
+        return
+
+    wanted = list(german_data.SCREEN)
+    connection = dbq.connect(cfg.db_path)
+    by_name = {c.name: c.part_unique for c in M.all_prime_parts(connection)}
+    if not all(name in by_name for name in wanted):
+        connection.close()
+        print("SKIPPED: the German reward screen needs parts this game data lacks")
+        return
+    connection.executemany(
+        "INSERT OR REPLACE INTO local_names(unique_name, language, name) "
+        "VALUES(?, 'de', ?)",
+        [(by_name[name], shown) for name, shown in german_data.SCREEN.items()])
+    connection.commit()
+    before = cfg.get("game.language", "auto")
+    cfg.override("game.language", "de")
+    panel = RP.RelicPanel(cfg)
+    try:
+        log: list[str] = []
+        screen = _reward_screen([german_data.SCREEN[n] for n in wanted], 1920, 1080)
+        result = RT.run_on_image(cfg, screen, log.append, use_log=False)
+        rewards = result.verdict.rewards if result.verdict else []
+        got = [r.name for r in rewards]
+        if got != wanted or result.language != "de":
+            problems.append(f"german screen: read {got} in {result.language!r}")
+            return
+        shown = [r.shown_name for r in rewards]
+        if shown != [german_data.SCREEN[n] for n in wanted]:
+            problems.append(f"german screen: shown as {shown}")
+        if not any(repr(wanted[0]) in line for line in log):
+            problems.append("german screen: the log does not name the part in English")
+        panel.show_result(result)
+        app.processEvents()
+        cards = [card.name_label.text() for card in panel.cards[:len(wanted)]]
+        if cards != shown:
+            problems.append(f"german screen: the cards say {cards}")
+        best = result.verdict.best
+        if best is not None:
+            for where, text in (("banner", panel.verdict_banner.text()),
+                                ("notification", RP.notification_for(result)[0])):
+                if best.shown_name not in text:
+                    problems.append(f"german screen: the {where} says {text!r}")
+    finally:
+        cfg.override("game.language", before)
+        panel.deleteLater()
+        _settle(app)
+        connection.execute("DELETE FROM local_names WHERE language = 'de'")
+        connection.commit()
+        connection.close()
+
+
+def _inventory_screen(rows, width=1920, height=1080):
+    """A BGR picture of an inventory shelf: tiles with their names at the bottom.
+
+    `rows` holds the names of one row of tiles each, a list per row.
+    """
+    import numpy
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QColor, QFont, QImage, QPainter
+
+    image = QImage(width, height, QImage.Format_RGB888)
+    image.fill(QColor("#10151d"))
+    painter = QPainter(image)
+    font = QFont("Noto Sans")
+    font.setPixelSize(round(0.0165 * height))
+    painter.setFont(font)
+    across, down = round(0.108 * width), round(0.205 * height)
+    for row, names in enumerate(rows):
+        for column, name in enumerate(names):
+            left, top = 60 + column * across, 190 + row * down
+            painter.fillRect(left, top, across - 14, down - 26, QColor("#2b3b4c"))
+            painter.setPen(QColor("#e8edf5"))
+            painter.drawText(
+                QRectF(left, top + down - 84, across - 14, 54),
+                Qt.AlignHCenter | Qt.AlignBottom | Qt.TextWordWrap, name)
+    painter.end()
+    pixels = numpy.frombuffer(image.constBits(), numpy.uint8).reshape(
+        height, image.bytesPerLine())[:, :width * 3].reshape(height, width, 3)
+    return numpy.ascontiguousarray(pixels[:, :, ::-1])
+
+
+def _check_a_german_inventory_picture(app, cfg, problems: list) -> None:
+    """A German game's inventory is read to the database's names, and a question
+    about it offers them."""
+    import cv2
+    import german_data
+
+    from ui.views.import_view import ImportView
+    from wft import gamelang
+    from wft.data import db as dbq
+    from wft.inventory import scan as scan_mod
+    from wft.ocr import engine as E
+    from wft.relic import match as M
+
+    problem = gamelang.ocr_problem("de")
+    if E.backend() == "none" or problem:
+        print(f"SKIPPED: the German inventory picture needs Tesseract's German "
+              f"data ({problem or 'no OCR backend'})")
+        return
+
+    parts = [n for n in german_data.SCREEN if n != "Forma Blueprint"]
+    work = pathlib.Path(tempfile.mkdtemp())
+    shutil.copy(cfg.db_path, work / "warframe.sqlite")
+    connection = dbq.connect(work / "warframe.sqlite")
+    connection.execute("DELETE FROM meta WHERE key = 'tile_grid'")
+    by_name = {c.name: c.part_unique for c in M.all_prime_parts(connection)}
+    relic = connection.execute(
+        "SELECT name FROM relics WHERE name LIKE 'Meso %' ORDER BY name").fetchone()
+    if relic is None or not all(name in by_name for name in parts):
+        connection.close()
+        print("SKIPPED: the German inventory picture needs parts and relics "
+              "this game data lacks")
+        return
+    relic = relic[0]
+    connection.execute("DELETE FROM local_names WHERE language = 'de'")
+    connection.execute("DELETE FROM local_decoys WHERE language = 'de'")
+    connection.executemany(
+        "INSERT INTO local_names(unique_name, language, name) VALUES(?, 'de', ?)",
+        [(by_name[name], german_data.SCREEN[name]) for name in parts])
+    connection.execute("INSERT INTO local_decoys(name, language) VALUES(?, 'de')",
+                       (german_data.SCREEN["Forma Blueprint"],))
+    connection.commit()
+    try:
+        language = gamelang.of("de")
+        era, code, _word = relic.split(" ", 2)
+        shown_relic = language.relic_shape.format(
+            era=era, code=code, refinement=language.refinements[3])
+        names = [german_data.SCREEN[n] for n in parts]
+        forma = german_data.SCREEN["Forma Blueprint"]
+        shelf = [names + [forma, shown_relic, names[0]],
+                 [names[1], names[2], forma, names[0], names[1], names[2]],
+                 [names[2], names[0], names[1], forma, names[2], names[0]]]
+        folder = tempfile.mkdtemp(dir=work)
+        cv2.imwrite(os.path.join(folder, "shelf.png"), _inventory_screen(shelf))
+        result = scan_mod.scan(folder, connection, language="de")
+        got = {c.name for c in result.candidates}
+        if result.language != "de" or got != set(parts) | {relic}:
+            problems.append(f"german inventory: read {sorted(got)} in "
+                            f"{result.language!r}, wanted {sorted(parts)} and "
+                            f"{relic}")
+        levels = {c.refinement for c in result.candidates if c.name == relic}
+        if levels != {"RADIANT"}:
+            problems.append(f"german inventory: the relic's refinement {levels}")
+
+        # A question about a damaged reading offers the database's names.
+        damaged = M.normalise(names[0], "de")[:-2]
+        view = ImportView(cfg)
+        try:
+            view.conn.close()
+            view.conn = connection
+            view.scan_result = scan_mod.ScanResult(
+                candidates=[scan_mod.Candidate(
+                    column=0, row=0, name=parts[0], score=85.0, reading=damaged,
+                    sightings=2, part_unique=by_name[parts[0]])],
+                frames_read=1, words_total=1, words_after_ui_filter=1,
+                cells_found=1, grid=None, language="de")
+            view._prepare_review()
+            offered = [o[0] for c in view.clusters for o in c.options]
+            if not offered or offered[0] != parts[0]:
+                problems.append(f"german inventory: {damaged!r} offers {offered}")
+
+            # A language that cannot be read here is said before a scan starts,
+            # and none starts.
+            from PySide6.QtWidgets import QMessageBox
+
+            from ui.views import import_view as import_mod
+            patches = _Patches()
+            said: list = []
+            patches.set(QMessageBox, "warning",
+                        lambda *a, **_k: said.append(a[2]))
+            patches.set(scan_mod, "unreadable",
+                        lambda _connection, _language: "no such data")
+            patches.set(gamelang, "current",
+                        lambda _cfg: gamelang.Detected("de", "set for the check"))
+            patches.set(import_mod, "TaskWorker", None)
+            try:
+                view.video_path = folder
+                view._start_scan()
+            finally:
+                patches.restore()
+            if (len(said) != 1 or "no such data" not in said[0]
+                    or "German" not in said[0]
+                    or view.stack.currentIndex() == import_mod.PAGE_PROCESSING):
+                problems.append(f"german inventory: an unreadable language "
+                                f"was not refused: {said}")
+        finally:
+            view.close()
+            view.deleteLater()
+            _settle(app)
+    finally:
+        connection.close()
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def _check_the_reward_layouts_are_read_side_by_side(cfg, problems: list) -> None:
     """The tiles of the reward row are read together, with the same outcome.
 
@@ -6528,6 +7263,179 @@ def _check_the_hotkey_keeps_the_last_reward_screen(app, cfg, problems: list) -> 
     print("last reward screen : kept in memory by a press (picture, reading, "
           "time), nothing written, bad and failed readings kept, no window "
           "keeps the old one")
+
+
+def _check_the_setup_card_for_the_program_parts(app, cfg, problems: list) -> None:
+    """Only the portable download has the card "Program parts".
+
+    It says done, to do with what is missing, or a note when the program runs
+    with less.
+    """
+    from ui.views.setup_view import SetupView
+    from wft import portable, readiness
+
+    patches = _Patches()
+    try:
+        _machine(patches, "active", 3)
+        own = _setup_cfg(data=True, key="F8")
+        patches.set(portable, "active", lambda: False)
+        page = SetupView(own)
+        page.refresh()
+        app.processEvents()
+        if "program" in page.cards or len(page.cards) != 7:
+            problems.append(f"setup parts: a normal install has the cards {list(page.cards)}")
+
+        patches.set(portable, "active", lambda: True)
+        answer = []
+        patches.set(readiness, "program_check", lambda: answer[-1])
+        answer.append(readiness.Check("program", "ok", True, "all parts present"))
+        page = SetupView(own)
+        for state, detail, kind, word in (
+                ("ok", "all parts present", "done", "Done"),
+                ("broken", "libX11: not found", "todo", "To do"),
+                ("limited", "xprop: not found", "note", "Check")):
+            answer.append(readiness.Check("program", state, state == "ok", detail))
+            page.refresh()
+            app.processEvents()
+            card = page.cards.get("program")
+            if card is None or len(page.cards) != 8:
+                problems.append(f"setup parts: portable, no card ({list(page.cards)})")
+                break
+            said = card.text.text()
+            if (card.kind, card.badge.text(), card.required) != (kind, word, False) \
+                    or (state != "ok") != (detail in said):
+                problems.append(f"setup parts {state}: {card.kind!r} "
+                                f"{card.badge.text()!r} {said!r}")
+    finally:
+        patches.restore()
+    print("setup program parts: only in the portable download; done, to do, check")
+
+
+def _check_the_installer_sets_up_the_portable_download(problems: list) -> None:
+    """install.sh beside a folder runtime/, the portable download.
+
+    No package manager, starters instead of links, and `--add-input-group`.
+
+    Run for real in a scratch home from a folder with a space in its name. The
+    bundled Python is a script that runs this one, `wft.readiness` is a stand-in
+    that reports one part missing, and `pacman`, `sudo`, `getent` and `ujust`
+    only write down what they were asked.
+    """
+    import subprocess
+
+    here = pathlib.Path(__file__).resolve().parent.parent
+    base = pathlib.Path(tempfile.mkdtemp()).resolve()
+    try:
+        tree = base / "the program"
+        for folder in ("packaging", "bin", "wft", "runtime/bin", "runtime/python"):
+            (tree / folder).mkdir(parents=True)
+        shutil.copy(here / "install.sh", tree / "install.sh")
+        for name in ("arch-packages.txt", "warframe-tracker.desktop.in",
+                     "warframe-tracker.svg"):
+            shutil.copy(here / "packaging" / name, tree / "packaging" / name)
+        (tree / "wft" / "__init__.py").write_text("")
+        (tree / "wft" / "readiness.py").write_text(
+            "class _Check:\n"
+            "    info = {'parts': [('OK', 'fine', ''), ('WARN', 'libfake', 'not found')]}\n\n"
+            "def program_check():\n"
+            "    return _Check\n")
+
+        def script(path, body):
+            path.write_text("#!/bin/sh\n" + body)
+            path.chmod(0o755)
+
+        script(tree / "bin" / "wf", "exit 0\n")
+        script(tree / "bin" / "wf-gui", "exit 0\n")
+        script(tree / "runtime" / "bin" / "python3", f'exec "{sys.executable}" "$@"\n')
+        script(tree / "runtime" / "bin" / "wf", 'echo "bundled wf $*"\n')
+        script(tree / "runtime" / "bin" / "wf-gui", "exit 0\n")
+
+        stubs = base / "stubs"
+        stubs.mkdir()
+        log, member = base / "calls", base / "member"
+        for name in ("pacman", "sudo"):
+            script(stubs / name, f'echo "{name} $*" >> "{log}"\n')
+        script(stubs / "getent", 'echo "input:x:54321:$(cat "' + str(member)
+               + '" 2>/dev/null)"\n')
+        _stub_the_user_name(stubs)
+        ujust_stub = stubs / "ujust"
+
+        def run(*args, ujust="adds"):
+            log.unlink(missing_ok=True)
+            member.unlink(missing_ok=True)
+            ujust_stub.unlink(missing_ok=True)
+            if ujust:
+                body = {"adds": f'echo tester > "{member}"\n', "fails": "exit 1\n",
+                        "does nothing": "exit 0\n"}[ujust]
+                script(ujust_stub, f'echo "ujust $*" >> "{log}"\n' + body)
+            home = base / "home"
+            home.mkdir(exist_ok=True)
+            env = {"PATH": f"{stubs}:{os.environ['PATH']}", "HOME": str(home),
+                   "WFT_NO_TERMINAL": "1"}
+            done = subprocess.run(["bash", str(tree / "install.sh"), *args], env=env,
+                                  stdin=subprocess.DEVNULL, capture_output=True,
+                                  text=True, timeout=60)
+            calls = log.read_text().splitlines() if log.exists() else []
+            return done.returncode, done.stdout + done.stderr, calls
+
+        links = base / "home" / ".local" / "bin"
+        links.mkdir(parents=True)
+        # A link of an earlier, normal install: the starter must take its place
+        # and not be written through it.
+        (links / "wf").symlink_to(tree / "bin" / "wf")
+
+        code, out, calls = run()
+        if code != 0 or calls or "none to install" not in out:
+            problems.append(f"portable installer: exit {code}, called {calls}\n{out[-300:]}")
+        if "WARNING: libfake: not found" not in out or "WARNING: fine" in out:
+            problems.append(f"portable installer: the missing part is not told\n{out[-600:]}")
+        if "ujust add-user-to-input-group add" not in out:
+            problems.append("portable installer: does not name the ujust command")
+        if (tree / "bin" / "wf").read_text() != "#!/bin/sh\nexit 0\n":
+            problems.append("portable installer: wrote through the old link into bin/wf")
+        for name in ("wf", "wf-gui"):
+            if (links / name).is_symlink() or not (links / name).is_file():
+                problems.append(f"portable installer: {name} is not a starter")
+        if (links / "wf").is_file():
+            ran = subprocess.run([str(links / "wf"), "doctor"], capture_output=True,
+                                 text=True, timeout=20).stdout.strip()
+            if ran != "bundled wf doctor":
+                problems.append(f"portable installer: the wf starter ran {ran!r}")
+        entry = (base / "home" / ".local" / "share" / "applications"
+                 / "warframe-tracker.desktop")
+        if not entry.is_file() or f'Exec="{tree}/runtime/bin/wf-gui"' not in entry.read_text():
+            problems.append("portable installer: the menu entry does not use the "
+                            "bundled starter")
+
+        code, out, calls = run("--add-input-group")
+        if code != 0 or calls != ["ujust add-user-to-input-group add"] \
+                or "log out of the desktop" not in out or "Starter wf: up to date" not in out:
+            problems.append(f"portable installer --add-input-group: exit {code}, "
+                            f"called {calls}\n{out[-300:]}")
+        for how in ("fails", "does nothing"):
+            code, out, calls = run("--add-input-group", ujust=how)
+            if code != 0 or "You were not added to the input group" not in out \
+                    or "Installed." not in out or "log out of the desktop" in out:
+                problems.append(f"portable installer, ujust {how}: exit {code}\n{out[-400:]}")
+        if not shutil.which("ujust", path=os.environ["PATH"]):
+            code, out, calls = run("--add-input-group", ujust=None)
+            if code != 0 or calls != ["sudo usermod -aG input tester"]:
+                problems.append(f"portable installer without ujust: exit {code}, "
+                                f"called {calls}")
+
+        code, out, calls = run("--bogus")
+        if code != 2 or "[--uninstall | --add-input-group]" not in out \
+                or "without asking" not in out:
+            problems.append(f"portable installer: usage, exit {code}: {out!r}")
+        code, out, calls = run("--uninstall")
+        if code != 0 or calls or "pacman" in out or any(links.iterdir()) \
+                or "ujust add-user-to-input-group remove" not in out:
+            problems.append(f"portable installer --uninstall: exit {code}, {calls}, "
+                            f"left {[p.name for p in links.iterdir()]}\n{out[-300:]}")
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
+    print("installer portable : no package manager, starters, --add-input-group, "
+          "usage and removal")
 
 
 def _check_kept_reward_pictures(app, cfg, problems: list) -> None:
@@ -8965,6 +9873,392 @@ def _check_the_installer_and_doctor_speak_to_a_newcomer(problems: list) -> None:
           "says what helps, doctor names no example file as yours")
 
 
+def _check_the_guide_and_whats_new_follow_the_language(app, problems: list) -> None:
+    """In the German interface the button opens the German guide and falls back to
+    the English one, the update notice names the German guide, and "What's new"
+    shows the German lines, the English ones for a version without them.
+    """
+    import types
+
+    from PySide6.QtWidgets import QLabel
+
+    from ui import main_window
+    from ui.views import setup_view as setup_mod
+    from ui.views import whatsnew_dialog as wd
+    from wft import i18n, updatecheck, whatsnew
+    from wft.i18n import de
+
+    patches = _Patches()
+    folder = pathlib.Path(tempfile.mkdtemp())
+    opened: list = []
+    before = i18n.active()
+    try:
+        patches.set(setup_mod.QDesktopServices, "openUrl",
+                    staticmethod(lambda url: opened.append(url.toLocalFile()) or True))
+        _machine(patches, "active", 4)
+        i18n.activate("de")
+        page = setup_mod.SetupView(_setup_cfg(data=True, key="F8"))
+        page.program_dir = folder
+        (folder / "docs").mkdir()
+
+        def press():
+            opened.clear()
+            page.guide_btn.click()
+            return ([str(pathlib.Path(f).relative_to(folder)) for f in opened],
+                    page.guide_note.text())
+
+        def said(key, **values):
+            return de.TEXTS[key].format(**values)
+
+        none = said("There is no guide in this folder. {pdf} comes with the "
+                    "release archive.", pdf="GUIDE.de.pdf")
+        source = "{pdf} is only in the release archive; this opens its source, {source}."
+        # Each step adds a file; what is opened and said after it.
+        steps = (
+            (None, [], none),
+            ("docs/GUIDE.md", ["docs/GUIDE.md"],
+             said(source, pdf="GUIDE.pdf", source="docs/GUIDE.md")),
+            ("GUIDE.pdf", ["GUIDE.pdf"], ""),
+            ("docs/GUIDE.de.md", ["docs/GUIDE.de.md"],
+             said(source, pdf="GUIDE.de.pdf", source="docs/GUIDE.de.md")),
+            ("GUIDE.de.pdf", ["GUIDE.de.pdf"], ""),
+        )
+        for added, files, note in steps:
+            if added:
+                (folder / added).write_text("x\n")
+            got = press()
+            if got != (files, note):
+                problems.append(f"german guide button after {added}: {got}, "
+                                f"wanted {(files, note)}")
+        # The English interface does not take the German files.
+        i18n.activate("en")
+        if press() != (["GUIDE.pdf"], ""):
+            problems.append(f"guide button: English opened {opened} beside a German guide")
+        page.deleteLater()
+
+        # The update notice, built by the window's own method.
+        patches.set(updatecheck, "available",
+                    lambda *a, **k: ("99.0", "https://example.org/r"))
+        for language, wanted, unwanted in (
+                ("en", ("<b>How to update</b>", "(GUIDE.pdf)"), "GUIDE.de"),
+                ("de", (f"<b>{de.TEXTS['How to update']}</b>", "(GUIDE.de.pdf)"),
+                 "How to update")):
+            i18n.activate(language)
+            banner = QLabel()
+            main_window.MainWindow.refresh_update_banner(types.SimpleNamespace(
+                cfg=_setup_cfg(data=True, key="F8"), update_banner=banner))
+            text = banner.text()
+            if not all(part in text for part in wanted) or unwanted in text:
+                problems.append(f"update notice ({language}): {text!r}")
+            banner.deleteLater()
+
+        # What's new: a German file that knows only the older of two versions.
+        releases = [whatsnew.Release("9.1", "2026-01-02", ("English newest",)),
+                    whatsnew.Release("9.0", "2026-01-01", ("English older",))]
+        german = folder / "whatsnew.de.toml"
+        german.write_text('[[release]]\nversion="9.0"\ndate=""\nlines=["Translated older"]\n')
+        patches.set(whatsnew, "TRANSLATIONS", {"de": german})
+        for language, wanted, dated in (
+                ("de", ["English newest", "Translated older"],
+                 ["9.1 — 02.01.2026", "9.0 — 01.01.2026"]),
+                ("en", ["English newest", "English older"],
+                 ["9.1 — 2026-01-02", "9.0 — 2026-01-01"])):
+            i18n.activate(language)
+            dialog = wd.WhatsNewDialog(None, "9.1", releases)
+            found = [label.text() for label in dialog.findChildren(QLabel)
+                     if label.text().startswith(("English", "Translated"))]
+            if found != wanted:
+                problems.append(f"what's new ({language}): {found}, wanted {wanted}")
+            headings = [h.text() for h in dialog.headings]
+            if headings != dated:
+                problems.append(f"what's new ({language}): headings {headings}")
+            dialog.deleteLater()
+        # A missing file is English, not an error.
+        patches.set(whatsnew, "TRANSLATIONS", {"de": folder / "not-there.toml"})
+        if whatsnew.lines_in(releases[1], "de") != ("English older",):
+            problems.append("what's new: a missing German file did not give English")
+        patches.restore()
+        # The real files: every version has German lines of its own.
+        for release in whatsnew.releases():
+            if whatsnew.lines_in(release, "de") == release.lines:
+                problems.append(f"what's new: {release.version} has no German lines")
+        _settle(app)
+    finally:
+        i18n.activate(before)
+        patches.restore()
+        shutil.rmtree(folder, ignore_errors=True)
+    print("german guide & news: the German guide first, the English one behind it; "
+          "the update notice names it; What's new per version")
+
+
+def _installer_texts(path: pathlib.Path) -> dict:
+    """DE_TEXTS of install-texts.de.sh, as bash reads it."""
+    import subprocess
+
+    done = subprocess.run(
+        ["bash", "-c", 'declare -A DE_TEXTS=() DE_DESKTOP=(); . "$1"; '
+         'for k in "${!DE_TEXTS[@]}"; do printf "%s\\0%s\\0" "$k" "${DE_TEXTS[$k]}"; done',
+         "-", str(path)], capture_output=True, text=True, check=True)
+    fields = done.stdout.split("\0")[:-1]
+    return dict(zip(fields[0::2], fields[1::2]))
+
+
+def _installer_messages(script: str) -> tuple[list, list]:
+    """(the formats install.sh hands to `say`, `warn` and `tx`, the calls and
+    prompts that would get past the table)."""
+    import re
+
+    formats, loose = [], []
+    code = "\n".join(line for line in script.splitlines()
+                     if not line.lstrip().startswith("#"))
+    call = re.compile(r"""(?<![\w$-])(?:say|warn|tx)[ \t]+"""
+                      r"""('[^']*'|"(?:[^"\\]|\\.)*"|[^\s;|&()]+)""")
+    for found in call.finditer(code):
+        word = found.group(1)
+        if word.startswith(">"):
+            continue
+        if word[0] not in "'\"" or (word[0] == '"' and "$" in word):
+            # `say` and `warn` themselves pass their own arguments on.
+            if word != '"$@"':
+                loose.append(found.group(0))
+            continue
+        formats.append(word[1:-1].replace('\\"', '"') if word[0] == '"' else word[1:-1])
+    for prompt in re.findall(r"read [^\n]*?-p +(\S+)", code):
+        if prompt.strip("\"'") not in ("$T", "$CLOSE_PROMPT"):
+            loose.append(f"read -p {prompt}")
+    return formats, loose
+
+
+def _check_the_installer_speaks_german(problems: list) -> None:
+    """install.sh takes every message from install-texts.de.sh on a German system
+    and speaks English otherwise, or without that file.
+
+    Run for real in a scratch home with stand-ins, as the other installer checks.
+    """
+    import pty
+    import re
+    import select
+    import subprocess
+    import time
+
+    from wft import i18n
+    from wft.i18n import de
+
+    here = pathlib.Path(__file__).resolve().parent.parent
+    script_text = (here / "install.sh").read_text(encoding="utf-8")
+    table = _installer_texts(here / "install-texts.de.sh")
+    formats, loose = _installer_messages(script_text)
+    if len(formats) < 80:
+        problems.append(f"german installer: only {len(formats)} messages were found")
+    if loose:
+        problems.append(f"german installer: messages that pass the table: {loose}")
+    missing = sorted(set(formats) - set(table))
+    stale = sorted(set(table) - set(formats))
+    if missing or stale:
+        problems.append(f"german installer: without a German text {missing}, texts "
+                        f"nobody uses {stale}")
+    for english, german in table.items():
+        if re.findall(r"%.|\\.", english) != re.findall(r"%.|\\.", german):
+            problems.append(f"german installer: placeholders differ: {english!r}")
+    # Counter-check: the reading of the script sees a new and a loose message.
+    probe = _installer_messages(script_text + '\n    say \'Brand new.\'\n'
+                                '    say "Hello $USER"\n    read -r -p "Really? " x\n')
+    if "Brand new." not in probe[0] or len(probe[1]) != 2:
+        problems.append(f"german installer: a new message goes unseen ({probe[1]})")
+
+    base = pathlib.Path(tempfile.mkdtemp())
+    patches = _Patches()
+    try:
+        stubs = base / "stubs"
+        stubs.mkdir()
+        sudo_log = base / "sudo.log"
+        marker = base / "started"
+        for name, body in {
+                "pacman": "#!/bin/sh\nexit 0\n",
+                "sudo": f'#!/bin/sh\necho "$@" >> "{sudo_log}"\n',
+                "getent": '#!/bin/sh\necho "input:x:54321:${GROUP_MEMBERS}"\n',
+                "start": f'#!/bin/sh\necho started > "{marker}"\n'}.items():
+            (stubs / name).write_text(body)
+            (stubs / name).chmod(0o755)
+        _stub_the_user_name(stubs)
+
+        def program(folder, texts=True):
+            (folder / "packaging").mkdir(parents=True)
+            (folder / "bin").mkdir()
+            (folder / "wft").mkdir()
+            shutil.copy(here / "install.sh", folder / "install.sh")
+            if texts:
+                shutil.copy(here / "install-texts.de.sh", folder)
+            for name in ("arch-packages.txt", "warframe-tracker.desktop.in",
+                         "warframe-tracker.svg"):
+                shutil.copy(here / "packaging" / name, folder / "packaging" / name)
+            for name in ("wf", "wf-gui"):
+                (folder / "bin" / name).write_text("#!/bin/sh\nexit 0\n")
+                (folder / "bin" / name).chmod(0o755)
+
+        tree = base / "program"
+        program(tree)
+        plain = base / "without" / "program"
+        program(plain, texts=False)
+
+        def run(folder, *arguments, home="home", answers=None, **locale):
+            (base / home).mkdir(exist_ok=True)
+            env = {"PATH": f"{stubs}:{os.environ['PATH']}", "HOME": str(base / home),
+                   "DISPLAY": ":99", "GROUP_MEMBERS": "",
+                   "WFT_START_COMMAND": f"{stubs}/start", **locale}
+            command = ["bash", str(folder / "install.sh"), *arguments]
+            if answers is None:
+                env["WFT_NO_TERMINAL"] = "1"
+                done = subprocess.run(command, env=env, stdin=subprocess.DEVNULL,
+                                      capture_output=True, text=True, timeout=30)
+                return done.stdout + done.stderr
+            master, slave = pty.openpty()
+            process = subprocess.Popen(command, env=env, stdin=slave, stdout=slave,
+                                       stderr=slave, close_fds=True)
+            os.close(slave)
+            os.write(master, answers.encode())
+            chunks, end = [], time.monotonic() + 30
+            while time.monotonic() < end:
+                ready, _, _ = select.select([master], [], [], 0.2)
+                if ready:
+                    try:
+                        data = os.read(master, 4096)
+                    except OSError:
+                        break
+                    if not data:
+                        break
+                    chunks.append(data)
+                elif process.poll() is not None:
+                    break
+            os.close(master)
+            process.wait(timeout=10)
+            return b"".join(chunks).decode(errors="replace").replace("\r\n", "\n")
+
+        german_usage = table.get("usage: ./install.sh [--uninstall]", "-")
+        english_usage = "usage: ./install.sh [--uninstall]"
+        # The language is the one `wft.i18n` reads from the same variables.
+        for locale in ({}, {"LANG": "de_DE.UTF-8"}, {"LANG": "en_US.UTF-8"},
+                       {"LANG": "de_AT@euro"}, {"LANG": "C", "LANGUAGE": "de"},
+                       {"LANG": "POSIX", "LANGUAGE": "de"}, {"LANGUAGE": "de"},
+                       {"LANG": "en_US.UTF-8", "LANGUAGE": "de:en"},
+                       {"LANG": "de_DE.UTF-8", "LANGUAGE": "en"},
+                       {"LC_ALL": "en_US.UTF-8", "LANG": "de_DE.UTF-8"},
+                       {"LC_MESSAGES": "de_DE.UTF-8", "LANG": "en_US.UTF-8"},
+                       {"LC_ALL": "", "LANG": "de_DE.UTF-8"}):
+            for name in ("LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"):
+                patches.env(name, locale.get(name, ""))
+            wanted = german_usage if i18n.system_language() == "de" else english_usage
+            said = run(tree, "--bogus", **locale).strip().splitlines()[-1:]
+            if said != [wanted]:
+                problems.append(f"german installer: {locale} said {said!r}")
+        patches.restore()
+
+        # A German run, an English one, and one without the file.
+        def whole(folder, home, **locale):
+            said = run(folder, home=home, **locale)
+            said += run(folder, "--uninstall", home=home, **locale)
+            return said.replace(str(folder), "TREE").replace(str(base / home), "HOME")
+
+        german = whole(tree, "h-de", LANG="de_DE.UTF-8")
+        english = whole(tree, "h-en", LANG="en_US.UTF-8")
+        without = whole(plain, "h-no", LANG="de_DE.UTF-8")
+        if without != english:
+            problems.append("german installer: without the German file a German system "
+                            f"does not get the English text\n{without[-500:]}")
+        for key in ("Installed.", "Desktop entry: written to %s",
+                    "Kept: your config, your data, the system packages and the input group."):
+            needle, source = table.get(key, key).split("%s")[0], key.split("%s")[0]
+            if needle not in german or source not in english or source in german:
+                problems.append(f"german installer: {source!r} against {needle!r}\n"
+                                f"{german[-500:]}")
+
+        # The menu entry: German lines in their groups, whoever installs.
+        for home, language in (("m-de", "de_DE.UTF-8"), ("m-en", "en_US.UTF-8")):
+            run(tree, home=home, LANG=language)
+            entry = (base / home / ".local" / "share" / "applications"
+                     / "warframe-tracker.desktop")
+            groups: dict = {}
+            group = None
+            for line in entry.read_text(encoding="utf-8").splitlines():
+                if line.startswith("["):
+                    group = line.strip("[]")
+                elif "[de]=" in line:
+                    groups.setdefault(group, []).append(line.split("[de]=")[0])
+            if groups != {"Desktop Entry": ["Name", "GenericName", "Comment"],
+                          "Desktop Action Scan": ["Name"],
+                          "Desktop Action Update": ["Name"]}:
+                problems.append(f"german installer: menu entry ({language}) has {groups}")
+            if shutil.which("desktop-file-validate"):
+                done = subprocess.run(["desktop-file-validate", str(entry)],
+                                      capture_output=True, text=True, timeout=30)
+                if done.returncode != 0:
+                    problems.append(f"german installer: {done.stdout.strip()}")
+
+        # "ja" and "nein" count at a German question, "j" does not at an English one.
+        question = table.get("Add %s to the input group now? [y/N] ", "-").replace("%s", "tester")
+        for answers, language, added, starts in (
+                ("ja\nnein\n", "de_DE.UTF-8", True, False),
+                ("j\n\n", "de_DE.UTF-8", True, True),
+                ("y\nn\n", "de_DE.UTF-8", True, False),
+                ("\nja\n", "de_DE.UTF-8", False, True),
+                ("j\nn\n", "en_US.UTF-8", False, False)):
+            sudo_log.unlink(missing_ok=True)
+            marker.unlink(missing_ok=True)
+            said = run(tree, home="q", answers=answers, LANG=language)
+            # `setsid -f` returns at once; the placeholder writes a moment later.
+            for _ in range(20 if starts else 4):
+                if marker.exists():
+                    break
+                time.sleep(0.05)
+            if sudo_log.exists() != added or marker.exists() != starts:
+                problems.append(f"german installer: {answers!r} under {language}: group "
+                                f"{sudo_log.exists()}, started {marker.exists()}")
+            if language.startswith("de") and question not in said:
+                problems.append(f"german installer: the group question reads\n{said[-600:]}")
+
+        # An update: "nein" at the move leaves the old folder.
+        old = base / "u" / "old"
+        program(old)
+        links = base / "u" / ".local" / "bin"
+        links.mkdir(parents=True)
+        (links / "wf-gui").symlink_to(old / "bin" / "wf-gui")
+        said = run(tree, home="u", answers="nein\nnein\nnein\n", LANG="de_DE.UTF-8")
+        move = table.get("Move it to the trash and put this version in its place? [Y/n] ", "-")
+        if move not in said or not old.is_dir() \
+                or (base / "u" / ".local" / "share" / "Trash").exists():
+            problems.append(f"german installer: \"nein\" at the update\n{said[-500:]}")
+
+        # The portable download: the check of its parts in German too.
+        portable = base / "portable"
+        program(portable)
+        for folder in ("runtime/bin", "runtime/python"):
+            (portable / folder).mkdir(parents=True)
+        shutil.copytree(here / "wft" / "i18n", portable / "wft" / "i18n")
+        (portable / "wft" / "__init__.py").write_text("")
+        (portable / "wft" / "readiness.py").write_text(
+            "from wft.i18n import N_\n"
+            "class _Check:\n"
+            "    info = {'parts': [('WARN', 'libfake', N_('all parts present'))]}\n\n"
+            "def program_check():\n"
+            "    return _Check\n")
+        (portable / "runtime" / "bin" / "python3").write_text(
+            f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+        (portable / "runtime" / "bin" / "python3").chmod(0o755)
+        for language, wanted in (
+                ("de_DE.UTF-8", table.get("WARNING: %s", "-").replace(
+                    "%s", f"libfake: {de.TEXTS['all parts present']}")),
+                ("en_US.UTF-8", "WARNING: libfake: all parts present")):
+            said = run(portable, home="p", LANG=language)
+            if wanted not in said.splitlines():
+                problems.append(f"german installer, portable ({language}): no line "
+                                f"{wanted!r}\n{said[-500:]}")
+    finally:
+        patches.restore()
+        shutil.rmtree(base, ignore_errors=True)
+    print(f"german installer   : {len(formats)} calls all in the table, German by the "
+          "system's variables, English without the file, ja/nein, menu entry")
+
+
 def _check_the_guide_is_built_from_markdown(problems: list) -> None:
     """GUIDE.md becomes a PDF; relative links do not leak the folder, a missing picture stops it."""
     import subprocess
@@ -8995,6 +10289,27 @@ def _check_the_guide_is_built_from_markdown(problems: list) -> None:
                             "or lost the chapters")
         if "<table>" not in page or "<pre><code>" not in page:
             problems.append("guide pdf: table or code block missing in the HTML")
+        german = B.markdown_to_html(folder / "GUIDE.md", language="de")
+        if '<html lang="de">' not in german or ">Contents<" in german \
+                or f'>{B.CONTENTS_TITLE["de"]}<' not in german \
+                or '<html lang="en">' not in page:
+            problems.append("guide pdf: the German document does not say it is German")
+        # A German page writes its dates as the interface does; a file name or
+        # a command (code) keeps its own, and so does every English page.
+        (folder / "NOTES.md").write_text(
+            "# Notes\n\n## 1.7 \u2014 2026-12-26\n\nErsetzt 1.6.1 (2026-12-25).\n\n"
+            "Die Datei `i-want-2026-10-21.csv`.\n\n```\nlogs/2026-10-21.log\n```\n")
+        dated = B.markdown_to_html(folder / "NOTES.md", "Release abc, 2026-10-14",
+                                   contents=False, language="de")
+        plain = B.markdown_to_html(folder / "NOTES.md", "Release abc, 2026-10-14",
+                                   contents=False)
+        for wanted in ("Release abc, 14.10.2026", "1.7 \u2014 26.12.2026",
+                       "(25.12.2026)", "i-want-2026-10-21.csv", "logs/2026-10-21.log"):
+            if wanted not in dated:
+                problems.append(f"guide pdf: the German page lacks {wanted!r}")
+        if "2026-12-26" not in plain or "26.12.2026" in plain \
+                or "Release abc, 2026-10-14" not in plain:
+            problems.append("guide pdf: an English page got German dates")
         if "Release abc, 2026-10-14" not in page:
             problems.append("guide pdf: the stamp is not under the title")
         if B.missing_pictures(page, folder):
@@ -9139,7 +10454,7 @@ _OVERLAY_TILES = [(x / 3840, 0.2065, _TILE_W, 0.219) for x in _MEASURED_LEFT_EDG
 
 
 def _reward_overlay_pixels(size, best, headline=None, picked=None, tiles=None,
-                           lines=None, look=None):
+                           lines=None, look=None, ahead=None):
     """The reward overlay drawn on a transparent picture of this size."""
     from PySide6.QtGui import QColor, QImage, QPainter
 
@@ -9151,7 +10466,8 @@ def _reward_overlay_pixels(size, best, headline=None, picked=None, tiles=None,
     image = QImage(size[0], size[1], QImage.Format_ARGB32)
     image.fill(QColor(0, 0, 0, 0))
     painter = QPainter(image)
-    drawing.draw_rewards(painter, image.rect(), tiles, best, headline, lines, picked, look)
+    drawing.draw_rewards(painter, image.rect(), tiles, best, headline, lines, picked,
+                         look, ahead=ahead)
     painter.end()
     return image
 
@@ -9203,6 +10519,7 @@ def _check_the_reward_overlay(app, problems: list) -> None:
     from ui.widgets.reward_card import overlay_lines
     from ui.workers.relic_trigger import TriggerResult
     from wft.capture import window as cap
+    from wft.market.reward_prices import PRICED, RewardPrice
     from wft.relic import header, last_screen, score as S
 
     fixtures = pathlib.Path(__file__).resolve().parent / "fixtures"
@@ -9405,19 +10722,62 @@ def _check_the_reward_overlay(app, problems: list) -> None:
         size = (1920, 1080)
         tx, ty, tw, th = _OVERLAY_TILES[1]
 
+        def line_colours(image, card, line):
+            """The opaque colours in one line under one card of a drawing."""
+            block = drawing.info_blocks(*size, _OVERLAY_TILES, [all_lines] * 4)[card]
+            base = block["baselines"][line]
+            return {image.pixelColor(x, y).name()
+                    for x in range(int(block["box"].left()), int(block["box"].right()))
+                    for y in range(int(base - 0.75 * block["pixels"]),
+                                   int(base + 0.2 * block["pixels"]))
+                    if image.pixelColor(x, y).alpha() == 255}
+
         def seen(look):
-            """(frame pixel, set of opaque colours in card 0's lines) of a drawing."""
-            image = _reward_overlay_pixels(size, 1, look=look)
-            block = drawing.info_blocks(*size, _OVERLAY_TILES, [all_lines] * 4)[0]
-            found = {image.pixelColor(x, y).name()
-                     for x in range(int(block["box"].left()), int(block["box"].right()))
-                     for y in range(int(block["box"].top()), int(block["box"].bottom()))
-                     if image.pixelColor(x, y).alpha() == 255}
-            return image.pixelColor(int(tx * size[0]) - 1, int((ty + 0.1) * size[1])).name(), found
+            """(frame pixel, set of opaque colours in the first line under the
+            recommended card, which is card 1) of a drawing."""
+            image = _reward_overlay_pixels(size, 1, look=look, ahead=[[0]] * 4,
+                                           lines=[all_lines] * 4)
+            return (image.pixelColor(int(tx * size[0]) - 1, int((ty + 0.1) * size[1])).name(),
+                    line_colours(image, 1, 0))
+
+        # A line carries the text colour where it is the best of the screen, on
+        # whichever card it stands; every other line is light grey, on the
+        # recommended card too.
+        ahead = [[0], [1, 3], [2], []]
+        for name, colours in looks.presets().items():
+            for best in (0, 1, 3, None):
+                image = _reward_overlay_pixels(size, best, look=colours, ahead=ahead,
+                                               lines=[all_lines] * 4,
+                                               headline=None if best is not None else "NOTHING")
+                for card in range(4):
+                    for line in range(4):
+                        found = line_colours(image, card, line)
+                        coloured = colours["best"] in found
+                        plain = colours["lines"] in found
+                        wanted = line in ahead[card]
+                        if coloured != wanted or plain == wanted:
+                            problems.append(f"colours {name}: best {best}: line {line} of card "
+                                            f"{card} is coloured: {coloured}, light grey: {plain}")
+        # The frame's width, counted on the drawing: the pixels in its colour
+        # left of the recommended card.
+        image = _reward_overlay_pixels((3840, 2160), 1, look=looks.FIXED["red-green"])
+        left, row = int(_OVERLAY_TILES[1][0] * 3840), int((ty + 0.1) * 2160)
+        width = sum(image.pixelColor(x, row).name() == looks.FIXED["red-green"]["frame"]
+                    for x in range(left - 30, left + 1))
+        if not 12 <= width <= 14:
+            problems.append(f"frame: {width} px wide at 2160, not 0.006 of the height")
+        for ground in (0, 255):
+            if looks.contrast(drawing.PLAIN_COLOUR, ground) < 4.5:
+                problems.append(f"colours: the light grey of the other cards has contrast "
+                                f"{looks.contrast(drawing.PLAIN_COLOUR, ground):.2f} over ground {ground}")
 
         presets = looks.presets()
-        if looks.FIXED != {"red-green": {"frame": "#ff2a2a", "text": "#3ddc6b"},
-                           "blue-orange": {"frame": "#e69f00", "text": "#56b4e9"}}:
+        def preset(frame, text):
+            return {"frame": frame, "take": text, "best": text,
+                    "lines": "#d9dde5", "box": "#080a10", "tick": text}
+
+        if looks.FIXED != {"red-green": preset("#ff2a2a", "#3ddc6b"),
+                           "blue-orange": preset("#e69f00", "#56b4e9")}:
             problems.append(f"colours: the fixed presets are {looks.FIXED!r}")
         if "Light" in presets:
             problems.append("colours: the Light theme is offered, its green is too pale")
@@ -9426,8 +10786,8 @@ def _check_the_reward_overlay(app, problems: list) -> None:
             if readable != (name in presets):
                 problems.append(f"colours: theme {name} (contrast "
                                 f"{looks.contrast(palette['good']):.2f}) listed: {name in presets}")
-            if name in presets and presets[name] != {"frame": palette["accent"],
-                                                     "text": palette["good"]}:
+            if name in presets and presets[name] != preset(palette["accent"],
+                                                           palette["good"]):
                 problems.append(f"colours: preset {name} is {presets[name]!r}")
         if len(presets) < 3:
             problems.append(f"colours: only {sorted(presets)!r} are offered")
@@ -9436,18 +10796,18 @@ def _check_the_reward_overlay(app, problems: list) -> None:
             if resolved != colours or not all(hex_re.match(v) for v in resolved.values()):
                 problems.append(f"colours {name}: resolves to {resolved!r}, not {colours!r}")
             for ground in (0, 255):
-                if looks.contrast(colours["text"], ground) < 3.0:
-                    problems.append(f"colours {name}: text contrast {looks.contrast(colours['text'], ground):.2f} "
+                if looks.contrast(colours["best"], ground) < 3.0:
+                    problems.append(f"colours {name}: text contrast {looks.contrast(colours['best'], ground):.2f} "
                                     f"over ground {ground}")
             frame_px, found = seen(resolved)
             if frame_px != colours["frame"]:
                 problems.append(f"colours {name}: the frame is {frame_px}, not {colours['frame']}")
-            if colours["text"] not in found:
-                problems.append(f"colours {name}: the text colour {colours['text']} is not in the lines")
+            if colours["best"] not in found:
+                problems.append(f"colours {name}: the text colour {colours['best']} is not in the lines")
         # Custom colours, drawn; an invalid half or an unknown name falls back to red-green.
         custom = looks.look_from_config(_Cfg(colours="custom", custom_frame="#FFFFFF",
                                              custom_text="#ffd400"))
-        if custom != {"frame": "#ffffff", "text": "#ffd400"}:
+        if custom != preset("#ffffff", "#ffd400"):
             problems.append(f"colours custom: resolves to {custom!r}")
         frame_px, found = seen(custom)
         if frame_px != "#ffffff" or "#ffd400" not in found:
@@ -9457,11 +10817,11 @@ def _check_the_reward_overlay(app, problems: list) -> None:
                 or looks.look_from_config(_Cfg()) != red_green:
             problems.append("colours: an unknown name did not fall back to red-green")
         half = looks.look_from_config(_Cfg(colours="custom", custom_frame="red", custom_text="#ffd400"))
-        if half != {"frame": red_green["frame"], "text": "#ffd400"}:
+        if half != preset(red_green["frame"], "#ffd400"):
             problems.append(f"colours custom: an invalid frame resolved to {half!r}")
-        if seen({"frame": "nonsense", "text": "#12"})[0] != red_green["frame"]:
+        if seen({"frame": "nonsense", "take": "#12"})[0] != red_green["frame"]:
             problems.append("look: invalid colours did not fall back to red-green when drawn")
-        if drawing.merge_look({"frame": 5, "text": None}) != red_green:
+        if drawing.merge_look({"frame": 5, "best": None}) != red_green:
             problems.append("look: values that are not text did not fall back")
         # The helper must not pull in the tracker's themes (their import writes a glyph cache).
         import subprocess
@@ -9752,6 +11112,28 @@ def _check_the_reward_overlay(app, problems: list) -> None:
                 or overlay_args(TriggerResult(None, "boom", 0)) is not None:
             problems.append("overlay args: a bad or failed reading got an overlay")
 
+        # -- which lines of a reading are the best of the screen -------------------
+        def coloured(prices, *facts):
+            rewards = [S.Reward(position=i + 1, raw_text=f"Part {i}",
+                                part_unique=f"/Ahead/{i}", name=f"Part {i}",
+                                item_name="Item", set_total=4, set_owned=2, **fact)
+                       for i, fact in enumerate(facts)]
+            result = TriggerResult(S.rank(rewards), None, len(rewards))
+            result.prices = {f"/Ahead/{i}": RewardPrice(PRICED, p)
+                             for i, p in enumerate(prices)}
+            args = overlay_args(result)
+            return [[args["lines"][card][n] for n in marked]
+                    for card, marked in enumerate(args["ahead"])]
+
+        have = {"owned_count": 1, "ducats": 15, "item_mastered": True}
+        got = coloured((3, 2, 3, 5), have, have, {**have, "ducats": 25}, have)
+        if got != [[], [], ["25 ducats"], ["platinum: 5"]]:
+            problems.append(f"overlay args: the best values are {got}")
+        got = coloured((4, 4, 4, 4), have, {**have, "item_mastered": False},
+                       {**have, "owned_count": 0}, have)
+        if got != [[], ["not mastered yet"], ["MISSING  ·  2/4 parts"], []]:
+            problems.append(f"overlay args: mastery and the missing part give {got}")
+
         # -- the notification gives way to the overlay --------------------------------------
         sent_notes: list = []
         notify.set_sender(lambda summary, body="": sent_notes.append((summary, body)))
@@ -9886,7 +11268,7 @@ def _check_the_reward_overlay(app, problems: list) -> None:
         fake.sent.clear()
         overlay.show(dict(args), located, None)
         shown_look = (fake.sent[-1] if fake.sent else {}).get("look")
-        if shown_look != {"frame": "#e69f00", "text": "#56b4e9"}:
+        if shown_look != _looks.FIXED["blue-orange"]:
             problems.append(f"overlays page: reward_show carried the look {shown_look!r}")
         overlay.hide()
         # A theme preset and the custom colours, through the page.
@@ -9903,15 +11285,23 @@ def _check_the_reward_overlay(app, problems: list) -> None:
             problems.append("overlays page: the custom colour fields are hidden for Custom colours")
         page.custom_edits["frame"].setText("#FFFFFF")
         page.custom_edits["frame"].editingFinished.emit()
-        page.custom_edits["text"].setText("#ffd400")
-        page.custom_edits["text"].editingFinished.emit()
+        for key in ("take", "best", "tick"):
+            page.custom_edits[key].setText("#ffd400")
+            page.custom_edits[key].editingFinished.emit()
+
+        def hints():
+            return {key: hint.text() for key, hint in page.custom_hints.items()
+                    if hint.text()}
+
         written = settings_io.target_config_path().read_text()
-        if 'custom_frame = "#ffffff"' not in written or 'custom_text = "#ffd400"' not in written \
-                or cfg.get("overlay.custom_frame") != "#ffffff" or page.custom_hint.text():
+        if 'custom_frame = "#ffffff"' not in written or 'custom_best = "#ffd400"' not in written \
+                or cfg.get("overlay.custom_frame") != "#ffffff" or hints():
             problems.append(f"overlays page: custom colours not saved normalised "
-                            f"({cfg.get('overlay.custom_frame')!r}, hint {page.custom_hint.text()!r})")
+                            f"({cfg.get('overlay.custom_frame')!r}, hints {hints()!r})")
+        expected = {**_looks.presets()["Orokin"], "frame": "#ffffff", "take": "#ffd400",
+                    "best": "#ffd400", "tick": "#ffd400"}
         overlay.show(dict(args), located, None)
-        if (fake.sent[-1].get("look") or {}) != {"frame": "#ffffff", "text": "#ffd400"}:
+        if (fake.sent[-1].get("look") or {}) != expected:
             problems.append(f"overlays page: custom colours reached the command as "
                             f"{fake.sent[-1].get('look')!r}")
         overlay.hide()
@@ -9919,22 +11309,39 @@ def _check_the_reward_overlay(app, problems: list) -> None:
         page.custom_edits["frame"].setText("not a colour")
         page.custom_edits["frame"].editingFinished.emit()
         if cfg.get("overlay.custom_frame") != "#ffffff" \
-                or "Use a colour like #ff2a2a." not in page.custom_hint.text() \
-                or _theme.BAD not in page.custom_hint.styleSheet():
+                or "Use a colour like #ff2a2a." not in page.custom_hints["frame"].text() \
+                or _theme.BAD not in page.custom_hints["frame"].styleSheet():
             problems.append(f"overlays page: an invalid colour was saved or not answered "
-                            f"({cfg.get('overlay.custom_frame')!r}, {page.custom_hint.text()!r})")
+                            f"({cfg.get('overlay.custom_frame')!r}, {hints()!r})")
         page.custom_edits["frame"].setText("#ffffff")
         page.custom_edits["frame"].editingFinished.emit()
         # A text colour that is hard to read is saved, with a warning.
-        page.custom_edits["text"].setText("#222222")
-        page.custom_edits["text"].editingFinished.emit()
-        if cfg.get("overlay.custom_text") != "#222222" \
-                or 'custom_text = "#222222"' not in settings_io.target_config_path().read_text() \
-                or "Hard to read on a light picture." not in page.custom_hint.text():
+        page.custom_edits["take"].setText("#222222")
+        page.custom_edits["take"].editingFinished.emit()
+        if cfg.get("overlay.custom_take") != "#222222" \
+                or 'custom_take = "#222222"' not in settings_io.target_config_path().read_text() \
+                or "Hard to read on a light picture." not in page.custom_hints["take"].text():
             problems.append(f"overlays page: a low-contrast text colour: saved "
-                            f"{cfg.get('overlay.custom_text')!r}, hint {page.custom_hint.text()!r}")
-        page.custom_edits["text"].setText("#ffd400")
-        page.custom_edits["text"].editingFinished.emit()
+                            f"{cfg.get('overlay.custom_take')!r}, hints {hints()!r}")
+        page.custom_edits["take"].setText("#ffd400")
+        page.custom_edits["take"].editingFinished.emit()
+        # So is one that looks like the light grey of the other lines.
+        page.custom_edits["best"].setText("#ffffff")
+        page.custom_edits["best"].editingFinished.emit()
+        if cfg.get("overlay.custom_best") != "#ffffff" \
+                or "Close to the colour of the other lines" not in page.custom_hints["best"].text() \
+                or _theme.WARN not in page.custom_hints["best"].styleSheet():
+            problems.append(f"overlays page: a text colour like the grey of the other lines: saved "
+                            f"{cfg.get('overlay.custom_best')!r}, hints {hints()!r}")
+        if looks.like_plain("#ffd400") or looks.like_plain("#3ddc6b") \
+                or not looks.like_plain(drawing.PLAIN_COLOUR) or not looks.like_plain("#c8c8c8") \
+                or any(looks.like_plain(colours["best"]) for colours in looks.presets().values()):
+            problems.append("colours: like_plain is wrong for yellow, green, grey or a preset")
+        page.custom_edits["best"].setText("#ffd400")
+        page.custom_edits["best"].editingFinished.emit()
+        if hints():
+            problems.append(f"overlays page: the hint stays for a good text colour: "
+                            f"{hints()!r}")
         # The checkbox that switches the drawing off switches the colour controls off.
         page.rewards_box.setChecked(False)
         controls = (page.colours_box, *page.custom_edits.values(), *page.custom_swatches.values())
@@ -9947,13 +11354,15 @@ def _check_the_reward_overlay(app, problems: list) -> None:
         helper_window = helper.RewardWindow()
         helper_window.show_rewards({"window": {"x": 0, "y": 0, "w": 800, "h": 450},
                                     "tiles": _OVERLAY_TILES,
-                                    "look": {"frame": "#E69F00", "text": "#56b4e9"}})
-        if helper_window.look != {"frame": "#e69f00", "text": "#56b4e9"}:
+                                    "look": {**_looks.FIXED["blue-orange"],
+                                             "frame": "#E69F00"}})
+        if helper_window.look != _looks.FIXED["blue-orange"]:
             problems.append(f"reward helper: look is {helper_window.look!r}")
         helper_window.show_rewards({"window": {"x": 0, "y": 0, "w": 800, "h": 450},
                                     "tiles": _OVERLAY_TILES,
-                                    "look": {"frame": "oops", "text": "#56b4e9"}})
-        if helper_window.look != {"frame": "#ff2a2a", "text": "#56b4e9"}:
+                                    "look": {**_looks.FIXED["blue-orange"],
+                                             "frame": "oops"}})
+        if helper_window.look != {**_looks.FIXED["blue-orange"], "frame": "#ff2a2a"}:
             problems.append(f"reward helper: an invalid frame colour gave {helper_window.look!r}")
         helper_window.hide_rewards()
         page.colours_box.setCurrentIndex(page.colours_box.findData("red-green"))
@@ -9962,16 +11371,17 @@ def _check_the_reward_overlay(app, problems: list) -> None:
         # low-contrast text as soon as Custom is shown.
         again = OverlaysView(cfg, fake, rewards=overlay)
         shown = {key: edit.text() for key, edit in again.custom_edits.items()}
-        if shown != _looks.custom_from_config(cfg) or shown != {"frame": "#ffffff", "text": "#ffd400"}:
+        if shown != _looks.custom_from_config(cfg) or shown["frame"] != "#ffffff" \
+                or shown["best"] != "#ffd400":
             problems.append(f"overlays page: a fresh page shows the custom colours {shown!r}, "
                             f"saved are {_looks.custom_from_config(cfg)!r}")
-        settings_io.save_value(cfg, "overlay", "custom_text", "#222222")
+        settings_io.save_value(cfg, "overlay", "custom_take", "#222222")
         settings_io.save_value(cfg, "overlay", "colours", "custom")
         again = OverlaysView(cfg, fake, rewards=overlay)
-        if "Hard to read on a light picture." not in again.custom_hint.text() \
-                or again.custom_hint.isHidden():
+        if "Hard to read on a light picture." not in again.custom_hints["take"].text() \
+                or again.custom_hints["take"].isHidden():
             problems.append("overlays page: a saved low-contrast text gives no warning on a fresh page")
-        settings_io.save_value(cfg, "overlay", "custom_text", "#ffd400")
+        settings_io.save_value(cfg, "overlay", "custom_take", "#ffd400")
         settings_io.save_value(cfg, "overlay", "colours", "red-green")
         # Failure text.
         overlay.last_error = "The overlay helper stopped: boom"
@@ -11651,8 +13061,10 @@ def _check_the_log_files(app, problems: list) -> None:
 
         import inspect
         main_source = inspect.getsource(app_mod.main)
-        if 'emit_log(f"hotkey: {msg}"' not in main_source \
-                or 'emit_log(f"click reading: {msg}"' not in main_source:
+        # Whatever the line is called there: `msg` became the catalogue's.
+        if not re.search(r'emit_log\(f"hotkey: \{\w+\}"', main_source) \
+                or not re.search(r'emit_log\(f"click reading: \{\w+\}"',
+                                 main_source):
             bad("main() does not send the hotkey and click status lines through emit_log")
 
         # The real self-test never calls enable(): a stand-in for it leaves a
@@ -12286,6 +13698,454 @@ def _check_a_click_after_the_screen_closed_is_no_pick(app, problems: list) -> No
         patches.restore()
 
 
+def _check_the_overlay_marks_a_moved_pick(app, problems: list) -> None:
+    """The note under the lines and the dashed frame of the first pick, drawn
+    for 2, 3 and 4 cards at 1080p and 4K, in both languages.
+    """
+    from ui.overlay import drawing, looks
+    from wft.i18n import de
+
+    look = {**looks.FIXED["red-green"], "take": "#ffd400", "box": "#201040"}
+    words = ["platinum: 90", "15 ducats", "not mastered yet", "MISSING  ·  COMPLETES SET"]
+    texts = {"en": ("initial selection", "new pick: platinum price")}
+    texts["de"] = tuple(de.TEXTS[key] for key in texts["en"])
+    for size in ((1920, 1080), (3840, 2160)):
+        width, height = size
+        for count in (2, 3, 4):
+            tiles = _OVERLAY_TILES[:count]
+            lines = [words] * count
+            blocks = drawing.info_blocks(width, height, tiles, lines)
+            for language, (old, new) in texts.items():
+                notes = [old, new] + [None] * (count - 2)
+                boxes = drawing.note_blocks(width, height, tiles, blocks, notes)
+                for index, note in enumerate(boxes):
+                    if note is None:
+                        continue
+                    card = tiles[index][2] * width
+                    box, under = note["box"], blocks[index]["box"]
+                    from PySide6.QtGui import QFontMetricsF
+
+                    needed = QFontMetricsF(drawing._font(note["pixels"])) \
+                        .horizontalAdvance(note["text"])
+                    if box.top() <= under.bottom() or box.width() > card + 0.5 \
+                            or box.bottom() > 0.706 * height \
+                            or note["max_width"] / needed < 0.8:
+                        problems.append(f"move {size} {count} {language}: box {box} under "
+                                        f"{under}, text shrunk to {note['max_width'] / needed:.2f}")
+                if count > 2 and boxes[2] is not None:
+                    problems.append(f"move: a card without a note got a box: {boxes}")
+            notes = list(texts["en"]) + [None] * (count - 2)
+            image = _reward_overlay_pixels(size, 1, tiles=tiles, lines=lines, look=look)
+            from PySide6.QtGui import QColor, QImage, QPainter
+
+            moved = QImage(width, height, QImage.Format_ARGB32)
+            moved.fill(QColor(0, 0, 0, 0))
+            painter = QPainter(moved)
+            drawing.draw_rewards(painter, moved.rect(), tiles, 1, None, lines, None, look,
+                                 notes=notes, first=0)
+            painter.end()
+            for index, note in enumerate(drawing.note_blocks(width, height, tiles, blocks,
+                                                             notes)):
+                if note is None:
+                    continue
+                box = note["box"]
+                ground = moved.pixelColor(int(box.center().x()), int(box.top()) + 2)
+                found = {moved.pixelColor(x, y).name()
+                         for x in range(int(box.left()), int(box.right()))
+                         for y in range(int(box.top()), int(box.bottom()))
+                         if moved.pixelColor(x, y).alpha() == 255}
+                if max(abs(a - b) for a, b in zip(
+                        ground.getRgb()[:3], QColor(look["box"]).getRgb()[:3])) > 2 \
+                        or ground.alpha() != 204 or look["take"] not in found:
+                    problems.append(f"move {size} {count}: the note of card {index} has ground "
+                                    f"{ground.name()} and colours {sorted(found)[:5]}")
+                if image.pixelColor(int(box.center().x()), int(box.center().y())).alpha():
+                    problems.append("move: without notes something is drawn there")
+            tx, ty, tw, th = tiles[0]
+            x = int(tx * width) - 1
+            run = [moved.pixelColor(x, y) for y in range(int(ty * height) + 6,
+                                                         int((ty + th) * height) - 6)]
+            on = [c.alpha() > 120 and c.name() == look["frame"] for c in run]
+            changes = sum(a != b for a, b in zip(on, on[1:]))
+            solid = drawing.frame_line(height)
+            wide = sum(moved.pixelColor(column, int(ty * height) + 6 + on.index(True)).alpha() > 120
+                       for column in range(int(tx * width) - 30, int(tx * width))) if any(on) else 0
+            if changes < 6 or not 0 < wide < solid * 0.6:
+                problems.append(f"move {size} {count}: the first card's frame changes "
+                                f"{changes} times, {wide} px wide")
+            above = (int(tx * width), int(ty * height - 0.05 * height))
+            if any(moved.pixelColor(px, py).alpha()
+                   for px in range(above[0], int((tx + tw) * width - 2 * solid), 3)
+                   for py in range(above[1], int(ty * height - solid), 3)):
+                problems.append("move: something is written above the first card")
+
+
+def _check_every_overlay_colour_lands_on_its_part(app, problems: list) -> None:
+    """Six parts, six colours: in the drawing, from the configuration, on the
+    Overlays page and in its preview.
+    """
+    from PySide6.QtGui import QColor
+    from PySide6.QtWidgets import QColorDialog
+
+    from ui import settings_io, theme
+    from ui.overlay import drawing, looks
+    from ui.views.overlays_view import OverlaysView
+    from ui.widgets import overlay_preview
+    from wft import config as config_mod
+
+    own = {"frame": "#ff00ff", "take": "#ffff00", "best": "#00ffff",
+           "lines": "#ffbb66", "box": "#203060", "tick": "#aa0000"}
+    size = (1920, 1080)
+    words = [["MMMM", "MMMM"]] * 4
+
+    def parts(image):
+        """What each part of a drawing with card 1 to take and card 2 picked is."""
+        width, height = size
+        tx, ty, tw, th = _OVERLAY_TILES[1]
+        block = drawing.info_blocks(width, height, _OVERLAY_TILES, words)
+
+        def solid(x0, x1, y0, y1):
+            return {image.pixelColor(x, y).name() for x in range(int(x0), int(x1))
+                    for y in range(int(y0), int(y1))
+                    if image.pixelColor(x, y).alpha() == 255}
+
+        def line(n):
+            b = block[1]
+            return solid(b["box"].left(), b["box"].right(),
+                         b["baselines"][n] - 0.75 * b["pixels"], b["baselines"][n])
+
+        radius = 0.021 * height
+        px, py, pw = (_OVERLAY_TILES[2][0] * width, _OVERLAY_TILES[2][1] * height,
+                      _OVERLAY_TILES[2][2] * width)
+        cx, cy = px + pw - radius * 1.5, py + radius * 1.5
+        ground = image.pixelColor(int(block[1]["box"].left()) + 3,
+                                  int(block[1]["box"].center().y()))
+        ink = solid(cx - radius * 0.14, cx - radius * 0.08,
+                    cy + radius * 0.38, cy + radius * 0.46)
+        return {"frame": image.pixelColor(int(tx * width) - 1, int((ty + 0.1) * height)).name(),
+                "take": solid(tx * width, (tx + tw) * width,
+                              ty * height - 0.04 * height, ty * height - 12),
+                "best": line(0), "lines": line(1), "box": ground,
+                "tick": image.pixelColor(int(cx - radius * 0.75), int(cy)).name(), "ink": ink}
+
+    def check(look, name, ink="#ffffff"):
+        got = parts(_reward_overlay_pixels(size, 1, picked=2, lines=words, look=look,
+                                           ahead=[[0]] * 4))
+        wrong = [part for part in ("frame", "tick") if got[part] != look[part]]
+        wrong += [part for part in ("take", "best", "lines") if look[part] not in got[part]]
+        if max(abs(a - b) for a, b in zip(got["box"].getRgb()[:3],
+                                          QColor(look["box"]).getRgb()[:3])) > 2 \
+                or got["box"].alpha() != 204:
+            wrong.append("box")
+        if ink not in got["ink"]:
+            wrong.append(f"ink {got['ink']}")
+        if wrong:
+            problems.append(f"overlay colours {name}: wrong: {wrong}")
+
+    for name, look in looks.presets().items():
+        check(look, name)
+        if (look["lines"], look["box"]) != ("#d9dde5", "#080a10"):
+            problems.append(f"overlay colours {name}: grey and box are {look}")
+    check(own, "own")
+    check({**own, "tick": "#ffff66"}, "light tick", "#000000")
+    if [drawing.tick_ink(c) for c in ("#3ddc6b", "#56b4e9", "#ffffff", "#ffd400")] \
+            != ["#ffffff", "#ffffff", "#000000", "#000000"]:
+        problems.append("overlay colours: the tick's ink is wrong")
+
+    class _Cfg:
+        def __init__(self, **values):
+            self.values = {f"overlay.{k}": v for k, v in values.items()}
+
+        def get(self, key, default=None):
+            return self.values.get(key, default)
+
+    old = {"frame": "#161925", "take": "#49c532", "best": "#49c532",
+           "lines": "#d9dde5", "box": "#080a10", "tick": "#49c532"}
+    two = {"colours": "custom", "custom_frame": "#161925", "custom_text": "#49c532"}
+    empty = {f"custom_{part}": "" for part in ("take", "best", "lines", "box", "tick")}
+    for extra in ({}, empty):
+        if looks.look_from_config(_Cfg(**two, **extra)) != old:
+            problems.append(f"overlay colours: a config with 2 keys reads as "
+                            f"{looks.look_from_config(_Cfg(**two, **extra))}")
+    keys = {f"custom_{part}": colour for part, colour in own.items()}
+    if looks.look_from_config(_Cfg(colours="custom", custom_text="#49c532", **keys)) != own:
+        problems.append("overlay colours: the six keys are not read")
+    if looks.warnings(own) != {} or looks.warnings({**own, "lines": "#203060"}).get("lines") != "box" \
+            or looks.warnings({**own, "box": "#ffffff"}).get("best") != "box" \
+            or looks.warnings({**own, "best": "#ffb050"}).get("best") != "plain" \
+            or looks.warnings(own, "#eeeeee").get("best") != "page" \
+            or looks.warnings({**own, "take": "#202020"}).get("take") != "light":
+        problems.append(f"overlay colours: warnings are wrong: {looks.warnings(own)}")
+
+    # -- the page and the preview, with a config as a user has it ------------------
+    patches = _Patches()
+    patches.env("XDG_CONFIG_HOME", tempfile.mkdtemp(prefix="wft-colours-cfg-"))
+    previous = (theme.active(), theme.font_size(), app.styleSheet())
+    drawn: list = []
+    real = drawing.draw_rewards
+    page = None
+    try:
+        settings_io.set_value("overlay", "custom_frame", "#161925")
+        settings_io.set_value("overlay", "custom_text", "#49c532")
+        settings_io.set_value("overlay", "colours", "custom")
+        cfg = config_mod.load()
+        if looks.look_from_config(cfg) != old:
+            problems.append(f"overlay colours: over the example config the 2 keys read as "
+                            f"{looks.look_from_config(cfg)}")
+
+        def spy(*args, **kwargs):
+            drawn.append(args[7])
+            real(*args, **kwargs)
+
+        patches.set(drawing, "draw_rewards", spy)
+        page = OverlaysView(cfg, _FakeOverlayClient(), rewards=_IdleRewards())
+        page.resize(1500, 1400)
+        page.show()
+        _settle(app)
+
+        def preview(when):
+            drawn.clear()
+            picture = page.preview.grab().toImage()
+            want = looks.look_from_config(cfg)
+            if not drawn or drawn[-1] != want or page.preview.look != want:
+                problems.append(f"preview {when}: draws {drawn[-1:]}, the config says {want}")
+            return picture
+
+        start = preview("at the start")
+        for name, data in (("red-green", "red-green"), ("Orokin", "Orokin")):
+            page.colours_box.setCurrentIndex(page.colours_box.findData(data))
+            if preview(name) == start:
+                problems.append(f"preview: {name} looks like the custom colours")
+        # Back to the custom colours: the saved ones are still there.
+        page.colours_box.setCurrentIndex(page.colours_box.findData("custom"))
+        fields = {key: edit.text() for key, edit in page.custom_edits.items()}
+        if fields != old or looks.custom_from_config(cfg) != old:
+            problems.append(f"overlays page: Custom after Orokin lost the saved colours: {fields}")
+        if settings_io.lines_with_keys("overlay", ("custom_take", "custom_lines")):
+            problems.append("overlays page: coming back to Custom wrote colours nobody chose")
+        before = preview("after switching to custom")
+        for key, edit in page.custom_edits.items():
+            if key == "frame":
+                edit.setText(own[key])
+                edit.editingFinished.emit()
+            elif key == "take":
+                # Typed: a whole colour shows without leaving the field.
+                edit.setText("")
+                edit.insert(own[key])
+                edit.textEdited.emit(edit.text())
+            else:
+                patches.set(QColorDialog, "getColor",
+                            staticmethod(lambda *_a, c=own[key]: QColor(c)))
+                page.custom_swatches[key].click()
+            now = preview(f"after the {key} field")
+            if now == before or cfg.get(f"overlay.custom_{key}") != own[key]:
+                problems.append(f"preview: the {key} field changed nothing "
+                                f"({cfg.get(f'overlay.custom_{key}')!r})")
+            before = now
+        if page.preview.width() < theme.px(24) or page.preview.height() != round(
+                page.preview.width() * overlay_preview.ASPECT):
+            problems.append(f"preview: {page.preview.size()}")
+        if page.page_hint.text():
+            problems.append("overlays page: the preset hint stands under custom colours")
+        # A preset whose colour the cards of a light theme cannot show.
+        app.setStyleSheet(theme.apply("Light", previous[1]))
+        page.colours_box.setCurrentIndex(page.colours_box.findData("red-green"))
+        if "Rewards page" not in page.page_hint.text() or page.page_hint.isHidden():
+            problems.append("overlays page: no hint for green on the Light theme's cards")
+        page.colours_box.setCurrentIndex(page.colours_box.findData("custom"))
+        if "Rewards page" not in page.custom_hints["best"].text():
+            problems.append(f"overlays page: no hint under the field: "
+                            f"{page.custom_hints['best'].text()!r}")
+        app.setStyleSheet(theme.apply("Orokin", previous[1]))
+        page.colours_box.setCurrentIndex(page.colours_box.findData("red-green"))
+        if page.page_hint.text():
+            problems.append("overlays page: the hint stays on a dark theme")
+
+        # Someone who never set a colour of their own: the first "Custom
+        # colours" starts from the colours in use, here a theme's.
+        page.close()
+        page.deleteLater()
+        _settle(app)
+        patches.env("XDG_CONFIG_HOME", tempfile.mkdtemp(prefix="wft-colours-new-"))
+        settings_io.set_value("overlay", "colours", "Orokin")
+        cfg = config_mod.load()
+        page = OverlaysView(cfg, _FakeOverlayClient(), rewards=_IdleRewards())
+        page.show()
+        _settle(app)
+        page.colours_box.setCurrentIndex(page.colours_box.findData("custom"))
+        orokin = looks.presets()["Orokin"]
+        fields = {key: edit.text() for key, edit in page.custom_edits.items()}
+        if fields != orokin or looks.custom_from_config(cfg) != orokin:
+            problems.append(f"overlays page: the first Custom after Orokin starts with {fields}")
+    finally:
+        theme.apply(previous[0], previous[1])
+        app.setStyleSheet(previous[2])
+        patches.restore()
+        if page is not None:
+            page.close()
+            page.deleteLater()
+        _settle(app)
+
+
+class _IdleRewards:
+    """A reward overlay for a page that shows nothing over a game."""
+
+    last_error = ""
+
+    class _Signal:
+        def connect(self, _slot):
+            pass
+
+    shown = ended = unavailable = _Signal()
+
+    def current_placement(self):
+        return None
+
+    def hide(self):
+        pass
+
+
+def _check_the_best_value_of_a_line_has_the_set_colour(app, problems: list) -> None:
+    """The best platinum, ducats and rarity of a screen take the colour set for
+    the best value of the overlay, not the theme's, on real cards: also with the
+    overlay off, for prices that arrive late, for the next screen, after a
+    change of theme and after a change of the setting.
+    """
+    from ui import theme
+    from ui.views.relic_panel import RelicPanel
+    from ui.workers import reward_lookup
+    from ui.workers.relic_trigger import TriggerResult
+    from wft import config as config_mod
+    from wft.market.reward_prices import (PRICED, WAITING, PriceAnswer,
+                                          RewardPrice)
+    from wft.relic import score as S
+
+    patches = _Patches()
+    patches.env("XDG_CONFIG_HOME", tempfile.mkdtemp(prefix="wft-best-cfg-"))
+    home = pathlib.Path(tempfile.mkdtemp(prefix="wft-best-"))
+    cfg = config_mod.load()
+    cfg.override("paths.data_dir", str(home))
+    own = "#ff00aa"
+    cfg.override("overlay.colours", "custom")
+    cfg.override("overlay.custom_best", own)
+    cfg.override("overlay.rewards", False)
+    previous = (theme.active(), theme.font_size(), app.styleSheet())
+    answers: list = []
+
+    def start(_cfg, press, uniques, on_answer, _on_log):
+        answers.append(lambda *prices: on_answer(
+            PriceAnswer(press, dict(zip(uniques, prices)))))
+        return type("Lookup", (), {"cancel": lambda self: None})()
+
+    def screen(values, clock):
+        """One reading: (ducats, own chance) per card, all of them prime parts."""
+        rewards = [S.Reward(position=i + 1, raw_text=f"Part {i}",
+                            part_unique=f"/Best/{clock}/{i}", name=f"Part {i}",
+                            item_name=f"Item {i}", ducats=ducats,
+                            own_chance=chance, active_relics=1)
+                   for i, (ducats, chance) in enumerate(values)]
+        result = TriggerResult(S.rank(rewards), None, len(rewards))
+        result.read_at = clock
+        return result
+
+    def green():
+        """Per card, which of its lines are drawn in the set colour."""
+        def kind(text):
+            for word in ("platinum", "ducats", "your relics"):
+                if word in text:
+                    return word
+            return text
+
+        return [{kind(label.text())
+                 for label in card.detail_labels + [card.price_label]
+                 if not label.isHidden()
+                 and f"color: {own};" in label.styleSheet()}
+                for card in panel.cards]
+
+    def expect(wanted, when):
+        if green() != wanted:
+            problems.append(f"best line {when}: green are {green()}, not {wanted}")
+
+    panel = None
+    try:
+        patches.set(reward_lookup, "start", start)
+        panel = RelicPanel(cfg)
+        panel.resize(1500, 800)
+        panel.show()
+
+        def read(result):
+            result.prices = {r.part_unique: RewardPrice(WAITING)
+                             for r in result.verdict.rewards}
+            panel.show_result(result)
+            panel._ask_prices(result)
+
+        read(screen([(45, 0.3), (100, 0.2), (15, 0.1), (45, 0.4)], 100.0))
+        expect([set(), {"ducats"}, {"your relics"}, set()], "before the prices")
+        answers[-1](*(RewardPrice(PRICED, p) for p in (10, 3, 5, 10)))
+        expect([{"platinum"}, {"ducats"}, {"your relics"}, {"platinum"}],
+               "after the prices")
+
+        read(screen([(100, 0.1), (15, 0.3), (15, 0.3), (15, 0.3)], 300.0))
+        expect([{"ducats", "your relics"}, set(), set(), set()],
+               "on the next screen")
+
+        # "not mastered yet" stays the theme's green.
+        mastery = next(label for label in panel.cards[1].detail_labels
+                       if "mastered" in label.text())
+        if f"color: {theme.GOOD};" not in mastery.styleSheet():
+            problems.append(f"best line: the mastery line is {mastery.styleSheet()!r}")
+        first = theme.GOOD
+        other = next(name for name in theme.names()
+                     if (theme.apply(name, previous[1]) or True)
+                     and theme.GOOD != first)
+        app.setStyleSheet(theme.apply(other, previous[1]))
+        answers[-1](*(RewardPrice(PRICED, p) for p in (2, 8, 4, 4)))
+        if f"color: {own};" not in panel.cards[1].price_label.styleSheet():
+            problems.append("best line: a price after a theme change is not in "
+                            "the set colour")
+        # A preset, taken at the next filling of the cards.
+        cfg.override("overlay.colours", "blue-orange")
+        own = "#56b4e9"
+        read(screen([(45, 0.3), (100, 0.2), (15, 0.1), (45, 0.4)], 500.0))
+        expect([set(), {"ducats"}, {"your relics"}, set()],
+               "after a change of the setting")
+        answers[-1](*(RewardPrice(PRICED, p) for p in (10, 3, 5, 10)))
+        expect([{"platinum"}, {"ducats"}, {"your relics"}, {"platinum"}],
+               "with a preset after the prices")
+    finally:
+        theme.apply(previous[0], previous[1])
+        app.setStyleSheet(previous[2])
+        if panel is not None:
+            panel.deleteLater()
+        patches.restore()
+
+
+def _check_a_card_deleted_before_its_fade_raises_nothing(app, problems: list) -> None:
+    """The cards fade in one after the other, on timers; a page that is gone
+    before they fire leaves nothing to start.
+    """
+    from PySide6.QtWidgets import QWidget
+    from ui.widgets.reward_card import RewardCard
+
+    before = len(_SLOT_EXCEPTIONS)
+    holder = QWidget()
+    for index in range(3):
+        RewardCard(index + 1, holder).appear(index)
+    holder.deleteLater()
+    _settle(app)
+    _wait(app, lambda: False, 0.5)
+    raised = _SLOT_EXCEPTIONS[before:]
+    if raised:
+        problems.append(f"fade: {len(raised)} exception(s) after the cards were "
+                        f"deleted: {raised[0]}")
+    card = RewardCard(1)
+    card.appear(0)
+    if not _wait(app, lambda: card.graphicsEffect().opacity() == 1.0):
+        problems.append("fade: a card that stays did not fade in")
+    card.deleteLater()
+    _settle(app)
+
+
 def _check_the_reward_prices(app, problems: list) -> None:
     """Platinum prices on the reward screen, from the hotkey to card and overlay.
 
@@ -12311,8 +14171,9 @@ def _check_the_reward_prices(app, problems: list) -> None:
     from wft.capture import window as cap
     from wft.data import db as dbq
     from wft.market import client as market
-    from wft.market.reward_prices import (NO_SELLER, PRICED, PriceAnswer,
-                                          RewardPrice)
+    from ui import theme as _theme
+    from wft.market.reward_prices import (NO_SELLER, PRICED, UNREACHABLE, WAITING,
+                                          PriceAnswer, RewardPrice)
 
     patches = _Patches()
     patches.env("XDG_CONFIG_HOME", tempfile.mkdtemp(prefix="wft-prices-cfg-"))
@@ -12490,19 +14351,19 @@ def _check_the_reward_prices(app, problems: list) -> None:
                f"with {overlay_lines_sent()}")
         # Another overlay's token, a replaced one's waiting lines, and an ended one.
         fake.sent.clear()
-        expect(not overlay.update_lines(token - 1, [["x"]]) and not fake.sent,
+        expect(not overlay.update_lines(token - 1, [["x"]], []) and not fake.sent,
                "the overlay took lines for another token")
         args = {"tiles": _OVERLAY_TILES, "best": 1, "headline": None, "lines": [["a"]] * 4}
         where = cap.Placement(7, 0, 0, 1920, 1080)
         token = overlay.show(args, where, None)
-        expect(overlay.update_lines(token, [["late"]]), "waiting lines were refused")
+        expect(overlay.update_lines(token, [["late"]], []), "waiting lines were refused")
         token = overlay.show(args, where, None)
         shown(token)
         expect("reward_lines" not in [c["cmd"] for c in fake.sent],
                "lines for a replaced overlay reached the next one")
         overlay.hide()
         fake.sent.clear()
-        expect(not overlay.update_lines(token, [["x"]]) and not fake.sent,
+        expect(not overlay.update_lines(token, [["x"]], []) and not fake.sent,
                "an ended overlay took lines")
 
         # -- the helper's side ---------------------------------------------------------
@@ -12582,9 +14443,9 @@ def _check_the_reward_prices(app, problems: list) -> None:
             senders.add(threading.current_thread())
             return {"data": {"sell": [{"platinum": 45}] if "slug_0" in path else []}}
 
-        def watched(card, text):
+        def watched(card, text, *rest):
             painters.add(threading.current_thread())
-            set_price(card, text)
+            set_price(card, text, *rest)
 
         patches.set(market, "_get", get)
         patches.set(market, "_refused_at", None)
@@ -12601,6 +14462,30 @@ def _check_the_reward_prices(app, problems: list) -> None:
                "an answer reached the cards on another thread")
         expect(_wait(app, lambda: not reward_lookup._in_flight),
                "the worker of an answered lookup is still kept")
+
+        # -- a lookup that breaks says so in the log, on this thread -------------------
+        broke: list = []
+        log_threads: set = set()
+        look_up = reward_lookup.look_up
+
+        def heard(line):
+            log_threads.add(threading.current_thread())
+            broke.append(line)
+
+        def broken(*_args, **_kw):
+            raise RuntimeError("the lookup broke")
+
+        panel.log_line.connect(heard)
+        patches.set(reward_lookup, "look_up", broken)
+        read()
+        expect(_wait(app, lambda: "RuntimeError: the lookup broke" in broke),
+               f"a broken lookup logged {broke}")
+        expect(log_threads <= {threading.main_thread()},
+               "the line of a broken lookup reached the log on another thread")
+        expect(_wait(app, lambda: not reward_lookup._in_flight),
+               "the worker of a broken lookup is still kept")
+        panel.log_line.disconnect(heard)
+        patches.set(reward_lookup, "look_up", look_up)
         overlay.hide()
 
         # -- the note on the Ducats page: the date of its own rows ---------------------
@@ -12700,6 +14585,8 @@ def _check_the_reward_prices(app, problems: list) -> None:
         expect([c["cmd"] for c in fake.sent] == ["reward_lines"]
                and fake.sent[0].get("best") == 1,
                f"a late price sent {fake.sent}")
+        expect([0 in card for card in fake.sent[0].get("ahead", [])[:2]] == [False, True],
+               f"the late price did not bring its colour: {fake.sent}")
         expect(len(changes()) == 1 and "Lavos Prime" in changes()[0],
                f"a late price logged {logged}")
 
@@ -12745,6 +14632,130 @@ def _check_the_reward_prices(app, problems: list) -> None:
         old.answer(*dear_second)
         expect(taken() == "1", f"an old answer ranked the next screen: {taken()}")
 
+        # -- the moved recommendation says why ----------------------------------
+        first_note, moved_note = "initial selection", "new pick: platinum price"
+
+        def page_notes():
+            return [None if card.note_label.isHidden() else card.note_label.text()
+                    for card in panel.cards]
+
+        def sent_move():
+            last = next(c for c in reversed(fake.sent) if "lines" in c)
+            return last.get("notes"), last.get("first")
+
+        def three():
+            """Three duplicates level on ducats, so the price alone decides."""
+            result = _trigger_result(["Gauss Prime Blueprint",
+                                      "Lavos Prime Chassis Blueprint",
+                                      "Volt Prime Barrel", "zzz"], 3)
+            for reward in result.verdict.rewards[:3]:
+                reward.owned_count, reward.ducats = 1, 15
+            result.verdict = S.rank(result.verdict.rewards)
+            result.placement = cap.Placement(7, 0, 0, 3840, 2160)
+            clock[0] += 100.0
+            result.read_at = clock[0]
+            result.prices = {f"/Test/{i}": RewardPrice(WAITING) for i in range(3)}
+            return result
+
+        def look_up_three(result):
+            fake.sent.clear()
+            panel._triggered_at = time.time()
+            panel.show_result(result)
+            panel._show_overlay(result)
+            shown(fake.sent[-1]["token"])
+            panel._ask_prices(result)
+
+        def price(*values):
+            lookups[-1].answer(*(RewardPrice(WAITING) if v is None
+                                 else RewardPrice(PRICED, v) for v in values))
+
+        quiet = ([None] * 4, None)
+        moved = ([first_note, moved_note, None, None], 0)
+        stored_prices(10, 90)
+        read(duplicates())
+        expect(sent_move() == quiet and page_notes() == [None] * 4,
+               f"stored prices: {sent_move()}, page {page_notes()}")
+        stored_prices(None, None)
+        look_up_three(three())
+        expect(sent_move() == quiet and page_notes() == [None] * 4,
+               f"the first showing: {sent_move()}, page {page_notes()}")
+        price(10, 90, None)
+        expect(sent_move() == moved and page_notes() == moved[0],
+               f"a jump: {sent_move()}, page {page_notes()}")
+        price(10, 90, 95)
+        again = [first_note, None, moved_note, None]
+        expect(sent_move() == (again, 0) and page_notes() == again,
+               f"a second jump: {sent_move()}, page {page_notes()}")
+        price(99, 90, 95)
+        expect(sent_move() == quiet and page_notes() == [None] * 4 and taken() == "1",
+               f"a jump back: {sent_move()}, page {page_notes()}")
+
+        # The same screen read again keeps what was said.
+        read(duplicates())
+        lookups[-1].answer(*dear_second)
+        same = duplicates()
+        same.placement = cap.Placement(7, 0, 0, 3840, 2160)
+        same.read_at = clock[0] + 1.0
+        stored_prices(10, 90)
+        fake.sent.clear()
+        panel._on_finished(same)
+        shown(fake.sent[-1]["token"])
+        expect(sent_move() == moved and page_notes() == moved[0],
+               f"the same screen again: {sent_move()}, page {page_notes()}")
+        # A new screen starts without it.
+        stored_prices(None, None)
+        read()
+        expect(sent_move() == quiet and page_notes() == [None] * 4,
+               f"the next screen: {sent_move()}, page {page_notes()}")
+
+        # After a choice nothing moves, and what stands stays.
+        read(duplicates())
+        lookups[-1].answer(*dear_second)
+        panel._confirm_pick(0)
+        fake.sent.clear()
+        lookups[-1].answer(RewardPrice(PRICED, 95), RewardPrice(PRICED, 90))
+        expect(sent_move() == moved and page_notes() == moved[0] and taken() == "2",
+               f"after a choice: {sent_move()}, page {page_notes()}")
+
+        # Before the helper confirmed, the note waits with the lines.
+        read(duplicates(), confirm=False)
+        token = fake.sent[-1]["token"]
+        lookups[-1].answer(*dear_second)
+        shown(token)
+        expect(sent_move() == moved, f"before the confirmation: {sent_move()}")
+
+        # The helper takes the note and the first card over, and drops them.
+        line = {"window": {"x": 0, "y": 0, "w": 800, "h": 450}, "tiles": _OVERLAY_TILES}
+        controller.handle({"cmd": "reward_show", "token": 11, **line,
+                           "lines": [["a"]] * 4, "notes": moved[0], "first": 0})
+        expect((window.notes, window.first) == moved,
+               f"reward_show: {(window.notes, window.first)}")
+        controller.handle({"cmd": "reward_lines", "token": 11, "lines": [["a"]] * 4,
+                           "notes": [None] * 4, "first": None})
+        expect((window.notes, window.first) == quiet,
+               f"reward_lines: {(window.notes, window.first)}")
+        controller.handle({"cmd": "reward_lines", "token": 11, "lines": [["a"]] * 4,
+                           "notes": moved[0], "first": 0})
+
+        # It draws them: the box under the lines, the dashes round the first card.
+        def marks_drawn():
+            picture = window.grab().toImage()
+            w, h = window.width(), window.height()
+            blocks = drawing.info_blocks(w, h, _OVERLAY_TILES, window.lines)
+            under = [any(picture.pixelColor(int(b["centre"]), y).alpha() > 0
+                         for y in range(int(b["box"].bottom()) + 3, int(b["box"].bottom()) + 14))
+                     for b in blocks]
+            x, y0, _w, tall = _OVERLAY_TILES[0]
+            column = [picture.pixelColor(int(x * w) - 1, y).alpha() > 120
+                      for y in range(int(y0 * h) + 4, int((y0 + tall) * h) - 4)]
+            return under, any(column) and not all(column)
+
+        window.setGeometry(0, 0, 1920, 1080)
+        controller.handle({"cmd": "reward_lines", "token": 11, "lines": [["a"]] * 4,
+                           "notes": moved[0], "first": 0, "best": 1})
+        expect(marks_drawn() == ([True, True, False, False], True),
+               f"the helper drew {marks_drawn()}")
+
         # Switched off, a stored price has no effect.
         stored_prices(10, 90)
         cfg.override("sources.market_reward_prices", False)
@@ -12761,6 +14772,29 @@ def _check_the_reward_prices(app, problems: list) -> None:
         expect(window.best == 1, f"the helper's frame stayed on {window.best}")
         controller.handle({"cmd": "reward_lines", "token": 8, "lines": [["c"]] * 4})
         expect(window.best == 1, f"lines without best moved the frame: {window.best}")
+
+        # It colours the lines it is told are ahead, and no others.
+        def painted():
+            """Per card of the first two, whether its line has the text colour."""
+            picture = window.grab().toImage()
+            boxes = drawing.info_blocks(1920, 1080, _OVERLAY_TILES, window.lines)
+            return [any(picture.pixelColor(x, y).name() == window.look["best"]
+                        for x in range(int(b["box"].left()), int(b["box"].right()))
+                        for y in range(int(b["box"].top()), int(b["box"].bottom())))
+                    for b in boxes[:2]]
+
+        words = [["MMMM"]] * 4
+        controller.handle(R.show_command({"x": 0, "y": 0, "w": 1920, "h": 1080},
+                                         _OVERLAY_TILES, None, None, words, 9,
+                                         ahead=[[0], [], [], []]))
+        expect(painted() == [True, False], f"reward_show painted {painted()}")
+        controller.handle({"cmd": "reward_lines", "token": 9, "lines": words,
+                           "ahead": [[], [0], [], []]})
+        expect(painted() == [False, True], f"reward_lines painted {painted()}")
+        controller.handle(R.show_command({"x": 0, "y": 0, "w": 1920, "h": 1080},
+                                         _OVERLAY_TILES, None, None, words, 10))
+        expect(painted() == [False, False],
+               f"the next screen kept the last one's colours: {painted()}")
         controller.handle({"cmd": "reward_hide"})
         overlay.hide()
         # The last cards are still fading in, on timers; let them before they go.
@@ -15105,13 +17139,16 @@ def _self_test_builds_a_clock() -> tuple[bool, str]:
                 "assert hasattr(app, 'build_scheduler'), 'main no longer has build_scheduler to watch'; "
                 "app.build_scheduler = lambda *a, **k: open(os.environ['WFT_TEST_MARKER'], 'w').close(); "
                 "sys.exit(app.main(['--self-test']))" % str(root))
-        done = subprocess.run([sys.executable, "-c", code], env=env,
-                              capture_output=True, text=True, timeout=240)
+        # With the fault handler: this start once ended in an abort (exit -6)
+        # with nothing on stderr and could not be made to do it again in 21
+        # tries; the next one says where every thread stood.
+        done = subprocess.run([sys.executable, "-X", "faulthandler", "-c", code],
+                              env=env, capture_output=True, text=True, timeout=240)
         built = os.path.exists(marker)
         if "SELF-TEST OK" not in done.stdout:
             result = (True, f"the self-test did not finish (exit {done.returncode}, "
                             f"stdout {done.stdout.strip()[-60:]!r}, "
-                            f"stderr {done.stderr.strip()[-300:]!r})")
+                            f"stderr {done.stderr.strip()[-3000:]!r})")
         else:
             result = (built, "build_scheduler was called by the self-test" if built else "")
     finally:
@@ -15310,6 +17347,18 @@ def _check_the_update_notice_button_and_switch(app, problems: list) -> None:
         _app2, again = app_mod.build_application(cfg, "Settings")
         if again.update_banner.isHidden() or "99.1" not in again.update_banner.text():
             problems.append("update notice: not shown after a restart")
+        # The portable download names its own file; the normal one does not.
+        from wft import portable as portable_mod
+        if "portable" in again.update_banner.text():
+            problems.append("update notice: names the portable file in a normal installation")
+        real_active = portable_mod.active
+        portable_mod.active = lambda: True
+        try:
+            again.refresh_update_banner()
+            if "<b>portable</b>" not in again.update_banner.text():
+                problems.append(f"update notice, portable: {again.update_banner.text()!r}")
+        finally:
+            portable_mod.active = real_active
         again.close()
     finally:
         fetch_mod.request = real
@@ -15388,6 +17437,18 @@ def _timed(check, *args):
         _CHECK_SECONDS.append((time.monotonic() - began, check.__name__))
 
 
+def _pin_the_game_language() -> None:
+    """Write `game.language = "en"` into the scratch configuration of this run,
+    and nowhere else."""
+    from ui import settings_io
+
+    target = settings_io.target_config_path().resolve()
+    scratch = pathlib.Path(tempfile.gettempdir()).resolve()
+    if scratch not in target.parents or "wft-config-" not in str(target):
+        raise RuntimeError(f"not a scratch configuration: {target}")
+    settings_io.set_value("game", "language", "en")
+
+
 def main() -> int:
     app = QApplication.instance() or QApplication([])
     _quiet()
@@ -15449,6 +17510,13 @@ def main() -> int:
         print(f"{label:22s}: {pressed:4d} control(s) pressed, "
               f"{found} problem(s)")
 
+    # The walk presses every combo box on Settings, the game's language among
+    # them, and what it chose last stays in the scratch configuration. The
+    # checks below are written for an English game; one about another language
+    # sets it itself. English is written out, not "auto": that would ask the
+    # user's own game log, and a test must not depend on what it says.
+    _pin_the_game_language()
+
     # Against a copy, never the real file. This check drives a review, and a
     # review exists to write to a database - an earlier version of it pointed
     # at a real one and left four imports in it that nobody had asked for.
@@ -15488,6 +17556,8 @@ def main() -> int:
     _timed(_check_no_hotkey_is_assumed, problems)
     _timed(_check_the_setup_page_shows_each_state, app, problems)
     _timed(_check_the_download_button_runs_the_shared_update, app, problems)
+    _timed(_check_setup_says_what_a_german_game_lacks, app, problems)
+    _timed(_check_the_pages_use_the_games_names, app, problems)
     _timed(_check_a_key_is_chosen_by_pressing_it, app, problems)
     _timed(_check_the_listener_takes_a_new_key_without_a_restart, app, problems)
     _timed(_check_the_game_log_is_found_in_every_steam_layout, app, problems)
@@ -15504,16 +17574,22 @@ def main() -> int:
     _timed(_check_a_muted_kde_is_said, app, problems)
     _timed(_check_the_reset_buttons_delete_what_they_say, app, problems)
     _timed(_check_the_import_page_follows_a_theme_change, app, problems)
+    _timed(_check_the_import_asks_about_the_whole_inventory, app, problems)
     _timed(_check_the_setup_card_for_the_inventory, app, problems)
     _timed(_check_the_guide_button_opens_what_there_is, app, problems)
+    _timed(_check_the_guide_and_whats_new_follow_the_language, app, problems)
     _timed(_check_the_private_word_check_finds_whole_words, app, problems)
     _timed(_check_the_installer_ends_with_the_start_question, problems)
     _timed(_check_the_installer_puts_the_new_folder_in_place_of_the_old, problems)
     _timed(_check_the_installer_reopens_itself_in_a_terminal, problems)
     _timed(_check_the_installer_and_doctor_speak_to_a_newcomer, problems)
+    _timed(_check_the_installer_speaks_german, problems)
     _timed(_check_the_guide_is_built_from_markdown, problems)
     _timed(_check_the_palette_grid, app, problems)
+    _timed(_check_a_card_deleted_before_its_fade_raises_nothing, app, problems)
     _timed(_check_the_reward_overlay, app, problems)
+    _timed(_check_the_overlay_marks_a_moved_pick, app, problems)
+    _timed(_check_every_overlay_colour_lands_on_its_part, app, problems)
     _timed(_check_click_to_pick, app, problems)
     _timed(_check_one_booking_per_screen, app, problems)
     _timed(_check_own_relic_from_the_log, app, problems)
@@ -15523,6 +17599,7 @@ def main() -> int:
     _timed(_check_the_overlay_says_why_it_ended, app, problems)
     _timed(_check_a_click_after_the_screen_closed_is_no_pick, app, problems)
     _timed(_check_the_reward_prices, app, problems)
+    _timed(_check_the_best_value_of_a_line_has_the_set_colour, app, problems)
     _timed(_check_the_log_files, app, problems)
     _timed(_check_versions_and_the_whats_new_window, app, problems)
     _timed(_check_the_ducat_page_can_be_reordered, config_mod.load(), problems)
@@ -15550,7 +17627,11 @@ def main() -> int:
         (_check_relic_panel_reads_a_screen, ("cfg",)),
         (_check_read_at_reads_the_squad_screen, ("cfg",)),
         (_check_the_reward_layouts_are_read_side_by_side, ("cfg",)),
+        (_check_a_german_reward_screen, ("app", "cfg")),
+        (_check_a_german_inventory_picture, ("app", "cfg")),
         (_check_the_hotkey_keeps_the_last_reward_screen, ("app", "cfg")),
+        (_check_the_setup_card_for_the_program_parts, ("app", "cfg")),
+        (_check_the_installer_sets_up_the_portable_download, ()),
         (_check_kept_reward_pictures, ("app", "cfg")),
         (_check_1080p_reads_the_reward_row_with_the_default_regions, ("cfg",)),
         (_check_1080p_folder_import_reads_as_well_as_4k, ("cfg",)),
@@ -15563,6 +17644,7 @@ def main() -> int:
         (_check_the_collection_marks_mastery, ("app", "cfg")),
         (_check_the_fissure_page_shows_a_board, ("app", "cfg")),
         (_check_settings_tabs_and_quick_missions, ("app", "cfg")),
+        (_check_the_interface_language_is_chosen, ("app", "cfg")),
         (_check_the_recommendation_order_in_settings, ("app", "cfg")),
         (_check_contested_tiles_get_their_own_question, ("app", "cfg")),
         (_check_the_apply_table_can_be_hit, ("app", "cfg")),
@@ -15621,4 +17703,6 @@ if __name__ == "__main__":
     code = main()
     sys.stdout.flush()
     sys.stderr.flush()
+    # `os._exit` runs no exit handler, so the temporary folder goes here.
+    pin_language.own_tmp.remove()
     os._exit(code)

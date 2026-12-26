@@ -20,6 +20,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
+import pin_language  # noqa: E402,F401  the interface in English
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp(prefix="wft-config-")

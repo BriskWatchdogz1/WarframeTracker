@@ -18,7 +18,6 @@ the terminal, so the two cannot disagree.
 """
 from __future__ import annotations
 
-import importlib
 import os
 import platform
 import shutil
@@ -27,7 +26,7 @@ import sys
 from pathlib import Path
 from typing import Callable
 
-from wft import readiness, version
+from wft import portable, readiness, version
 from wft.paths import tilde
 from wft.readiness import input_group_state  # noqa: F401 - re-exported, install.sh's twin
 
@@ -67,49 +66,18 @@ def check_python() -> list[Result]:
 
 
 def check_modules() -> list[Result]:
-    results: list[Result] = []
-    # (module, package named in the message, level when it is missing)
-    wanted = [("PySide6", "pyside6", "FAIL"), ("cv2", "python-opencv", "FAIL"),
-              ("numpy", "python-numpy", "FAIL"), ("rapidfuzz", "python-rapidfuzz", "FAIL"),
-              ("evdev", "python-evdev", "WARN"), ("PIL", "python-pillow", "FAIL"),
-              ("tesserocr", "tesserocr, optional", "INFO")]
-    for module, package, level in wanted:
-        try:
-            loaded = importlib.import_module(module)
-        except Exception as exc:  # noqa: BLE001 - a broken install can raise anything
-            results.append((level, f"module {module}",
-                            f"not importable ({package}): {type(exc).__name__}"))
-            continue
-        results.append(("OK", f"module {module}", str(getattr(loaded, "__version__", "") or "")))
-    return results
+    return readiness.module_parts()
 
 
 def check_tools() -> list[Result]:
-    results: list[Result] = []
-    tesseract = shutil.which("tesseract")
-    if not tesseract:
-        results.append(("FAIL", "tesseract", "not found (package tesseract)"))
-    else:
-        results.append(("OK", "tesseract", tesseract))
-        langs = _run([tesseract, "--list-langs"])
-        if langs is None:
-            results.append(("FAIL", "tesseract eng", "could not run tesseract --list-langs"))
-        elif "eng" in langs.stdout.split():
-            results.append(("OK", "tesseract eng", "language data present"))
-        else:
-            results.append(("FAIL", "tesseract eng", "missing (package tesseract-data-eng)"))
-    for tool, package in (("xdotool", "xdotool"), ("xprop", "xorg-xprop")):
-        path = shutil.which(tool)
-        results.append(("OK", tool, path) if path
-                       else ("WARN", tool, f"not found (package {package})"))
-    path = shutil.which("notify-send")
-    results.append(("OK", "notify-send", path) if path
-                   else ("INFO", "notify-send",
-                         "not found (package libnotify): no desktop notification"))
-    return results
+    return readiness.tool_parts()
 
 
 def check_packages() -> list[Result]:
+    # The portable download brings its packages along; what matters there is
+    # what it borrows from the system.
+    if portable.active():
+        return readiness.library_parts()
     if not shutil.which("pacman"):
         return [("INFO", "packages", "pacman not found, package list not checked")]
     try:
@@ -143,7 +111,8 @@ def check_input() -> list[Result]:
                     "member, but not active yet - log out and back in"),
         "missing": ("WARN", "group input",
                     "not a member; the hotkey cannot read input devices "
-                    "(run ./install.sh, or: sudo usermod -aG input $USER, then log in again)"),
+                    f"(run ./install.sh, or: {readiness.input_group_command('$USER')}, "
+                    "then log in again)"),
     }[state]]
     devices = check.info["devices"]
     if devices is None:
@@ -341,6 +310,33 @@ def _profile_fetch_line(cfg) -> str:
             f"{recent} request(s) in 24 h")
 
 
+def check_language(cfg) -> list[Result]:
+    """The game's language, and what reading it needs when it is not English."""
+    from wft import gamelang
+    from wft.data import localnames
+
+    found = gamelang.current(cfg)
+    results: list[Result] = [("INFO", "game language", found.describe())]
+    if found.code == gamelang.DEFAULT:
+        return results
+    name = gamelang.of(found.code).tesseract
+    problem = gamelang.ocr_problem(found.code)
+    results.append(("FAIL", f"tesseract {name}", problem) if problem else
+                   ("OK", f"tesseract {name}", "language data present"))
+    missing = localnames.missing_text(cfg, found.code)
+    if missing:
+        results.append(("WARN", "game names", missing))
+    else:
+        results.append(("OK", "game names", "downloaded"))
+    return results
+
+
+def check_interface_language(cfg) -> list[Result]:
+    from wft import uilang
+
+    return [("INFO", "interface language", str(uilang.current(cfg)))]
+
+
 def check_logfile(cfg) -> list[Result]:
     from wft import logfile
     return [("INFO", "log file", str(logfile.current_file(cfg)))]
@@ -372,6 +368,8 @@ def _checks() -> list[Result]:
         return results
     for name, fn in (("config", check_config), ("regions", check_regions),
                      ("EE.log", check_ee_log),
+                     ("interface language", check_interface_language),
+                     ("game language", check_language),
                      ("database", check_data), ("inventory", check_inventory),
                      ("game window", check_game),
                      ("notifications", check_notifications),

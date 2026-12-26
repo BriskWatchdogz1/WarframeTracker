@@ -27,6 +27,8 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
+from wft import gamelang
+
 #: The badge area, as fractions of the tile. Starts right of the tick icon:
 #: including the icon costs a wrong reading, and the icon carries no
 #: information the digits do not.
@@ -69,27 +71,44 @@ def strip_rank(name: str) -> tuple[str, int | None]:
 #: Tolerant of OCR losing the brackets, which it does about as often as it
 #: loses them around a rank. The word itself is long and distinctive enough
 #: that a bare trailing "Radiant" is not going to be anything else.
-_REFINEMENT = re.compile(
-    r"[\[\(]?\s*(Intact|Exceptional|Flawless|Radiant)\s*[\]\)]?\s*$",
-    re.IGNORECASE)
+#: The four levels, lowest first: the database's words, and the order of a
+#: language's `refinements`.
+_REFINEMENT_WORDS = ("INTACT", "EXCEPTIONAL", "FLAWLESS", "RADIANT")
 
 
-def strip_refinement(name: str) -> tuple[str, str | None]:
+def _refinement_words(language: str) -> dict[str, str]:
+    """{word as a tile may read: database level}, with the dots and without."""
+    found = {}
+    for word, level in zip(gamelang.of(language).refinements, _REFINEMENT_WORDS):
+        found[word.casefold()] = level
+        found[gamelang.fold(word, language).casefold()] = level
+    return found
+
+
+_REFINEMENT = {
+    code: re.compile(r"[\[\(]?\s*(%s)\s*[\]\)]?\s*$"
+                     % "|".join(_refinement_words(code)), re.IGNORECASE)
+    for code in gamelang.LANGUAGES}
+
+
+def strip_refinement(name: str, language: str = gamelang.DEFAULT
+                     ) -> tuple[str, str | None]:
     """Split "Meso L3 Relic [Radiant]" into ("Meso L3 Relic", "RADIANT").
 
     A relic's refinement is printed on its tile, and it is not decoration: it
     is worth a factor of five on a rare drop. Two refinements of the same relic
     are two tiles with two counts, so reading the name without it both loses
     the odds and makes the second tile look like a duplicate of the first.
+
+    `language` is the game's; the level comes back in the database's word.
     """
-    match = _REFINEMENT.search(name)
+    pattern = _REFINEMENT[gamelang.of(language).code]
+    match = pattern.search(name)
     if not match:
         return name.strip(), None
-    return _REFINEMENT.sub("", name).strip(), match.group(1).upper()
+    return (pattern.sub("", name).strip(),
+            _refinement_words(language)[match.group(1).casefold()])
 
-
-#: The four levels, for the abbreviated form below.
-_REFINEMENT_WORDS = ("INTACT", "EXCEPTIONAL", "FLAWLESS", "RADIANT")
 
 #: Shortest abbreviation accepted for a refinement. Measured against the whole
 #: catalogue: no tracked name - 4073 of them - ends in a word that begins any

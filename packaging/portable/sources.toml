@@ -1,0 +1,559 @@
+# Every version, address and checksum of the portable download. build.py holds none.
+# Each file is checked against its sha256; another file behind the same address stops the build.
+#
+# requirements.lock holds the Python packages with all their hashes; written with
+#   uv pip compile requirements.in --generate-hashes --python-version 3.14 \
+#       --python-platform x86_64-manylinux_2_34 --only-binary :all: --no-header -o requirements.lock
+
+[target]
+arch = "x86_64"
+min_glibc = "2.34"          # the oldest platform tag of the PySide6 wheels
+
+[python]
+version = "3.14.10"
+covers = ["python/bin/*", "python/lib/libpython*"]
+license = "PSF-2.0; bundled C libraries under their own licenses"
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.14.10%2B20261201-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
+sha256 = "5fb0ad8fb10728de5e0edc7d70b816263cbeed6760cea9d0bcd9846fd2039589"
+# Not needed by the program (Tk, IDLE, pip); paths below the python folder, shell patterns.
+remove = [
+    "lib/libtcl*", "lib/tcl*", "lib/tk*", "lib/itcl*", "lib/thread*",
+    "lib/python3.14/tkinter", "lib/python3.14/idlelib", "lib/python3.14/ensurepip",
+    "lib/python3.14/turtledemo", "lib/python3.14/turtle.py",
+    "lib/python3.14/lib-dynload/_tkinter*",
+    # The only user of Berkeley DB 6, which is AGPL-3.0; the program uses no dbm.
+    "lib/python3.14/lib-dynload/_dbm*",
+    "lib/python3.14/site-packages/pip", "lib/python3.14/site-packages/pip-*",
+    "bin/idle*", "bin/pip*",
+]
+
+[wheels]
+lock = "requirements.lock"
+# Plugins of the PySide6 wheel whose Qt library is not in it: they would try the
+# system's Qt, of another build. Paths below site-packages.
+remove = [
+    "PySide6/Qt/plugins/imageformats/libqpdf.so",
+    "PySide6/Qt/plugins/platforminputcontexts/libqtvirtualkeyboardplugin.so",
+]
+
+# Which binaries of runtime/ belong to which part (shell patterns, * also crosses
+# folders). A binary that no part covers stops the build. The bundled libraries
+# (*.libs) are named one by one, so that a new one is noticed.
+[wheels.covers]
+"evdev-binary" = ["python/lib/python3.*/site-packages/evdev/*"]
+"numpy" = ["python/lib/python3.*/site-packages/numpy/*", "python/lib/python3.*/site-packages/numpy.libs/libscipy_openblas64_-*"]
+"opencv-python-headless" = ["python/lib/python3.*/site-packages/cv2/*", "python/lib/python3.*/site-packages/opencv_python_headless.libs/libaom-*", "python/lib/python3.*/site-packages/opencv_python_headless.libs/libavif-*", "python/lib/python3.*/site-packages/opencv_python_headless.libs/libdav1d-*", "python/lib/python3.*/site-packages/opencv_python_headless.libs/libpng16-*", "python/lib/python3.*/site-packages/opencv_python_headless.libs/libvpx-*"]
+"pillow" = ["python/lib/python3.*/site-packages/PIL/*", "python/lib/python3.*/site-packages/pillow.libs/libavif-*", "python/lib/python3.*/site-packages/pillow.libs/libbrotlicommon-*", "python/lib/python3.*/site-packages/pillow.libs/libbrotlidec-*", "python/lib/python3.*/site-packages/pillow.libs/libfreetype-*", "python/lib/python3.*/site-packages/pillow.libs/libharfbuzz-*", "python/lib/python3.*/site-packages/pillow.libs/libjpeg-*", "python/lib/python3.*/site-packages/pillow.libs/liblcms2-*", "python/lib/python3.*/site-packages/pillow.libs/liblzma-*", "python/lib/python3.*/site-packages/pillow.libs/libopenjp2-*", "python/lib/python3.*/site-packages/pillow.libs/libpng16-*", "python/lib/python3.*/site-packages/pillow.libs/libsharpyuv-*", "python/lib/python3.*/site-packages/pillow.libs/libtiff-*", "python/lib/python3.*/site-packages/pillow.libs/libwebp-*", "python/lib/python3.*/site-packages/pillow.libs/libwebpdemux-*", "python/lib/python3.*/site-packages/pillow.libs/libwebpmux-*", "python/lib/python3.*/site-packages/pillow.libs/libXau-*", "python/lib/python3.*/site-packages/pillow.libs/libxcb-*", "python/lib/python3.*/site-packages/pillow.libs/libzstd-*"]
+"RapidFuzz" = ["python/lib/python3.*/site-packages/rapidfuzz/*"]
+# Source of the packages under the LGPL.
+[wheels.source]
+"PySide6_Essentials" = ["https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.12.1-src/pyside-setup-everywhere-src-6.12.1.tar.xz"]
+"shiboken6" = ["https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.12.1-src/pyside-setup-everywhere-src-6.12.1.tar.xz"]
+
+[tesseract]
+version = "5.5.5"
+leptonica = "1.87.0"
+license = "Apache-2.0"
+url = "https://github.com/AlexanderP/tesseract-appimage/releases/download/v5.5.5/tesseract-5.5.5_lept-1.87-x86_64.AppImage"
+sha256 = "544419ef65d061f8ed437317a90ad418199f45e70035d1744d560a32cd1fab21"
+# The license file inside the unpacked AppImage.
+license_file = "usr/share/doc/tesseract-ocr/LICENSE"
+# Built by the maker of the AppImage; the rest of its libraries are Debian's.
+covers = ["tesseract/usr/bin/tesseract", "tesseract/usr/lib/libtesseract.so*"]
+
+[tessdata]
+version = "4.1.0"
+license = "Apache-2.0"
+[[tessdata.files]]
+name = "eng.traineddata"
+url = "https://github.com/tesseract-ocr/tessdata/raw/4.1.0/eng.traineddata"
+sha256 = "daa0c97d651c19fba3b25e81317cd697e9908c8208090c94c3905381c23fc047"
+[[tessdata.files]]
+name = "deu.traineddata"
+url = "https://github.com/tesseract-ocr/tessdata/raw/4.1.0/deu.traineddata"
+sha256 = "896b3b4956503ab9daa10285db330881b2d74b70d889b79262cc534b9ec699a4"
+
+# License texts that the downloads themselves do not carry. The Python packages bring
+# their own (dist-info); they are collected by the build.
+
+[[license]]
+part = "PySide6, shiboken6 and the Qt libraries in their wheels"
+version = "6.12.1"
+license = "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+note = "The programs beside the libraries (designer, linguist and the like) are GPL-3.0-only with the Qt exception; notices for code of others inside Qt are in licenses/qt/"
+covers = ["python/lib/python3.*/site-packages/PySide6/*", "python/lib/python3.*/site-packages/shiboken6/*"]
+source = [
+    "https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtbase-everywhere-src-6.12.1.tar.xz",
+    "https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtdeclarative-everywhere-src-6.12.1.tar.xz",
+    "https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtsvg-everywhere-src-6.12.1.tar.xz",
+    "https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtimageformats-everywhere-src-6.12.1.tar.xz",
+    "https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qttools-everywhere-src-6.12.1.tar.xz",
+    "https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtwayland-everywhere-src-6.12.1.tar.xz",
+    "https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtlottie-everywhere-src-6.12.1.tar.xz",
+    "https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtquicktimeline-everywhere-src-6.12.1.tar.xz",
+    "https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtvirtualkeyboard-everywhere-src-6.12.1.tar.xz",
+    "https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.12.1-src/pyside-setup-everywhere-src-6.12.1.tar.xz",
+]
+[[license.files]]
+name = "LGPL-3.0.txt"
+url = "https://raw.githubusercontent.com/qt/qtbase/v6.12.1/LICENSES/LGPL-3.0-only.txt"
+sha256 = "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768"
+[[license.files]]
+name = "GPL-3.0.txt"
+url = "https://raw.githubusercontent.com/qt/qtbase/v6.12.1/LICENSES/GPL-3.0-only.txt"
+sha256 = "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+[[license.files]]
+name = "Qt-GPL-exception-1.0.txt"
+url = "https://raw.githubusercontent.com/qt/qtbase/v6.12.1/LICENSES/Qt-GPL-exception-1.0.txt"
+sha256 = "40678d338ce53cd93f8b22b281a2ecbcaa3ee65ce60b25ffb0c462b0530846b2"
+
+[[license]]
+part = "C libraries linked into Python"
+version = "as built by python-build-standalone 20261201"
+license = "see each file"
+[[license.files]]
+name = "LICENSE.bzip2.txt"
+url = "https://raw.githubusercontent.com/astral-sh/python-build-standalone/20261201/LICENSE.bzip2.txt"
+sha256 = "1f38bbc7caacafd65169276d759c0d88c991b753b643ce35d0e45ea1971dd441"
+[[license.files]]
+name = "LICENSE.expat.txt"
+url = "https://raw.githubusercontent.com/astral-sh/python-build-standalone/20261201/LICENSE.expat.txt"
+sha256 = "122f2c27000472a201d337b9b31f7eb2b52d091b02857061a8880371612d9534"
+[[license.files]]
+name = "LICENSE.libX11.txt"
+url = "https://raw.githubusercontent.com/astral-sh/python-build-standalone/20261201/LICENSE.libX11.txt"
+sha256 = "2daec087a88e7c9b8082557cdeebad5bbb8155a4137472f0b22e269cd99d0c1e"
+[[license.files]]
+name = "LICENSE.libXau.txt"
+url = "https://raw.githubusercontent.com/astral-sh/python-build-standalone/20261201/LICENSE.libXau.txt"
+sha256 = "56abe29bb1d9806a9e04fa9f80fed2c0f18027594df3f098148d814aef6bddfa"
+[[license.files]]
+name = "LICENSE.libedit.txt"
+url = "https://raw.githubusercontent.com/astral-sh/python-build-standalone/20261201/LICENSE.libedit.txt"
+sha256 = "29cea33c32bbc9785142386377915612a2fa786482c46843383384aded2e09b1"
+[[license.files]]
+name = "LICENSE.libffi.txt"
+url = "https://raw.githubusercontent.com/astral-sh/python-build-standalone/20261201/LICENSE.libffi.txt"
+sha256 = "deaf3a42effb551a5b140fa9afefed183a27f1341c6d1bf430d106a5e6931fc0"
+[[license.files]]
+name = "LICENSE.liblzma.txt"
+url = "https://raw.githubusercontent.com/astral-sh/python-build-standalone/20261201/LICENSE.liblzma.txt"
+sha256 = "9a4062de0a2c388a98cf35a35d348b62fa97c838a71c3c28ee1a2d7d0a565b02"
+[[license.files]]
+name = "LICENSE.libuuid.txt"
+url = "https://raw.githubusercontent.com/astral-sh/python-build-standalone/20261201/LICENSE.libuuid.txt"
+sha256 = "122ee1f7e258f2c3c0e538a75c037684f420454bf3850ddc74ce750bbf5fe86b"
+[[license.files]]
+name = "LICENSE.libxcb.txt"
+url = "https://raw.githubusercontent.com/astral-sh/python-build-standalone/20261201/LICENSE.libxcb.txt"
+sha256 = "c5ffbfeaa501071ceeb97b7de2c0d703fdaa35de01c0fb6cbac1c28453a3e9fd"
+[[license.files]]
+name = "LICENSE.mpdecimal.txt"
+url = "https://raw.githubusercontent.com/astral-sh/python-build-standalone/20261201/LICENSE.mpdecimal.txt"
+sha256 = "669512af7219f58be03a398766d7c9da11a3b3df9d3f05cb74c5ceca25c8da3b"
+[[license.files]]
+name = "LICENSE.ncurses.txt"
+url = "https://raw.githubusercontent.com/astral-sh/python-build-standalone/20261201/LICENSE.ncurses.txt"
+sha256 = "87a4c4442337b8968ef956031c406b74f9cb7149b7ba87311bdaba534816201c"
+[[license.files]]
+name = "LICENSE.openssl-3.txt"
+url = "https://raw.githubusercontent.com/astral-sh/python-build-standalone/20261201/LICENSE.openssl-3.txt"
+sha256 = "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a"
+[[license.files]]
+name = "LICENSE.sqlite.txt"
+url = "https://raw.githubusercontent.com/astral-sh/python-build-standalone/20261201/LICENSE.sqlite.txt"
+sha256 = "38bef3d28b24f145ea293bd3b6eb4b20396982abc8303128fb493986ea5bc719"
+[[license.files]]
+name = "LICENSE.zlib-ng.txt"
+url = "https://raw.githubusercontent.com/astral-sh/python-build-standalone/20261201/LICENSE.zlib-ng.txt"
+sha256 = "6c9f0d975b41afaa34d22f55bb8986ce69e5cb7ad327cb2b28820cd425edf5ee"
+[[license.files]]
+name = "LICENSE.zlib.txt"
+url = "https://raw.githubusercontent.com/astral-sh/python-build-standalone/20261201/LICENSE.zlib.txt"
+sha256 = "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2"
+[[license.files]]
+name = "LICENSE.zstd.txt"
+url = "https://raw.githubusercontent.com/astral-sh/python-build-standalone/20261201/LICENSE.zstd.txt"
+sha256 = "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
+
+[[license]]
+part = "leptonica"
+version = "1.87.0"
+license = "BSD-2-Clause"
+note = "Built by the maker of the AppImage; the version is the one the bundled tesseract reports"
+covers = ["tesseract/usr/lib/libleptonica.so*"]
+[[license.files]]
+name = "leptonica.txt"
+url = "https://raw.githubusercontent.com/DanBloomberg/leptonica/1.87.0/leptonica-license.txt"
+sha256 = "87829abb5bbb00b55a107365da89e9a33f86c4250169e5a1e5588505be7d5806"
+
+[[license]]
+part = "ICU (libicudata, libicui18n, libicuuc in the PySide6 package)"
+version = "73.2"
+license = "Unicode-DFS-2016"
+covers = ["python/lib/python3.*/site-packages/PySide6/Qt/lib/libicu*"]
+[[license.files]]
+name = "ICU-LICENSE.txt"
+url = "https://raw.githubusercontent.com/unicode-org/icu/release-73-2/icu4c/LICENSE"
+sha256 = "f3005e195ff74d8812cc1f182a1c446fab678d70a10e3dada497585befee5416"
+
+[[license]]
+part = "FFmpeg (libavcodec, libavformat, libavutil, libswresample, libswscale in the OpenCV package)"
+version = "9.0.2"
+license = "LGPL-2.1-or-later"
+note = "Built without its GPL parts, with OpenSSL 1.1.1w linked in"
+covers = ["python/lib/python3.*/site-packages/opencv_python_headless.libs/libavcodec-*", "python/lib/python3.*/site-packages/opencv_python_headless.libs/libavformat-*", "python/lib/python3.*/site-packages/opencv_python_headless.libs/libavutil-*", "python/lib/python3.*/site-packages/opencv_python_headless.libs/libswresample-*", "python/lib/python3.*/site-packages/opencv_python_headless.libs/libswscale-*"]
+source = [
+    "https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz",
+    "https://github.com/openssl/openssl/releases/download/OpenSSL_1_1_1w/openssl-1.1.1w.tar.gz",
+    # The scripts that build it.
+    "https://github.com/opencv/opencv-python/tree/95",
+]
+[[license.files]]
+name = "FFmpeg-LICENSE.md"
+url = "https://raw.githubusercontent.com/FFmpeg/FFmpeg/n9.0.2/LICENSE.md"
+sha256 = "2e1d16c72fd74e12063776371da757322f8b77589386532f4fd8634bde7de1af"
+[[license.files]]
+name = "FFmpeg-COPYING.LGPLv2.1.txt"
+url = "https://raw.githubusercontent.com/FFmpeg/FFmpeg/n9.0.2/COPYING.LGPLv2.1"
+sha256 = "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30"
+[[license.files]]
+name = "FFmpeg-COPYING.LGPLv3.txt"
+url = "https://raw.githubusercontent.com/FFmpeg/FFmpeg/n9.0.2/COPYING.LGPLv3"
+sha256 = "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768"
+[[license.files]]
+name = "GPL-3.0.txt"
+url = "https://raw.githubusercontent.com/qt/qtbase/v6.12.1/LICENSES/GPL-3.0-only.txt"
+sha256 = "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+
+[[license]]
+part = "OpenBLAS (in the OpenCV package)"
+version = "0.3.15"
+license = "BSD-3-Clause"
+covers = ["python/lib/python3.*/site-packages/opencv_python_headless.libs/libopenblasp-r0-*"]
+[[license.files]]
+name = "OpenBLAS-LICENSE.txt"
+url = "https://raw.githubusercontent.com/OpenMathLib/OpenBLAS/v0.3.15/LICENSE"
+sha256 = "190b5a9c8d9723fe958ad33916bd7346d96fab3c5ea90832bb02d854f620fcff"
+
+[[license]]
+part = "GCC runtime in the OpenCV package (libgfortran, libquadmath)"
+version = "8.5.0-30.el8_10.alma.1"
+license = "libgfortran: GPL-3.0-or-later WITH GCC-exception-3.1; libquadmath: LGPL-2.1-or-later"
+covers = ["python/lib/python3.*/site-packages/opencv_python_headless.libs/libgfortran-*", "python/lib/python3.*/site-packages/opencv_python_headless.libs/libquadmath-*"]
+source = ["https://vault.almalinux.org/8.10/BaseOS/Source/Packages/gcc-8.5.0-30.el8_10.alma.1.src.rpm"]
+[[license.files]]
+name = "libquadmath-COPYING.LIB"
+url = "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-8.5.0/libquadmath/COPYING.LIB"
+sha256 = "32434afcc8666ba060e111d715bfdb6c2d5dd8a35fa4d3ab8ad67d8f850d2f2b"
+[[license.files]]
+name = "GPL-3.0.txt"
+url = "https://raw.githubusercontent.com/qt/qtbase/v6.12.1/LICENSES/GPL-3.0-only.txt"
+sha256 = "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+[[license.files]]
+name = "gcc-COPYING.RUNTIME.txt"
+url = "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-14.2.0/COPYING.RUNTIME"
+sha256 = "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74"
+[[license.files]]
+name = "LGPL-3.0.txt"
+url = "https://raw.githubusercontent.com/qt/qtbase/v6.12.1/LICENSES/LGPL-3.0-only.txt"
+sha256 = "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768"
+
+# Code of others inside Qt and PySide6: the notices are read from the source
+# archives of exactly these versions (each qt_attribution.json and its texts).
+[[qt_source]]
+name = "qtbase"
+url = "https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtbase-everywhere-src-6.12.1.tar.xz"
+sha256 = "cd837bb9fd631e20439a04eaa0c2f252f19ad92fdf5adf10229d0fbc2fab2d53"
+[[qt_source]]
+name = "qtdeclarative"
+url = "https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtdeclarative-everywhere-src-6.12.1.tar.xz"
+sha256 = "91853e52d7ba958bfd85ea46b5efcf4a3b28b02e7bcd0e7c97a7b797ed6d1ecc"
+[[qt_source]]
+name = "qtsvg"
+url = "https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtsvg-everywhere-src-6.12.1.tar.xz"
+sha256 = "6a7157a9a0556a129ae6582c7fbe57a0d6c0b83083cfcbd38d5d4a93b30c46e1"
+[[qt_source]]
+name = "qtimageformats"
+url = "https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtimageformats-everywhere-src-6.12.1.tar.xz"
+sha256 = "20a40732228cf0734c5b2335d4a816c1cab97dcdcc6d13073c0b1065e1c6c608"
+[[qt_source]]
+name = "qttools"
+url = "https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qttools-everywhere-src-6.12.1.tar.xz"
+sha256 = "0d3d1a7eba32d1477f36211fb527c2c75f60cb10f3ddc41fdb804fd94147b640"
+[[qt_source]]
+name = "qtwayland"
+url = "https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtwayland-everywhere-src-6.12.1.tar.xz"
+sha256 = "226cafcfd3b8c009f178d157d0772f902f6ee693ee39d219aba50eef0473c143"
+[[qt_source]]
+name = "qtlottie"
+url = "https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtlottie-everywhere-src-6.12.1.tar.xz"
+sha256 = "90e63b85d853be7a46c05cd46bef6ed21e452aa0de77f509fe372cb165a16d34"
+[[qt_source]]
+name = "qtquicktimeline"
+url = "https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtquicktimeline-everywhere-src-6.12.1.tar.xz"
+sha256 = "2dea872fa020f7f0b12a340127c88108cff00439e54f6bfe61853507e8f01617"
+[[qt_source]]
+name = "qtvirtualkeyboard"
+url = "https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtvirtualkeyboard-everywhere-src-6.12.1.tar.xz"
+sha256 = "cafb30cf36bc67c486911da05f04ddc8f2e2965540999078aeff7ed809d1803c"
+[[qt_source]]
+name = "pyside-setup"
+url = "https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.12.1-src/pyside-setup-everywhere-src-6.12.1.tar.xz"
+sha256 = "0aa1cc6fccad1a3d326c01a793597d2c7cc9c81a9da2c2dd37e5d0bab04f2300"
+
+# The libraries of the tesseract AppImage that are Debian 13's own files. Each build
+# ID below was compared with the file in the Debian package named; the build stops
+# when the AppImage holds another one. The license text is that package's copyright
+# file, the full texts it points to are from Debian's base-files.
+
+[common_licenses]
+url = "https://snapshot.debian.org/archive/debian/20261226T000000Z/pool/main/b/base-files/base-files_13.8+deb13u8_amd64.deb"
+sha256 = "f5a0546098f38bad5843380521781fe7214e5a283d3bed63f79c505545f262af"
+folder = "usr/share/common-licenses"
+names = ["Apache-2.0", "GPL-2", "GPL-3", "LGPL-2", "LGPL-2.1", "LGPL-3"]
+
+[[debian]]
+part = "glibc (libc, libm, ld-linux)"
+version = "2.41-12+deb13u5"
+license = "LGPL-2.1-or-later"
+url = "https://snapshot.debian.org/archive/debian/20261226T000000Z/pool/main/g/glibc/libc6_2.41-12+deb13u5_amd64.deb"
+sha256 = "b59b0625cd1a791375d40dab23a4d5d3d0641e3d0a773501becdc3725b7f99cf"
+copyright = "usr/share/doc/libc6/copyright"
+source = ["https://snapshot.debian.org/package/glibc/2.41-12+deb13u5/"]
+common = ["LGPL-2.1", "LGPL-3", "GPL-2", "GPL-3"]
+[debian.libraries]
+"usr/lib/libc.so.6" = "93f70d1a8ae34f8e63c223f1500327fbd717f871"
+"usr/lib/libm.so.6" = "befc0308f899f79b901d4e738992787368cf70f7"
+"ld-linux-x86-64.so.2" = "f8cba873b4b012040a77161991425f66a8b2e700"
+
+[[debian]]
+part = "GCC runtime (libgcc_s, libstdc++, libgomp)"
+version = "14.2.0-19"
+license = "GPL-3.0-or-later WITH GCC-exception-3.1"
+url = "https://snapshot.debian.org/archive/debian/20261226T000000Z/pool/main/g/gcc-14/gcc-14-base_14.2.0-19_amd64.deb"
+sha256 = "5b6825de4263824b78c4c51f6476414f3b4e89c2ab63e81dc8b9b5501e867cf6"
+copyright = "usr/share/doc/gcc-14-base/copyright"
+source = ["https://snapshot.debian.org/package/gcc-14/14.2.0-19/"]
+common = ["GPL-3"]
+[debian.libraries]
+"usr/lib/libgcc_s.so.1" = "12eddb764a9c4e3c9ad99b3e645cbd206521af07"
+"usr/lib/libgomp.so.1" = "abac9c46bfe169c31d97018db81b5386bdf38a17"
+"usr/lib/libstdc++.so.6" = "133b71e0013695cc7832680a74edb51008c4fc4c"
+
+[[debian]]
+part = "libacl"
+version = "2.3.2-2+b1"
+license = "LGPL-2.0-or-later"
+url = "https://snapshot.debian.org/archive/debian/20261226T000000Z/pool/main/a/acl/libacl1_2.3.2-2+b1_amd64.deb"
+sha256 = "08074f01e384bc07c0c2d79a58cf4a6523f71cf75d1808101c79617656c9a39d"
+copyright = "usr/share/doc/libacl1/copyright"
+source = ["https://snapshot.debian.org/package/acl/2.3.2-2/"]
+common = ["LGPL-2", "LGPL-3", "GPL-3"]
+[debian.libraries]
+"usr/lib/libacl.so.1" = "2de31bb0cc5f8c4d2366e54da43481d43b9236ea"
+
+[[debian]]
+part = "nettle"
+version = "3.10.1-1"
+license = "LGPL-3.0-or-later OR GPL-2.0-or-later"
+url = "https://snapshot.debian.org/archive/debian/20261226T000000Z/pool/main/n/nettle/libnettle8t64_3.10.1-1_amd64.deb"
+sha256 = "1b03d4a9cd9c8143ba50fe6396f36937e901a317d492d179f4596862c1731cfe"
+copyright = "usr/share/doc/libnettle8t64/copyright"
+source = ["https://snapshot.debian.org/package/nettle/3.10.1-1/"]
+common = ["LGPL-3", "GPL-3", "GPL-2"]
+[debian.libraries]
+"usr/lib/libnettle.so.8" = "d2b54dceb72e68039814fd0940dded29077d3356"
+
+[[debian]]
+part = "jbigkit (libjbig)"
+version = "2.1-6.1+b2"
+license = "GPL-2.0-or-later"
+url = "https://snapshot.debian.org/archive/debian/20261226T000000Z/pool/main/j/jbigkit/libjbig0_2.1-6.1+b2_amd64.deb"
+sha256 = "95cbc44561651e1b3385454df08e8f2efe84498f6963a85259be2cc2fe798709"
+copyright = "usr/share/doc/libjbig0/copyright"
+source = ["https://snapshot.debian.org/package/jbigkit/2.1-6.1/"]
+common = ["GPL-2", "GPL-3"]
+[debian.libraries]
+"usr/lib/libjbig.so.0" = "855007a2495f78ebc94f192faa01dd74d1847df1"
+
+[[debian]]
+part = "bzip2 (libbz2)"
+version = "1.0.8-6"
+license = "bzip2-1.0.6"
+url = "https://snapshot.debian.org/archive/debian/20261226T000000Z/pool/main/b/bzip2/libbz2-1.0_1.0.8-6_amd64.deb"
+sha256 = "cba4cda04244b5e481bb15524bc3c983a7d1b6f330013b9b381706a2fcb65310"
+copyright = "usr/share/doc/libbz2-1.0/copyright"
+source = ["https://snapshot.debian.org/package/bzip2/1.0.8-6/"]
+[debian.libraries]
+"usr/lib/libbz2.so.1.0" = "d8644a50f895eb58ba6c98b0134360fe8e888563"
+
+[[debian]]
+part = "giflib"
+version = "5.2.2-1+deb13u1"
+license = "MIT"
+url = "https://snapshot.debian.org/archive/debian/20261226T000000Z/pool/main/g/giflib/libgif7_5.2.2-1+deb13u1_amd64.deb"
+sha256 = "619328ccf9ad6c621298f9daf5e695ff50e993a6d45dd0d7f6217e1bd2d1c4ce"
+copyright = "usr/share/doc/libgif7/copyright"
+source = ["https://snapshot.debian.org/package/giflib/5.2.2-1+deb13u1/"]
+[debian.libraries]
+"usr/lib/libgif.so.7" = "c8942e118c4524abc08f7256ed0a16111f57228e"
+
+[[debian]]
+part = "LERC"
+version = "4.0.0+ds-5"
+license = "Apache-2.0"
+url = "https://snapshot.debian.org/archive/debian/20261226T000000Z/pool/main/l/lerc/liblerc4_4.0.0+ds-5_amd64.deb"
+sha256 = "2e0c13c0ddbde12968c2c713c2e0474a5b78e90d5216031256a725e8c76aa31c"
+copyright = "usr/share/doc/liblerc4/copyright"
+source = ["https://snapshot.debian.org/package/lerc/4.0.0+ds-5/"]
+common = ["Apache-2.0"]
+[debian.libraries]
+"usr/lib/libLerc.so.4" = "22223f40ffa678871d4099bea853de7bc79ace86"
+
+[[debian]]
+part = "libarchive"
+version = "3.7.4-4+deb13u1"
+license = "BSD-2-Clause"
+url = "https://snapshot.debian.org/archive/debian/20261226T000000Z/pool/main/liba/libarchive/libarchive13t64_3.7.4-4+deb13u1_amd64.deb"
+sha256 = "12e06195a899e8db371803ed70111fc7302573d3ed84e967d3d48ef2d543ace8"
+copyright = "usr/share/doc/libarchive13t64/copyright"
+source = ["https://snapshot.debian.org/package/libarchive/3.7.4-4+deb13u1/"]
+[debian.libraries]
+"usr/lib/libarchive.so.13" = "b60e764519d4be2e9a1e40ff17d18d81f6afa737"
+
+[[debian]]
+part = "libdeflate"
+version = "1.23-2"
+license = "MIT"
+url = "https://snapshot.debian.org/archive/debian/20261226T000000Z/pool/main/libd/libdeflate/libdeflate0_1.23-2_amd64.deb"
+sha256 = "5fe37fb79d53f5c91da6ba3ac4c1a8453e1f2b1ff0e0ea45189c5338bbfdbf82"
+copyright = "usr/share/doc/libdeflate0/copyright"
+source = ["https://snapshot.debian.org/package/libdeflate/1.23-2/"]
+[debian.libraries]
+"usr/lib/libdeflate.so.0" = "3a76fb69997f5b80f3375f5d483a0eafdf1f3a27"
+
+[[debian]]
+part = "libjpeg-turbo"
+version = "1:2.1.5-4"
+license = "IJG AND BSD-3-Clause AND Zlib"
+url = "https://snapshot.debian.org/archive/debian/20261226T000000Z/pool/main/libj/libjpeg-turbo/libjpeg62-turbo_2.1.5-4_amd64.deb"
+sha256 = "5504299ad0e3c0a9ca9f962a68a650a040db52f9f416a109e74df48d55601d3f"
+copyright = "usr/share/doc/libjpeg62-turbo/copyright"
+source = ["https://snapshot.debian.org/package/libjpeg-turbo/1:2.1.5-4/"]
+[debian.libraries]
+"usr/lib/libjpeg.so.62" = "28e3506b7306d5f550c818b9eb1f458115256af2"
+
+[[debian]]
+part = "liblzma (XZ Utils)"
+version = "5.8.1-1+deb13u2"
+license = "0BSD"
+url = "https://snapshot.debian.org/archive/debian-security/20261226T000000Z/pool/updates/main/x/xz-utils/liblzma5_5.8.1-1+deb13u2_amd64.deb"
+sha256 = "b38acab30f295bf1066a6632e31cbd0a1980f2924b38040cda131d5dea5384ec"
+copyright = "usr/share/doc/liblzma5/copyright"
+source = ["https://snapshot.debian.org/package/xz-utils/5.8.1-1+deb13u2/"]
+[debian.libraries]
+"usr/lib/liblzma.so.5" = "4620acdd4ad2c81ca738885b8e0e41e2befc7180"
+
+[[debian]]
+part = "libpng"
+version = "1.6.48-1+deb13u6"
+license = "libpng-2.0"
+url = "https://snapshot.debian.org/archive/debian-security/20261226T000000Z/pool/updates/main/libp/libpng1.6/libpng16-16t64_1.6.48-1+deb13u6_amd64.deb"
+sha256 = "0f8034d1c2547760430c81e8d87e5d6acd533a3493c80cf76dbecd0343b6773c"
+copyright = "usr/share/doc/libpng16-16t64/copyright"
+source = ["https://snapshot.debian.org/package/libpng1.6/1.6.48-1+deb13u6/"]
+[debian.libraries]
+"usr/lib/libpng16.so.16" = "ca12f7cfc206146a0fb640878b6baa0740bf613b"
+
+[[debian]]
+part = "libtiff"
+version = "4.7.0-3+deb13u3"
+license = "libtiff"
+url = "https://snapshot.debian.org/archive/debian-security/20261226T000000Z/pool/updates/main/t/tiff/libtiff6_4.7.0-3+deb13u3_amd64.deb"
+sha256 = "6bb2038f36817ae1ee6d33df03917b21835dcc2e0f3e3e80a71390e83c171173"
+copyright = "usr/share/doc/libtiff6/copyright"
+source = ["https://snapshot.debian.org/package/tiff/4.7.0-3+deb13u3/"]
+[debian.libraries]
+"usr/lib/libtiff.so.6" = "b91fe37897c9409e7d914231b5abee092f973395"
+
+[[debian]]
+part = "libwebp (libwebp, libwebpmux, libsharpyuv)"
+version = "1.5.0-0.1"
+license = "BSD-3-Clause"
+url = "https://snapshot.debian.org/archive/debian/20261226T000000Z/pool/main/libw/libwebp/libwebp7_1.5.0-0.1_amd64.deb"
+sha256 = "c749744b04abdd1426b0c7718e516362c03a557c5151662092d6d4f2cef6e7c1"
+copyright = "usr/share/doc/libwebp7/copyright"
+source = ["https://snapshot.debian.org/package/libwebp/1.5.0-0.1/"]
+[debian.libraries]
+"usr/lib/libwebp.so.7" = "4f916078401de92f38cd34e375399dff267202d1"
+"usr/lib/libsharpyuv.so.0" = "c3a9f8bd25f40c67d559ea7691f32041599066a7"
+"usr/lib/libwebpmux.so.3" = "1fe3cac306ccb97487315d11a6ae0c58781e52aa"
+
+[[debian]]
+part = "libxml2"
+version = "2.12.7+dfsg+really2.9.14-2.1+deb13u3"
+license = "MIT"
+url = "https://snapshot.debian.org/archive/debian/20261226T000000Z/pool/main/libx/libxml2/libxml2_2.12.7+dfsg+really2.9.14-2.1+deb13u3_amd64.deb"
+sha256 = "e0c6b63ce4602a036a526f60fe5e6c1586710688058d98fc1001b9b3147b7efd"
+copyright = "usr/share/doc/libxml2/copyright"
+source = ["https://snapshot.debian.org/package/libxml2/2.12.7+dfsg+really2.9.14-2.1+deb13u3/"]
+note = "Debian calls it 2.12.7+dfsg+really2.9.14: the code is libxml2 2.9.14"
+[debian.libraries]
+"usr/lib/libxml2.so.2" = "d6fd4f033c347ba92301823a2ac408eb4c553250"
+
+[[debian]]
+part = "lz4"
+version = "1.10.0-4"
+license = "BSD-2-Clause"
+url = "https://snapshot.debian.org/archive/debian/20261226T000000Z/pool/main/l/lz4/liblz4-1_1.10.0-4_amd64.deb"
+sha256 = "c31ec4c7c82755a38b2f3fe066fc0c5518cc91a601a268fbcd19bdacb1f22e1e"
+copyright = "usr/share/doc/liblz4-1/copyright"
+source = ["https://snapshot.debian.org/package/lz4/1.10.0-4/"]
+[debian.libraries]
+"usr/lib/liblz4.so.1" = "836f870ca6da7922867044b6756cc399597d93a2"
+
+[[debian]]
+part = "openjpeg"
+version = "2.5.3-2.1~deb13u2"
+license = "BSD-2-Clause"
+url = "https://snapshot.debian.org/archive/debian-security/20261226T000000Z/pool/updates/main/o/openjpeg2/libopenjp2-7_2.5.3-2.1~deb13u2_amd64.deb"
+sha256 = "7ddf6360e8845853ba3c9cfaefc2ad6b92b2627eb8564a257f5f2a4c857f8748"
+copyright = "usr/share/doc/libopenjp2-7/copyright"
+source = ["https://snapshot.debian.org/package/openjpeg2/2.5.3-2.1~deb13u2/"]
+[debian.libraries]
+"usr/lib/libopenjp2.so.7" = "8b8200bd8ae0e9a81a2ab6ba3de218dac3d525dd"
+
+[[debian]]
+part = "xxHash"
+version = "0.8.3-2"
+license = "BSD-2-Clause"
+url = "https://snapshot.debian.org/archive/debian/20261226T000000Z/pool/main/x/xxhash/libxxhash0_0.8.3-2_amd64.deb"
+sha256 = "81da7064d56fc044f5db4bb3c1e80ff50a4986dcbbf80d958eeca565b44c157f"
+copyright = "usr/share/doc/libxxhash0/copyright"
+source = ["https://snapshot.debian.org/package/xxhash/0.8.3-2/"]
+[debian.libraries]
+"usr/lib/libxxhash.so.0" = "78ff384e489ad78910a10ea1f877c3acc02391e2"
+
+[[debian]]
+part = "zlib"
+version = "1:1.3.dfsg+really1.3.1-1+deb13u1"
+license = "Zlib"
+url = "https://snapshot.debian.org/archive/debian-security/20261226T000000Z/pool/updates/main/z/zlib/zlib1g_1.3.dfsg+really1.3.1-1+deb13u1_amd64.deb"
+sha256 = "8c27c342230503b73dfde629642c3b352e87b554e06d60cf58772f236a305ceb"
+copyright = "usr/share/doc/zlib1g/copyright"
+source = ["https://snapshot.debian.org/package/zlib/1:1.3.dfsg+really1.3.1-1+deb13u1/"]
+[debian.libraries]
+"usr/lib/libz.so.1" = "6452778befa48d7ee191be6621732553eca414be"
+
+[[debian]]
+part = "zstd"
+version = "1.5.7+dfsg-1+deb13u1"
+license = "BSD-3-Clause OR GPL-2.0-only"
+url = "https://snapshot.debian.org/archive/debian-security/20261226T000000Z/pool/updates/main/libz/libzstd/libzstd1_1.5.7+dfsg-1+deb13u1_amd64.deb"
+sha256 = "23a6f8a774d5dceda5f759b4ecdcdd652dfbefbf8271912e6a7ab0ee3250dc75"
+copyright = "usr/share/doc/libzstd1/copyright"
+source = ["https://snapshot.debian.org/package/libzstd/1.5.7+dfsg-1+deb13u1/"]
+common = ["GPL-2"]
+[debian.libraries]
+"usr/lib/libzstd.so.1" = "04e890a6ff293181eef1d8ec42dae3baa7fbf9cd"

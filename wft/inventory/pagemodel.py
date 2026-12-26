@@ -39,6 +39,8 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
+from wft.i18n import figure, msg
+
 #: Columns in the inventory grid. A property of the game.
 COLUMNS = 6
 
@@ -372,8 +374,8 @@ def build(words: list[Word], notes: list[str] | None = None,
             if near[0] > 0 and near[2] >= score - COLUMN_SCORE_SLACK:
                 pitch, phase, score = near
     if pitch <= 0 or score < 0.35:
-        notes.append(f"column fit too weak (score {score:.2f}) — "
-                     f"is this an inventory recording?")
+        notes.append(msg("column fit too weak (score {score}) — is this an "
+                         "inventory recording?", score=figure(score, ".2f")))
         return None
 
     # The fit gives the phase modulo the pitch; which multiple is column zero is
@@ -401,7 +403,7 @@ def build(words: list[Word], notes: list[str] | None = None,
     row_centres, row_counts = _histogram_peaks(virtual, BIN_WIDTH)
     populated = row_centres[row_counts >= MIN_WORDS_PER_ROW]
     if populated.size < 4:
-        notes.append("too few populated rows to estimate the row pitch")
+        notes.append(msg("too few populated rows to estimate the row pitch"))
         return None
 
     # The row pitch is NOT the smallest recurring gap. A wrapped name puts a
@@ -415,7 +417,8 @@ def build(words: list[Word], notes: list[str] | None = None,
     row_pitch, row_phase, row_score = _best_periodic_fit(
         virtual, 0, (pitch * 0.8, pitch * 1.6))
     if row_pitch <= 0 or row_score < 0.25:
-        notes.append(f"row fit weak (score {row_score:.2f})")
+        notes.append(msg("row fit weak (score {score})",
+                         score=figure(row_score, ".2f")))
         if row_pitch <= 0:
             return None
 

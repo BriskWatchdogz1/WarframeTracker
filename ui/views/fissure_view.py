@@ -33,6 +33,7 @@ from ui.widgets.tables import (
 )
 from ui.workers.task import TaskWorker
 from wft.data import db as dbq
+from wft.i18n import shown, t, Text, tn
 from wft.world import fissures as fissures_mod
 
 #: Eras in the order the game lists them. Omnia is deliberately absent: it is
@@ -86,8 +87,9 @@ def wait_for_fetches(ms_each: int = 5000) -> None:
 
 def _remaining(minutes: int) -> str:
     if minutes >= 60:
-        return f"{minutes // 60} h {minutes % 60:02d}"
-    return f"{minutes} min"
+        return t("{hours} h {minutes}", hours=minutes // 60,
+                 minutes=f"{minutes % 60:02d}")
+    return t("{minutes} min", minutes=minutes)
 
 
 class FissureView(QWidget):
@@ -100,6 +102,7 @@ class FissureView(QWidget):
         dbq.assert_usable(self.conn)
         self.fissures: list = []
         self.error: str | None = None
+        self._reason = None  # why the last request failed, translatable
         #: Whether the board has answered at all. Without it, an answer of
         #: "nothing is open" was displayed as "still loading" and the page sat
         #: there saying it forever.
@@ -125,13 +128,13 @@ class FissureView(QWidget):
         outer.setContentsMargins(*theme.page_margins())
         outer.setSpacing(theme.px(0.55))
 
-        title = QLabel("Fissures")
+        title = QLabel(t("Fissures"))
         title.setObjectName("ViewTitle")
         outer.addWidget(title)
 
-        subtitle = QLabel(
+        subtitle = QLabel(t(
             "What is open right now, and which relic on your shelf is worth "
-            "taking into it.")
+            "taking into it."))
         subtitle.setObjectName("ViewSubtitle")
         subtitle.setWordWrap(True)
         outer.addWidget(subtitle)
@@ -193,7 +196,16 @@ class FissureView(QWidget):
         if self._worker is not None and self._worker.isRunning():
             return
         self._last_asked = time.monotonic()
-        worker = TaskWorker(lambda: fissures_mod.active(self.cfg, force=force))
+        def ask():
+            try:
+                return fissures_mod.active(self.cfg, force=force)
+            except Exception as exc:
+                # The worker's signal carries plain English; this keeps the
+                # words the page can translate.
+                self._reason = exc.args[0] if exc.args else None
+                raise
+
+        worker = TaskWorker(ask)
         _in_flight.add(worker)
         worker.finished.connect(lambda w=worker: _in_flight.discard(w))
         worker.finished_ok.connect(self._got_board)
@@ -206,7 +218,10 @@ class FissureView(QWidget):
         self._render()
 
     def _board_failed(self, message: str):
-        self.fissures, self.error, self.answered = [], str(message), True
+        error, reason = str(message), self._reason
+        if isinstance(reason, Text) and error.endswith(reason):
+            error = error[:-len(reason)] + shown(reason)
+        self.fissures, self.error, self.answered = [], error, True
         self._render()
 
     # -- rendering --------------------------------------------------------
@@ -236,7 +251,7 @@ class FissureView(QWidget):
         eras = [tier for tier in ERA_ORDER if tier in on_shelf or tier in on_board]
         if eras:
             self._era_chips = FilterChips([(tier, tier) for tier in eras],
-                                          all_label="Every era")
+                                          all_label=t("Every era"))
             self._era_chips.changed.connect(self._apply_era)
             self.body.addWidget(self._era_chips)
 
@@ -246,33 +261,33 @@ class FissureView(QWidget):
         self._apply_era()
 
     def _board_section(self):
-        section = Section("Open now", "", theme.ACCENT)
+        section = Section(t("Open now"), "", theme.ACCENT)
         self.body.addWidget(section)
         layout = section.body
 
         if self.error:
-            note = QLabel(
-                f"The fissure board could not be read: {self.error}\n\n"
-                f"It will be asked again in a couple of minutes. Everything "
-                f"else on this page comes from your own database and is "
-                f"unaffected.")
+            note = QLabel(t(
+                "The fissure board could not be read: {error}\n\n"
+                "It will be asked again in a couple of minutes. Everything "
+                "else on this page comes from your own database and is "
+                "unaffected.", error=self.error))
             note.setTextFormat(Qt.PlainText)  # it quotes the server
             note.setWordWrap(True)
             note.setStyleSheet(f"color: {theme.WARN};")
             layout.addWidget(note)
-            section.toggle.setText("Open now — unavailable")
+            section.toggle.setText(t("Open now — unavailable"))
             self._add_refresh(layout)
             return
         if not self.fissures:
             if not self.answered:
-                self._faint(layout, "Reading the board…")
-                section.toggle.setText("Open now")
+                self._faint(layout, t("Reading the board…"))
+                section.toggle.setText(t("Open now"))
                 return
             # An answer that contains nothing. Named rather than left looking
             # like a slow connection, because it is neither: the service has
             # been reached and it has nothing to say.
-            self._faint(layout, "No fissure is open right now.")
-            section.toggle.setText("Open now — nothing current")
+            self._faint(layout, t("No fissure is open right now."))
+            section.toggle.setText(t("Open now — nothing current"))
             self._add_refresh(layout)
             return
 
@@ -280,14 +295,14 @@ class FissureView(QWidget):
         # them gives a number that matches nothing on screen: thirty-two
         # against the ten in front of the player.
         self._board_chips = FilterChips(
-            [(kind, fissures_mod.KIND_LABELS[kind])
+            [(kind, shown(fissures_mod.KIND_LABELS[kind]))
              for kind in fissures_mod.KINDS],
-            all_label="All boards")
+            all_label=t("All boards"))
         self._board_chips.changed.connect(self._apply_era)
         layout.addWidget(self._board_chips)
 
         rows = list(self.fissures)
-        table = _table(["Era", "Node", "Mission", "Board", "Ends in"],
+        table = _table([t("Era"), t("Node"), t("Mission"), t("Board"), t("Ends in")],
                        len(rows), stretch=1)
         # Era first, by the game's own order rather than the alphabet: Lith
         # before Axi is what the relic screen says, and A-to-Z would put Axi
@@ -296,7 +311,7 @@ class FissureView(QWidget):
             0: Sort(lambda f: f.tier_num),
             1: Sort(lambda f: f.node.casefold()),
             2: Sort(lambda f: f.mission.casefold()),
-            3: Sort(lambda f: fissures_mod.KIND_LABELS[f.kind].casefold()),
+            3: Sort(lambda f: shown(fissures_mod.KIND_LABELS[f.kind]).casefold()),
             # Soonest first, because a fissure is a thing that runs out.
             4: Sort(lambda f: f.expiry),
         }
@@ -310,15 +325,16 @@ class FissureView(QWidget):
                 era = QTableWidgetItem(fissure.tier)
                 if fissure.tier == fissures_mod.ANY_ERA:
                     era.setForeground(QColor(theme.GOOD))
-                    era.setToolTip("Takes a relic of any era")
+                    era.setToolTip(t("Takes a relic of any era"))
                 table.setItem(index, 0, era)
                 table.setItem(index, 1, QTableWidgetItem(fissure.node))
                 mission = QTableWidgetItem(fissure.mission)
                 if fissure.is_quick:
                     mission.setForeground(QColor(theme.GOOD))
-                    mission.setToolTip("Short run — ten reactant and out")
+                    mission.setToolTip(t("Short run — ten reactant and out"))
                 table.setItem(index, 2, mission)
-                board = QTableWidgetItem(fissures_mod.KIND_LABELS[fissure.kind])
+                board = QTableWidgetItem(
+                    shown(fissures_mod.KIND_LABELS[fissure.kind]))
                 if fissure.kind != "normal":
                     board.setForeground(QColor(theme.TEXT_DIM))
                 table.setItem(index, 3, board)
@@ -335,10 +351,10 @@ class FissureView(QWidget):
 
     def _add_refresh(self, layout):
         row = QHBoxLayout()
-        button = QPushButton("Refresh the board")
-        button.setToolTip(
+        button = QPushButton(t("Refresh the board"))
+        button.setToolTip(t(
             "The service caches for two minutes, so asking faster than that "
-            "returns the same answer.")
+            "returns the same answer."))
         button.clicked.connect(lambda: self._fetch(force=True))
         row.addWidget(button)
         row.addStretch(1)
@@ -362,30 +378,35 @@ class FissureView(QWidget):
         from wft.relic import openings as openings_mod
 
         section = Section(
-            f"Open next — {len(ranked)} relic(s) can drop something you need",
-            "Chance: how likely one opening gives you a part you still need. "
-            "At Radiant: the same chance if the relic were refined to "
-            "Radiant. Refining raises the chance of the rare part and lowers "
-            "the common ones, so it helps only when what you need is the "
-            "rare part.",
+            tn("Open next — {n} relic(s) can drop something you need",
+               "Open next — {n} relic(s) can drop something you need",
+               len(ranked)),
+            t("Chance: how likely one opening gives you a part you still need. "
+              "At Radiant: the same chance if the relic were refined to "
+              "Radiant. Refining raises the chance of the rare part and lowers "
+              "the common ones, so it helps only when what you need is the "
+              "rare part."),
             theme.ACCENT)
         self.body.addWidget(section)
         self._openings_section_widget = section
         layout = section.body
 
         if not ranked:
-            self._faint(layout, "No relic on the shelf drops anything missing. "
-                                "Import your relics under Import if that looks "
-                                "wrong.")
+            self._faint(layout, t("No relic on the shelf drops anything missing. "
+                                  "Import your relics under Import if that looks "
+                                  "wrong."))
             return
 
-        table = _table(["Relic", "Held", "Refinement", "Chance",
-                        "At Radiant", "What you want from it"],
+        table = _table([t("Relic"), t("Held"), t("Refinement"), t("Chance"),
+                        t("At Radiant"), t("What you want from it")],
                        len(ranked), stretch=5, wrap=True, scroll_x=True)
+        from ui.widgets.relic_detail import RARITY_WORDS
+
+        game = dbq.game_names(self.cfg, self.conn)
         columns = {
-            0: Sort(lambda e: e.name.casefold()),
+            0: Sort(lambda e: game.key(e.name)),
             1: Sort(lambda e: e.held, descending_first=True),
-            2: Sort(lambda e: e.refinement.casefold()),
+            2: Sort(lambda e: game.refinement(e.refinement).casefold()),
             3: Sort(lambda e: e.expected, descending_first=True),
             4: Sort(lambda e: e.refined, descending_first=True),
             # The column reads as a list of parts, so it sorts as one: how
@@ -400,21 +421,22 @@ class FissureView(QWidget):
             # vaulted ahead of farmable and the deeper stack ahead of the
             # single copy where two are worth the same.
             order_by(ranked, columns, self._order["openings"],
-                     tiebreak=lambda e: (not e.vaulted, -e.held, e.name))
+                     tiebreak=lambda e: (not e.vaulted, -e.held, game.key(e.name)))
             for index, entry in enumerate(ranked):
-                name = QTableWidgetItem(entry.name)
+                name = QTableWidgetItem(game(entry.name))
                 if entry.vaulted:
                     name.setForeground(QColor(theme.VAULTED))
-                    name.setToolTip("Vaulted — no more of these will drop")
+                    name.setToolTip(t("Vaulted — no more of these will drop"))
                 table.setItem(index, 0, name)
                 table.setItem(index, 1, QTableWidgetItem(f"x{entry.held}"))
-                table.setItem(index, 2, QTableWidgetItem(entry.refinement.title()))
+                table.setItem(index, 2, QTableWidgetItem(
+                    game.refinement(entry.refinement)))
 
                 per = QTableWidgetItem(openings_mod.percent(entry.expected))
                 per.setForeground(QColor(theme.GOOD if entry.expected >= 0.5
                                          else theme.TEXT))
-                per.setToolTip("How likely one opening gives a part you "
-                               "still need.")
+                per.setToolTip(t("How likely one opening gives a part you "
+                                 "still need."))
                 table.setItem(index, 3, per)
 
                 # The same chance if the relic were Radiant: green when
@@ -425,21 +447,23 @@ class FissureView(QWidget):
                 refined.setForeground(QColor(
                     theme.GOOD if entry.refined > entry.expected + 1e-9
                     else theme.TEXT_DIM))
-                tip = ("The chance of a part you still need if this relic "
-                       "were refined to Radiant.")
+                tip = t("The chance of a part you still need if this relic "
+                        "were refined to Radiant.")
                 rare = next((w for w in entry.wanted if w[1] == "RARE"), None)
                 if rare and entry.refinement.upper() != "RADIANT":
                     after = dbq.DROP_CHANCE["RADIANT"]["RARE"]
-                    tip += (f"\n\nThe rare part you want goes from "
-                            f"{rare[2]:.0%} to {after:.0%}.")
+                    tip += "\n\n" + t(
+                        "The rare part you want goes from {now} to {after}.",
+                        now=f"{rare[2]:.0%}", after=f"{after:.0%}")
                 refined.setToolTip(tip)
                 table.setItem(index, 4, refined)
 
                 wanted = ", ".join(
-                    f"{part} ({rarity[:1]}{chance:.0%})"
+                    f"{game(part)} ({shown(RARITY_WORDS.get(rarity, rarity))[:1]}{chance:.0%})"
                     for part, rarity, chance in entry.wanted[:3])
                 if len(entry.wanted) > 3:
-                    wanted += f"  +{len(entry.wanted) - 3} more"
+                    wanted += "  " + t("+{count} more",
+                                      count=len(entry.wanted) - 3)
                 table.setItem(index, 5, QTableWidgetItem(wanted))
             self._apply_era()
 
@@ -447,7 +471,7 @@ class FissureView(QWidget):
         sortable(table, columns, self._order["openings"], fill)
 
         table.setSelectionMode(QTableWidget.SingleSelection)
-        table.setToolTip("Click a relic to see everything it drops")
+        table.setToolTip(t("Click a relic to see everything it drops"))
         table.cellClicked.connect(
             lambda row, _column: self._open_relic(ranked[row].name))
         layout.addWidget(table)
@@ -461,7 +485,8 @@ class FissureView(QWidget):
     def _open_relic(self, relic_name: str) -> None:
         from ui.widgets.relic_detail import RelicDetail
 
-        RelicDetail(self.conn, relic_name, self).exec()
+        RelicDetail(self.conn, relic_name, self,
+                    names=dbq.game_names(self.cfg, self.conn)).exec()
 
     # -- filtering --------------------------------------------------------
     def _apply_era(self, *_args):
@@ -486,7 +511,9 @@ class FissureView(QWidget):
             while section is not None and not isinstance(section, Section):
                 section = section.parent()
             if section is not None:
-                section.toggle.setText(f"Open now — {shown_board} fissure(s)")
+                section.toggle.setText(tn("Open now — {n} fissure(s)",
+                                          "Open now — {n} fissure(s)",
+                                          shown_board))
 
         if self._openings_table is not None:
             shown = 0
@@ -496,9 +523,14 @@ class FissureView(QWidget):
                 shown += keep
             total = len(self._openings_rows)
             self._openings_section_widget.toggle.setText(
-                f"Open next — {shown} of {total} relic(s) can drop something "
-                f"you need" if shown != total else
-                f"Open next — {total} relic(s) can drop something you need")
+                tn("Open next — {shown} of {n} relic(s) can drop something "
+                   "you need",
+                   "Open next — {shown} of {n} relic(s) can drop something "
+                   "you need", total, shown=shown)
+                if shown != total else
+                tn("Open next — {n} relic(s) can drop something you need",
+                   "Open next — {n} relic(s) can drop something you need",
+                   total))
 
     def _retime(self):
         """Recompute the countdown without asking the service again.

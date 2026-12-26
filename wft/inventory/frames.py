@@ -32,6 +32,8 @@ from typing import Iterator
 import cv2
 import numpy as np
 
+from wft.i18n import msg
+
 #: Mean absolute difference below which two frames count as the same picture.
 #: Measured across three recordings, the histogram has an empty bucket between
 #: 2 and 3 on the 0-255 scale, separating "identical" from "changed" — so this
@@ -79,10 +81,11 @@ class ImageTooLarge(ValueError):
 
 def _refuse_over(path: str, width: float, height: float, limit: int) -> None:
     if width * height > limit:
-        raise ImageTooLarge(
-            f"{os.path.basename(path)} is {int(width)}x{int(height)} pixels, "
-            f"more than the limit of {limit} ([inventory] max_image_pixels "
-            f"in the config).")
+        raise ImageTooLarge(msg(
+            "{file} is {width}x{height} pixels, more than the limit of {limit} "
+            "([inventory] max_image_pixels in the config).",
+            file=os.path.basename(path), width=int(width), height=int(height),
+            limit=limit))
 
 
 def picture_fits(path: str, limit: int = MAX_IMAGE_PIXELS) -> bool:
@@ -97,7 +100,9 @@ def picture_fits(path: str, limit: int = MAX_IMAGE_PIXELS) -> bool:
         with Image.open(path) as image:
             width, height = image.size
     except Image.DecompressionBombError as exc:
-        raise ImageTooLarge(f"{os.path.basename(path)} is too large: {exc}") from exc
+        raise ImageTooLarge(msg("{file} is too large: {error}",
+                                file=os.path.basename(path),
+                                error=str(exc))) from exc
     except (OSError, ValueError, SyntaxError):
         return False
     _refuse_over(path, width, height, limit)

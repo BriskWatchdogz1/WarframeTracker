@@ -15,7 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget  # noqa: E402
 
-from wft import config as config_mod  # noqa: E402
+from wft import config as config_mod, i18n  # noqa: E402
+from wft.i18n import msg, shown  # noqa: E402
 
 
 def _placeholder(text: str) -> QWidget:
@@ -27,6 +28,14 @@ def _placeholder(text: str) -> QWidget:
     layout.addWidget(label)
     layout.addStretch(1)
     return widget
+
+
+def _unbuilt(page: str) -> str:
+    """The words of the stand-in for a page that did not build."""
+    from ui.main_window import MainWindow
+
+    name = next(known for known in MainWindow.NAV_ITEMS if known == page)
+    return shown(msg("{page} — under construction", page=name))
 
 
 _TAGGED = re.compile(r"^(rewards|hotkey|click reading|click|relic|overlay): ")
@@ -70,6 +79,21 @@ def wire_stderr_log(panel, stream=None, clock=time.time) -> None:
     panel._stderr_writer = write
 
 
+def install_qt_translation(app) -> bool:
+    """Load Qt's own German texts (the buttons of its dialogs) when the
+    interface is German and the system has the file; without it they stay
+    English. True when loaded."""
+    from PySide6.QtCore import QLibraryInfo, QTranslator
+
+    if i18n.active() == i18n.DEFAULT:
+        return False
+    translator = QTranslator(app)
+    if not translator.load(f"qtbase_{i18n.active()}",
+                           QLibraryInfo.path(QLibraryInfo.TranslationsPath)):
+        return False
+    return app.installTranslator(translator)
+
+
 def build_application(cfg, page: str = "Plan") -> tuple[QApplication, "MainWindow"]:
     from ui import theme
     from ui.main_window import MainWindow
@@ -77,6 +101,9 @@ def build_application(cfg, page: str = "Plan") -> tuple[QApplication, "MainWindo
     from ui.views.setup_view import SetupView
 
     app = QApplication.instance() or QApplication(sys.argv)
+    # Before the first widget: the pages are built once, in one language.
+    i18n.configure(cfg)
+    install_qt_translation(app)
     # The Wayland app id, named after the desktop entry. Without it the id is
     # the interpreter's, "python3", and KWin cannot pair the window with the
     # entry KRunner launched it from.
@@ -116,7 +143,7 @@ def build_application(cfg, page: str = "Plan") -> tuple[QApplication, "MainWindo
     except Exception as exc:  # noqa: BLE001
         print(f"warning: import view unavailable: {exc}", file=sys.stderr)
         _BUILD_FAILURES.append(f"import view: {exc}")
-        import_page = _placeholder("Import — under construction")
+        import_page = _placeholder(_unbuilt("Import"))
     window.register_page("Import", import_page)
 
     try:
@@ -125,7 +152,7 @@ def build_application(cfg, page: str = "Plan") -> tuple[QApplication, "MainWindo
     except Exception as exc:  # noqa: BLE001
         print(f"warning: collection view unavailable: {exc}", file=sys.stderr)
         _BUILD_FAILURES.append(f"collection view: {exc}")
-        collection_page = _placeholder("Collection — under construction")
+        collection_page = _placeholder(_unbuilt("Collection"))
     window.register_page("Collection", collection_page)
 
     try:
@@ -138,7 +165,7 @@ def build_application(cfg, page: str = "Plan") -> tuple[QApplication, "MainWindo
     except Exception as exc:  # noqa: BLE001
         print(f"warning: fissure view unavailable: {exc}", file=sys.stderr)
         _BUILD_FAILURES.append(f"fissure view: {exc}")
-        fissure_page = _placeholder("Fissures — under construction")
+        fissure_page = _placeholder(_unbuilt("Fissures"))
     window.register_page("Fissures", fissure_page)
 
     try:
@@ -147,7 +174,7 @@ def build_application(cfg, page: str = "Plan") -> tuple[QApplication, "MainWindo
     except Exception as exc:  # noqa: BLE001
         print(f"warning: plan view unavailable: {exc}", file=sys.stderr)
         _BUILD_FAILURES.append(f"plan view: {exc}")
-        plan_page = _placeholder("Plan — under construction")
+        plan_page = _placeholder(_unbuilt("Plan"))
     window.register_page("Plan", plan_page)
 
     try:
@@ -156,7 +183,7 @@ def build_application(cfg, page: str = "Plan") -> tuple[QApplication, "MainWindo
     except Exception as exc:  # noqa: BLE001
         print(f"warning: ducat view unavailable: {exc}", file=sys.stderr)
         _BUILD_FAILURES.append(f"ducat view: {exc}")
-        ducat_page = _placeholder("Ducats — under construction")
+        ducat_page = _placeholder(_unbuilt("Ducats"))
     window.register_page("Ducats", ducat_page)
 
     # Two pages from one class: the message for the trading chat, from the
@@ -169,7 +196,7 @@ def build_application(cfg, page: str = "Plan") -> tuple[QApplication, "MainWindo
         except Exception as exc:  # noqa: BLE001
             print(f"warning: {page_name} view unavailable: {exc}", file=sys.stderr)
             _BUILD_FAILURES.append(f"{page_name} view: {exc}")
-            trading_page = _placeholder(f"{page_name} — under construction")
+            trading_page = _placeholder(_unbuilt(page_name))
         window.register_page(page_name, trading_page)
 
     try:
@@ -181,7 +208,7 @@ def build_application(cfg, page: str = "Plan") -> tuple[QApplication, "MainWindo
     except Exception as exc:  # noqa: BLE001
         print(f"warning: riven view unavailable: {exc}", file=sys.stderr)
         _BUILD_FAILURES.append(f"riven view: {exc}")
-        riven_page = _placeholder("Rivens — under construction")
+        riven_page = _placeholder(_unbuilt("Rivens"))
     window.register_page("Rivens", riven_page)
 
     # Guarded like every other page. It was the one construction without a
@@ -193,7 +220,7 @@ def build_application(cfg, page: str = "Plan") -> tuple[QApplication, "MainWindo
     except Exception as exc:  # noqa: BLE001
         print(f"warning: settings view unavailable: {exc}", file=sys.stderr)
         _BUILD_FAILURES.append(f"settings view: {exc}")
-        settings_page = _placeholder("Settings — under construction")
+        settings_page = _placeholder(_unbuilt("Settings"))
     window.register_page("Settings", settings_page)
 
     try:
@@ -202,7 +229,7 @@ def build_application(cfg, page: str = "Plan") -> tuple[QApplication, "MainWindo
     except Exception as exc:  # noqa: BLE001
         print(f"warning: setup view unavailable: {exc}", file=sys.stderr)
         _BUILD_FAILURES.append(f"setup view: {exc}")
-        setup_page = _placeholder("Setup — under construction")
+        setup_page = _placeholder(_unbuilt("Setup"))
     window.register_page("Setup", setup_page)
 
     # The overlay helper starts only when a grid or a reward overlay is asked for;
@@ -221,7 +248,7 @@ def build_application(cfg, page: str = "Plan") -> tuple[QApplication, "MainWindo
     except Exception as exc:  # noqa: BLE001
         print(f"warning: overlays view unavailable: {exc}", file=sys.stderr)
         _BUILD_FAILURES.append(f"overlays view: {exc}")
-        overlays_page = _placeholder("Overlays — under construction")
+        overlays_page = _placeholder(_unbuilt("Overlays"))
     window.register_page("Overlays", overlays_page)
 
     # The rewards page holds the panel itself. Registered after the others so
@@ -426,7 +453,7 @@ def _tidy_kept_pictures(cfg) -> None:
     def run():
         kept_pictures.tidy(
             cfg, reset.to_trash,
-            report=lambda msg: print(f"kept pictures: {msg}", file=sys.stderr))
+            report=lambda line: print(f"kept pictures: {line}", file=sys.stderr))
 
     threading.Thread(target=run, name="kept-pictures-tidy", daemon=True).start()
 
@@ -595,7 +622,7 @@ def main(argv: list[str] | None = None) -> int:
             hotkey_worker.triggered.connect(window.show_rewards)
             hotkey_worker.triggered.connect(window.relic_panel.trigger)
             hotkey_worker.status.connect(
-                lambda msg: emit_log(f"hotkey: {msg}", time.time()))
+                lambda line: emit_log(f"hotkey: {line}", time.time()))
             app.aboutToQuit.connect(lambda: _stop_hotkey(hotkey_worker))
             hotkey_worker.start()
         except Exception as exc:  # noqa: BLE001 - the app must run without it
@@ -610,7 +637,7 @@ def main(argv: list[str] | None = None) -> int:
             click_worker = PickClickWorker(cfg, reward_overlay.arming)
             click_worker.clicked.connect(reward_overlay.on_click)
             click_worker.status.connect(
-                lambda msg: emit_log(f"click reading: {msg}", time.time()))
+                lambda line: emit_log(f"click reading: {line}", time.time()))
             click_worker.ignored.connect(reward_overlay.note)
             app.aboutToQuit.connect(click_worker.stop)
             click_worker.start()

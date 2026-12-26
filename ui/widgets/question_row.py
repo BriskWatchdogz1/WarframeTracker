@@ -21,6 +21,7 @@ from ui import theme
 from ui.widgets.accepted_row import THUMBNAIL_LINES, THUMBNAIL_MINIMUM
 from ui.widgets.elided_label import ElidedLabel
 from ui.widgets.tile_view import TilePicture
+from wft.i18n import t, tn
 
 
 class QuestionRow(QWidget):
@@ -43,7 +44,8 @@ class QuestionRow(QWidget):
                         int(self.fontMetrics().height() * THUMBNAIL_LINES))
         if evidence:
             picture = TilePicture(evidence, frame, bbox,
-                                  caption=f'read as "{reading}"')
+                                  caption=t('read as "{reading}"',
+                                            reading=reading))
             picture.show_thumbnail(thumbnail)
             row.addWidget(picture)
         else:
@@ -58,8 +60,10 @@ class QuestionRow(QWidget):
         # Elided, with the whole text as the tooltip: a long reading made the
         # closed row 1443px wide at 20pt and the list scrolled sideways in a
         # 1600x900 window.
-        title = ElidedLabel(f'"{reading}"'
-                            + (f"  ·  {tiles} tiles" if tiles > 1 else ""))
+        title = ElidedLabel(
+            t('"{reading}"', reading=reading)
+            + ("  ·  " + tn("{n} tiles", "{n} tiles", tiles)
+               if tiles > 1 else ""))
         title.setStyleSheet(theme.text("body", weight=600))
         words.addWidget(title)
         under = QLabel(reason)

@@ -21,8 +21,10 @@ from PySide6.QtWidgets import (
 
 from ui import theme
 from ui.widgets.dialog_size import fit_dialog
+from ui.widgets.relic_detail import RARITY_WORDS
 from ui.widgets.tables import simple_table
 from wft.data import db as dbq
+from wft.i18n import shown, t
 
 
 def state_line(connection, item_unique: str) -> str:
@@ -39,11 +41,11 @@ def state_line(connection, item_unique: str) -> str:
 
     state = []
     if total:
-        state.append(f"{held} of {total} pieces held")
+        state.append(t("{held} of {total} pieces held", held=held, total=total))
     if built:
-        state.append(f"built x{built}")
-    state.append("mastered" if dbq.is_mastered(connection, item_unique)
-                 else "not mastered")
+        state.append(t("built x{count}", count=built))
+    state.append(t("mastered") if dbq.is_mastered(connection, item_unique)
+                 else t("not mastered"))
     return "  ·  ".join(state)
 
 
@@ -57,11 +59,12 @@ def held_text(connection, piece_unique: str) -> tuple[int, str]:
     stock = dbq.crafting_stock(connection, piece_unique)
     if not dbq.is_kept(connection, piece_unique):
         return stock, str(stock)
-    return stock, (f"{stock + 1} (1 kept)" if stock >= 0 else "0 (1 to keep)")
+    return stock, (t("{count} (1 kept)", count=stock + 1) if stock >= 0
+                   else t("0 (1 to keep)"))
 
 
 def add_keep_box(connection, layout, item_unique: str, item_name: str,
-                 changed) -> None:
+                 changed, names=None) -> None:
     """The "keep one for myself" mark, for a piece of another recipe.
 
     Only an item something is built from has the question: Lex Prime is
@@ -75,13 +78,26 @@ def add_keep_box(connection, layout, item_unique: str, item_name: str,
     if not parents:
         return
     marks = ",".join("?" * len(parents))
-    names = [row["name"] for row in connection.execute(
-        f"SELECT DISTINCT name FROM items WHERE unique_name IN ({marks}) "
-        f"ORDER BY name", tuple(parents))]
-    parent_text = " and ".join(names) if names else "the items built from it"
+    game = names or dbq.GameNames(connection)
+    item_name = game(item_name)
+    above = sorted((game(row["name"]) for row in connection.execute(
+        f"SELECT DISTINCT name FROM items WHERE unique_name IN ({marks})",
+        tuple(parents))), key=str.casefold)
+    if above:
+        parent_text = f" {t('and', context='list')} ".join(above)
+        label = t("Keep one {item} for myself, not for crafting {parents}",
+                  item=item_name, parents=parent_text)
+        reason = t("With the box ticked the tool counts one {item} more than "
+                   "{parents} needs, and holds that many sets of pieces back.",
+                   item=item_name, parents=parent_text)
+    else:
+        label = t("Keep one {item} for myself, not for crafting the items "
+                  "built from it", item=item_name)
+        reason = t("With the box ticked the tool counts one {item} more than "
+                   "the items built from it needs, and holds that many sets "
+                   "of pieces back.", item=item_name)
 
-    box = QCheckBox(f"Keep one {item_name} for myself, not for crafting "
-                    f"{parent_text}")
+    box = QCheckBox(label)
     box.setChecked(dbq.is_kept(connection, item_unique))
 
     def write(checked: bool) -> None:
@@ -90,9 +106,7 @@ def add_keep_box(connection, layout, item_unique: str, item_name: str,
 
     box.toggled.connect(write)
     layout.addWidget(box)
-    why = QLabel(
-        f"With the box ticked the tool counts one {item_name} more than "
-        f"{parent_text} needs, and holds that many sets of pieces back.")
+    why = QLabel(reason)
     why.setObjectName("ViewSubtitle")
     why.setWordWrap(True)
     layout.addWidget(why)
@@ -101,9 +115,11 @@ def add_keep_box(connection, layout, item_unique: str, item_name: str,
 class ItemDetail(QDialog):
     """One set: its pieces, and the relics that drop the missing ones."""
 
-    def __init__(self, connection, item_unique: str, item_name: str, parent=None):
+    def __init__(self, connection, item_unique: str, item_name: str, parent=None,
+                 names=None):
         super().__init__(parent)
-        self.setWindowTitle(item_name)
+        game = names or dbq.GameNames(connection)
+        self.setWindowTitle(game(item_name))
         # Set when the "keep one" box was ticked or cleared, so the page that
         # opened this dialog knows to redraw what the mark moves.
         self.kept_changed = False
@@ -112,7 +128,7 @@ class ItemDetail(QDialog):
         layout.setContentsMargins(*theme.card_margins())
         layout.setSpacing(theme.px(0.7))
 
-        heading = QLabel(item_name)
+        heading = QLabel(game(item_name))
         heading.setTextFormat(Qt.PlainText)
         heading.setObjectName("DialogTitle")
         layout.addWidget(heading)
@@ -123,12 +139,12 @@ class ItemDetail(QDialog):
         layout.addWidget(summary)
 
         add_keep_box(connection, layout, item_unique, item_name,
-                     lambda: setattr(self, "kept_changed", True))
+                     lambda: setattr(self, "kept_changed", True), names=game)
 
-        parts = connection.execute(
+        parts = sorted(connection.execute(
             "SELECT unique_name, name, count_needed FROM parts "
-            "WHERE item_unique = ? AND alias_of IS NULL ORDER BY name",
-            (item_unique,)).fetchall()
+            "WHERE item_unique = ? AND alias_of IS NULL",
+            (item_unique,)).fetchall(), key=lambda part: game.key(part["name"]))
 
         # Rows, not parts: a piece that is itself built gets a second line
         # under it naming what building it would take. Akbronco Prime wants
@@ -158,18 +174,18 @@ class ItemDetail(QDialog):
         # The shared table, as tall as its rows. The hand-made one was
         # capped by a pixel maximum worked out before the dialog had a size,
         # and at 20pt the table below it was left with no height at all.
-        pieces = simple_table(["Piece", "Held", "Needed"], len(entries))
+        pieces = simple_table([t("Piece"), t("Held"), t("Needed")], len(entries))
         for row, (part, owned, need) in enumerate(entries):
             if owned is None:
-                text = "needs " + ", ".join(
-                    f"{piece['name']}" + (f" x{n}" if n > 1 else "")
-                    for piece, n in part)
+                text = t("needs {pieces}", pieces=", ".join(
+                    f"{game(piece['name'])}" + (f" x{n}" if n > 1 else "")
+                    for piece, n in part))
                 line = QTableWidgetItem("      " + text)
                 line.setForeground(QColor(theme.TEXT_DIM))
                 pieces.setItem(row, 0, line)
                 pieces.setSpan(row, 0, 1, 3)
                 continue
-            pieces.setItem(row, 0, QTableWidgetItem(part["name"]))
+            pieces.setItem(row, 0, QTableWidgetItem(game(part["name"])))
             count = QTableWidgetItem(held_text(connection, part["unique_name"])[1])
             # A surplus is its own state, not a completed one. It earns no
             # mastery, but a spare rare part is ducats and a second full set
@@ -180,23 +196,24 @@ class ItemDetail(QDialog):
             pieces.setItem(row, 1, count)
             needed = QTableWidgetItem(str(need))
             if owned > need:
-                needed.setText(f"{need}   (+{owned - need} spare)")
+                needed.setText(t("{need}   (+{count} spare)",
+                                 need=need, count=owned - need))
                 needed.setForeground(QColor(theme.ACCENT))
             pieces.setItem(row, 2, needed)
         layout.addWidget(pieces)
 
         if not missing:
-            done = QLabel("Every piece is here — this set can be built.")
+            done = QLabel(t("Every piece is here — this set can be built."))
             done.setStyleSheet(f"color: {theme.GOOD};")
             layout.addWidget(done)
             layout.addStretch(1)
             fit_dialog(self, wide=(pieces,))
             return
 
-        note = QLabel(
+        note = QLabel(t(
             "Relics that drop the missing pieces. \"Held\" counts what is in "
             "your inventory, at the refinement it is stored at — a relic you "
-            "own is a relic you can open whether or not it still drops.")
+            "own is a relic you can open whether or not it still drops."))
         note.setObjectName("ViewSubtitle")
         note.setWordWrap(True)
         layout.addWidget(note)
@@ -210,7 +227,8 @@ class ItemDetail(QDialog):
         # Not fitted: a set can have a hundred of these, and the dialog is the
         # page here, so this is the one table that scrolls. `wrap` on the piece
         # name, which is the column that was cut to "PIEC" at 20pt.
-        sources = simple_table(["Piece", "Relic", "Rarity", "Vault", "Held"],
+        sources = simple_table([t("Piece"), t("Relic"), t("Rarity"), t("Vault"),
+                                t("Held")],
                                0, stretch=0, fit=False, wrap=True, min_rows=6)
         rows = []
         for part, short in missing:
@@ -219,17 +237,20 @@ class ItemDetail(QDialog):
         # What you already hold first, then what still drops, then the rest.
         # That is the order the question is asked in: can I open one now, can I
         # farm one, or is this a trade.
-        rows.sort(key=lambda r: (-r[2], bool(r[1]["vaulted"]), r[0], r[1]["name"]))
+        rows.sort(key=lambda r: (-r[2], bool(r[1]["vaulted"]), game.key(r[0]),
+                                 game.key(r[1]["name"])))
 
         sources.setRowCount(len(rows))
         for row, (piece, relic, count) in enumerate(rows):
-            sources.setItem(row, 0, QTableWidgetItem(piece))
-            sources.setItem(row, 1, QTableWidgetItem(relic["name"]))
-            sources.setItem(row, 2, QTableWidgetItem(str(relic["rarity"]).title()))
+            sources.setItem(row, 0, QTableWidgetItem(game(piece)))
+            sources.setItem(row, 1, QTableWidgetItem(game(relic["name"])))
+            rarity = str(relic["rarity"])
+            sources.setItem(row, 2, QTableWidgetItem(shown(
+                RARITY_WORDS.get(rarity.upper(), rarity.title()))))
             vaulted = relic["vaulted"]
             mark = QTableWidgetItem(
-                "unknown" if vaulted is None else
-                ("vaulted" if vaulted else "available"))
+                t("unknown") if vaulted is None else
+                (t("vaulted") if vaulted else t("available")))
             mark.setForeground(QColor(
                 theme.TEXT_FAINT if vaulted is None else
                 (theme.VAULTED if vaulted else theme.GOOD)))
@@ -244,15 +265,15 @@ class ItemDetail(QDialog):
         sources.setSelectionMode(QTableWidget.SingleSelection)
         sources.setSelectionBehavior(QTableWidget.SelectRows)
         sources.cellDoubleClicked.connect(
-            lambda index, _column: self._open_relic(connection, rows, index))
-        sources.setToolTip("Double-click a relic to see everything it drops")
+            lambda index, _column: self._open_relic(connection, rows, index, game))
+        sources.setToolTip(t("Double-click a relic to see everything it drops"))
         layout.addWidget(sources, 1)
         fit_dialog(self, wide=(pieces, sources), tall=sources)
 
     @staticmethod
-    def _open_relic(connection, rows, index: int) -> None:
+    def _open_relic(connection, rows, index: int, names=None) -> None:
         from ui.widgets.relic_detail import RelicDetail
 
         if not 0 <= index < len(rows):
             return
-        RelicDetail(connection, rows[index][1]["name"]).exec()
+        RelicDetail(connection, rows[index][1]["name"], names=names).exec()

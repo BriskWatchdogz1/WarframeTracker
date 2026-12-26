@@ -15,6 +15,8 @@ from __future__ import annotations
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
 
+from wft.i18n import t
+
 #: Size of the grab handle in the aligning mode, bottom right.
 HANDLE = 22
 
@@ -172,15 +174,10 @@ def draw_grid(painter: QPainter, area: QRect, style: dict, aligning: bool) -> No
 # 0.502 (with "+N"), a third at 0.531, ending at 0.541 at the lowest of 227
 # blue-theme pictures; a fourth row: see NAMES_END below.
 
-#: The look: the frame's colour and the colour of what the tool says,
-#: as "#rrggbb". The tracker works out the two from `[overlay] colours`
-#: (`ui.overlay.looks`); the helper only takes them over, anything that is not a
-#: colour falls back to this red and green.
-DEFAULT_LOOK = {"frame": "#ff2a2a", "text": "#3ddc6b"}
-
-FRAME_COLOUR = DEFAULT_LOOK["frame"]
-TEXT_COLOUR = DEFAULT_LOOK["text"]
 NOTE_COLOUR = "#ffc83d"
+#: Every line that is not the best of its kind on the screen: a light grey, so
+#: the coloured ones mean one thing, on whichever card they stand.
+PLAIN_COLOUR = "#d9dde5"
 OUTLINE_COLOUR = "#000000"
 
 #: Where the box with the info lines starts: just under the lowest end of the
@@ -199,6 +196,18 @@ MAX_LINES = 4
 BOX_PAD_X = 0.5
 BOX_PAD_Y = 0.32
 BOX_RGBA = (8, 10, 16, 204)
+#: The look, one "#rrggbb" per part of the overlay: the frame round
+#: the card to take, "TAKE THIS", the lines that are the best of the screen, the
+#: other lines, the box behind the lines (its alpha is always that of
+#: `BOX_RGBA`) and the disc of the tick. The tracker works them out from
+#: `[overlay] colours` (`ui.overlay.looks`); the helper only takes them over,
+#: anything that is not a colour falls back to these.
+DEFAULT_LOOK = {"frame": "#ff2a2a", "take": "#3ddc6b", "best": "#3ddc6b",
+                "lines": PLAIN_COLOUR, "box": "#%02x%02x%02x" % BOX_RGBA[:3],
+                "tick": "#3ddc6b"}
+#: The tick is white unless the disc is so light that white has less contrast
+#: on it than this; then it is black. No preset is that light.
+TICK_WHITE_LEAST = 1.5
 #: Size of "TAKE THIS" and of the text that stands in for it.
 TAKE_FONT = 0.022
 #: Gap between the bottom of "TAKE THIS" and the top of the card's frame.
@@ -207,10 +216,15 @@ TAKE_GAP = 0.008
 #: NOTE_Y, in the free space left of the countdown above the first card.
 NOTE_X = 0.33
 NOTE_Y = 0.18
-FRAME_WIDTH = 0.0035
+FRAME_WIDTH = 0.006
 #: A thin dark line round the frame's outside, so an orange or red frame can be
 #: seen on a light picture; as a share of the frame's width.
 FRAME_RIM = 0.3
+#: After a late price moved the recommendation: the gap between a card's lines
+#: and the small box under them, as a share of the height, and the width of the
+#: dashed frame round the card recommended first, as a share of the frame's.
+MOVE_GAP = 0.004
+FIRST_FRAME = 0.4
 #: The countdown's number, which nothing may cover, for the tests.
 EMBLEM_CLEAR = (0.44, 0.110, 0.12, 0.062)
 
@@ -227,6 +241,23 @@ def merge_look(raw: dict | None) -> dict:
             if colour.isValid():
                 look[key] = colour.name()
     return look
+
+
+def luminance(rgb) -> float:
+    """The WCAG relative luminance of an (r, g, b) colour."""
+    def channel(value: float) -> float:
+        value /= 255
+        return value / 12.92 if value <= 0.03928 else ((value + 0.055) / 1.055) ** 2.4
+
+    r, g, b = (channel(v) for v in rgb)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def tick_ink(disc: str) -> str:
+    """The colour of the tick on a disc of the colour `disc`: white or black."""
+    colour = QColor(disc)
+    white = 1.05 / (luminance((colour.red(), colour.green(), colour.blue())) + 0.05)
+    return "#ffffff" if white >= TICK_WHITE_LEAST else "#000000"
 
 
 def _font(pixels: float) -> QFont:
@@ -257,8 +288,9 @@ def draw_text_at(painter: QPainter, centre_x: float, baseline: float, text: str,
     painter.fillPath(path, QColor(fill))
 
 
-def draw_check(painter: QPainter, centre: QPointF, radius: float, fill: str = TEXT_COLOUR) -> None:
-    """A disc with a white tick: "you took this one"."""
+def draw_check(painter: QPainter, centre: QPointF, radius: float,
+               fill: str = DEFAULT_LOOK["tick"]) -> None:
+    """A disc with a tick: "you took this one"."""
     painter.setPen(QPen(QColor(OUTLINE_COLOUR), max(2.0, radius * 0.18)))
     painter.setBrush(QColor(fill))
     painter.drawEllipse(centre, radius, radius)
@@ -266,7 +298,7 @@ def draw_check(painter: QPainter, centre: QPointF, radius: float, fill: str = TE
     tick.moveTo(centre.x() - radius * 0.5, centre.y() + radius * 0.02)
     tick.lineTo(centre.x() - radius * 0.12, centre.y() + radius * 0.42)
     tick.lineTo(centre.x() + radius * 0.52, centre.y() - radius * 0.38)
-    painter.setPen(QPen(QColor("#ffffff"), max(2.5, radius * 0.26), Qt.SolidLine,
+    painter.setPen(QPen(QColor(tick_ink(fill)), max(2.5, radius * 0.26), Qt.SolidLine,
                         Qt.RoundCap, Qt.RoundJoin))
     painter.setBrush(Qt.NoBrush)
     painter.drawPath(tick)
@@ -291,7 +323,8 @@ def info_blocks(width: float, height: float, tiles: list, lines: list,
     `height` (origin at the window's top left).
 
     One entry per card: None without lines, else a dict with `box` (the dark box,
-    a QRectF), `lines` (the lines shown, shrunk to the card), `pixels` (their font
+    a QRectF), `lines` (the lines shown, shrunk to the card), `indexes` (where
+    each of them stood in `lines`), `pixels` (their font
     size), `baselines` (one y per line), `centre` (x) and `max_width`. Drawing and
     tests use this one function.
 
@@ -306,8 +339,10 @@ def info_blocks(width: float, height: float, tiles: list, lines: list,
     out: list = []
     box_top = (NAMES_END + NAMES_GAP) * height
     for index, (tx, _ty, tw, _th) in enumerate(tiles):
-        card_lines = [str(line) for line in
-                      (lines[index] if index < len(lines) else [])[:MAX_LINES] if line]
+        kept_lines = [(n, str(line)) for n, line in
+                      enumerate((lines[index] if index < len(lines) else [])[:MAX_LINES])
+                      if line]
+        card_lines = [line for _n, line in kept_lines]
         if not card_lines:
             out.append(None)
             continue
@@ -316,8 +351,8 @@ def info_blocks(width: float, height: float, tiles: list, lines: list,
         pixels = INFO_FONT * height
         metrics = QFontMetricsF(_font(pixels))
         kept = (reserve or [])[index:index + 1]
-        text_w = max(min(metrics.horizontalAdvance(t), card_w * 0.98 - 2 * BOX_PAD_X * pixels)
-                     for t in card_lines + [str(text) for text in kept if text])
+        text_w = max(min(metrics.horizontalAdvance(text), card_w * 0.98 - 2 * BOX_PAD_X * pixels)
+                     for text in card_lines + [str(other) for other in kept if other])
         box_w = min(text_w + 2 * BOX_PAD_X * pixels, card_w)
         step = INFO_STEP * height
         box_h = (2 * BOX_PAD_Y * pixels + (len(card_lines) - 1) * step
@@ -325,14 +360,45 @@ def info_blocks(width: float, height: float, tiles: list, lines: list,
         box = QRectF(centre - box_w / 2, box_top, box_w, box_h)
         first = box.top() + BOX_PAD_Y * pixels + metrics.ascent()
         out.append({"box": box, "lines": card_lines, "pixels": pixels, "centre": centre,
+                    "indexes": [n for n, _line in kept_lines],
                     "baselines": [first + n * step for n in range(len(card_lines))],
                     "max_width": box.width() - 2 * BOX_PAD_X * pixels})
     return out
 
 
+def note_blocks(width: float, height: float, tiles: list, blocks: list,
+                notes: list | None) -> list:
+    """Where the small box with a card's note stands: under its lines (`blocks`,
+    from `info_blocks`), same centre, not wider than the card. One entry per
+    card: None without a note, else `box`, `text`, `pixels`, `centre`,
+    `baseline` and `max_width`."""
+    out: list = []
+    pixels = INFO_FONT * height
+    metrics = QFontMetricsF(_font(pixels))
+    for index, (tx, _ty, tw, _th) in enumerate(tiles):
+        text = (notes or [])[index] if index < len(notes or []) else None
+        if not text:
+            out.append(None)
+            continue
+        block = blocks[index]
+        top = (block["box"].bottom() + MOVE_GAP * height if block is not None
+               else (NAMES_END + NAMES_GAP) * height)
+        card_w = tw * width
+        centre = (tx + tw / 2) * width
+        box_w = min(metrics.horizontalAdvance(text) + 2 * BOX_PAD_X * pixels, card_w)
+        box = QRectF(centre - box_w / 2, top, box_w,
+                     2 * BOX_PAD_Y * pixels + metrics.ascent() + metrics.descent())
+        out.append({"box": box, "text": str(text), "pixels": pixels, "centre": centre,
+                    "baseline": top + BOX_PAD_Y * pixels + metrics.ascent(),
+                    "max_width": box_w - 2 * BOX_PAD_X * pixels})
+    return out
+
+
 def draw_rewards(painter: QPainter, area: QRect, tiles: list, best: int | None,
                  headline: str | None, lines: list, picked: int | None = None,
-                 look: dict | None = None, reserve: list | None = None) -> None:
+                 look: dict | None = None, reserve: list | None = None,
+                 ahead: list | None = None, notes: list | None = None,
+                 first: int | None = None) -> None:
     """Paint the reward overlay into `area`, which is the game window.
 
     `tiles` are the cards as fractions of the window (x, y, w, h), left to right;
@@ -340,7 +406,11 @@ def draw_rewards(painter: QPainter, area: QRect, tiles: list, best: int | None,
     "nothing to take" (shown only when `best` is None); `lines` the info lines
     under each card; `picked` the card the player chose, which gets a tick;
     `look` the colours (`merge_look`); `reserve` the texts the boxes keep room for
-    (`info_blocks`).
+    (`info_blocks`); `ahead` per card the indexes of the lines that are the best
+    of the screen, the only ones in the colour for the best value.
+    After a late price moved the recommendation, `notes` is per card a short
+    sentence or None, in a box under its lines, and `first` the card that was
+    recommended at first, which gets a thin dashed frame.
     Nothing is drawn over the cards' middles or the countdown: the frame lies
     outside the card's edge, "TAKE THIS" stands in the gap above the card, the
     info lines in a dark box under the player names.
@@ -351,6 +421,27 @@ def draw_rewards(painter: QPainter, area: QRect, tiles: list, best: int | None,
     left, top = float(area.x()), float(area.y())
     blocks = info_blocks(width, height, tiles, lines, reserve)
 
+    ground = QColor(look["box"])
+    ground.setAlpha(BOX_RGBA[3])
+    # Before the cards, so that the solid frame of a neighbour lies on top.
+    if first is not None and first != best and 0 <= first < len(tiles):
+        tx, ty, tw, th = tiles[first]
+        thin = frame_line(height) * FIRST_FRAME
+        painter.setBrush(Qt.NoBrush)
+        painter.setPen(QPen(QColor(look["frame"]), thin, Qt.DashLine, Qt.FlatCap))
+        painter.drawRect(QRectF(left + tx * width, top + ty * height,
+                                tw * width, th * height)
+                         .adjusted(-thin / 2, -thin / 2, thin / 2, thin / 2))
+    for note in note_blocks(width, height, tiles, blocks, notes):
+        if note is None:
+            continue
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(ground)
+        painter.drawRoundedRect(note["box"].translated(left, top),
+                                note["pixels"] * 0.45, note["pixels"] * 0.45)
+        draw_text_at(painter, note["centre"] + left, top + note["baseline"],
+                     note["text"], note["pixels"], look["take"], note["max_width"])
+
     for index, (tx, ty, tw, th) in enumerate(tiles):
         rect = QRectF(left + tx * width, top + ty * height, tw * width, th * height)
         centre = rect.center().x()
@@ -358,11 +449,14 @@ def draw_rewards(painter: QPainter, area: QRect, tiles: list, best: int | None,
         if block is not None:
             box = block["box"].translated(left, top)
             painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor(*BOX_RGBA))
+            painter.setBrush(ground)
             painter.drawRoundedRect(box, block["pixels"] * 0.45, block["pixels"] * 0.45)
-            for baseline, text in zip(block["baselines"], block["lines"]):
+            marked = (ahead or [])[index:index + 1]
+            for n, baseline, text in zip(block["indexes"], block["baselines"],
+                                         block["lines"]):
+                fill = look["best" if marked and n in marked[0] else "lines"]
                 draw_text_at(painter, block["centre"] + left, top + baseline, text,
-                             block["pixels"], look["text"], block["max_width"])
+                             block["pixels"], fill, block["max_width"])
         if index == best:
             line = frame_line(height)
             path = frame_rect(rect, height)
@@ -374,11 +468,11 @@ def draw_rewards(painter: QPainter, area: QRect, tiles: list, best: int | None,
             painter.setPen(QPen(QColor(look["frame"]), line))
             painter.drawRect(path)
             draw_text_at(painter, centre, rect.top() - line - TAKE_GAP * height,
-                         "TAKE THIS", TAKE_FONT * height, look["text"], rect.width() * 1.1)
+                         t("TAKE THIS"), TAKE_FONT * height, look["take"], rect.width() * 1.1)
         if picked is not None and index == picked:
             radius = 0.021 * height
             draw_check(painter, QPointF(rect.right() - radius * 1.5,
-                                        rect.top() + radius * 1.5), radius, look["text"])
+                                        rect.top() + radius * 1.5), radius, look["tick"])
     if best is None and headline and tiles:
         draw_text_at(painter, left + width * NOTE_X, top + NOTE_Y * height, headline,
                      TAKE_FONT * height, NOTE_COLOUR, width * 0.15)

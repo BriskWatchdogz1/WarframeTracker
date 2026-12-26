@@ -12,6 +12,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QDialog, QLabel, QPushButton, QVBoxLayout
 
+from wft.i18n import t
+
 #: Fraction of the frame width the ring is drawn at, with a floor so it stays
 #: visible on a small picture. Taken from the previous tool, which used 0.5%.
 RING_WIDTH = 0.004
@@ -33,8 +35,8 @@ class TilePicture(QLabel):
         self.bbox = bbox
         self.caption = caption
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("Click to see where this came from"
-                        if frame else "Click to see this tile full size")
+        self.setToolTip(t("Click to see where this came from")
+                        if frame else t("Click to see this tile full size"))
 
     def show_thumbnail(self, height: int) -> None:
         """Show the tile `height` pixels tall, as wide as that makes it.
@@ -98,7 +100,7 @@ def show_source(parent, evidence: bytes | None, frame: bytes | None = None,
             Qt.KeepAspectRatio, Qt.SmoothTransformation)
 
     dialog = QDialog(parent)
-    dialog.setWindowTitle(caption or "Where this came from")
+    dialog.setWindowTitle(caption or t("Where this came from"))
     layout = QVBoxLayout(dialog)
     layout.setContentsMargins(0, 0, 0, 0)
     layout.setSpacing(0)
@@ -110,7 +112,7 @@ def show_source(parent, evidence: bytes | None, frame: bytes | None = None,
     picture.setPixmap(pixmap)
     picture.setAlignment(Qt.AlignCenter)
     layout.addWidget(picture)
-    close = QPushButton("Close  (Esc)")
+    close = QPushButton(t("Close  (Esc)"))
     close.clicked.connect(dialog.accept)
     layout.addWidget(close)
     dialog.exec()

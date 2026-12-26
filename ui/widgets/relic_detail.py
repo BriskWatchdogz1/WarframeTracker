@@ -29,9 +29,14 @@ from ui import theme
 from ui.widgets.dialog_size import fit_dialog
 from ui.widgets.tables import simple_table
 from wft.data import db as dbq
+from wft.i18n import figure, N_, shown, t
 
 #: Rarities in the order the reward screen thinks of them, best last.
 _ORDER = {"COMMON": 0, "UNCOMMON": 1, "RARE": 2}
+
+#: The three rarities as the interface words them.
+RARITY_WORDS = {"COMMON": N_("Common"), "UNCOMMON": N_("Uncommon"),
+                "RARE": N_("Rare")}
 
 
 def held_by_refinement(connection, relic_name: str) -> dict[str, int]:
@@ -59,7 +64,7 @@ def _standing(connection, reward, retained=None) -> QTableWidgetItem:
     if (reward["category"] or "") in dbq.NOT_FOR_MASTERY_CATEGORIES:
         # Forma and its kind. Not a gap in a collection, so calling it
         # "needed" would mark every relic in the game as worth opening.
-        item = QTableWidgetItem("not tracked")
+        item = QTableWidgetItem(t("not tracked"))
         item.setForeground(QColor(theme.TEXT_FAINT))
         return item
 
@@ -72,22 +77,28 @@ def _standing(connection, reward, retained=None) -> QTableWidgetItem:
     need = max(1, int(reward["count_needed"] or 1),
                int((retained or {}).get(dbq.canonical(connection, part), 0)))
     if openings.needed(connection, part, retained):
-        item = QTableWidgetItem(f"NEED  {held} of {need}")
+        item = QTableWidgetItem(t("NEED  {held} of {need}", held=held, need=need))
         item.setForeground(QColor(theme.GOOD))
         return item
     if reward["item_unique"] and dbq.item_built(connection, reward["item_unique"]):
-        item = QTableWidgetItem("built")
+        item = QTableWidgetItem(t("built"))
         item.setForeground(QColor(theme.TEXT_DIM))
         return item
-    item = QTableWidgetItem(f"have {held}" + (f" of {need}" if need > 1 else ""))
+    item = QTableWidgetItem(t("have {held} of {need}", held=held, need=need)
+                            if need > 1 else t("have {held}", held=held))
     item.setForeground(QColor(theme.TEXT_DIM))
     return item
 
 
-def fill(layout, connection, relic_name: str, with_heading: bool = True):
-    """Build one relic's detail into `layout`; returns its rewards table."""
+def fill(layout, connection, relic_name: str, with_heading: bool = True,
+         names=None):
+    """Build one relic's detail into `layout`; returns its rewards table.
+
+    `relic_name` is the database's; `names` (`db.GameNames`) says how it and
+    everything in it is shown."""
+    game = names or dbq.GameNames(connection)
     if with_heading:
-        heading = QLabel(relic_name)
+        heading = QLabel(game(relic_name))
         heading.setTextFormat(Qt.PlainText)
         heading.setObjectName("DialogTitle")
         layout.addWidget(heading)
@@ -98,7 +109,7 @@ def fill(layout, connection, relic_name: str, with_heading: bool = True):
         "SELECT unique_name, vaulted FROM relics WHERE name = ?",
         (relic_name,)).fetchall()
     if not stock:
-        layout.addWidget(QLabel("This relic is not in the catalogue."))
+        layout.addWidget(QLabel(t("This relic is not in the catalogue.")))
         return
 
     by_refinement = {dbq.refinement_of(row["unique_name"]): row for row in stock}
@@ -115,11 +126,12 @@ def fill(layout, connection, relic_name: str, with_heading: bool = True):
     vaulted = next((row["vaulted"] for row in stock
                     if row["vaulted"] is not None), None)
     state = [
-        "vault status unknown" if vaulted is None else
-        ("vaulted — no more of these will drop" if vaulted else
-         "available — still drops"),
-        f"{total_held} held" if total_held else "none held",
-        f"odds shown for {refinement.title()}",
+        t("vault status unknown") if vaulted is None else
+        (t("vaulted — no more of these will drop") if vaulted else
+         t("available — still drops")),
+        t("{count} held", count=total_held) if total_held else t("none held"),
+        t("odds shown for {refinement}",
+          refinement=game.refinement(refinement)),
     ]
     summary = QLabel("  ·  ".join(state))
     summary.setObjectName("ViewSubtitle")
@@ -127,9 +139,9 @@ def fill(layout, connection, relic_name: str, with_heading: bool = True):
     layout.addWidget(summary)
 
     if on_shelf:
-        spread = ", ".join(f"{name.title()} ×{count}"
+        spread = ", ".join(f"{game.refinement(name)} ×{count}"
                            for name, count in sorted(on_shelf.items()))
-        held_line = QLabel(f"On the shelf: {spread}")
+        held_line = QLabel(t("On the shelf: {spread}", spread=spread))
         held_line.setStyleSheet(f"color: {theme.TEXT_DIM};")
         layout.addWidget(held_line)
 
@@ -144,7 +156,8 @@ def fill(layout, connection, relic_name: str, with_heading: bool = True):
         (by_refinement[refinement]["unique_name"],)).fetchall()
 
     rows = sorted(
-        ((_ORDER.get((r["rarity"] or "COMMON").upper(), 0), r["name"] or "", r)
+        ((_ORDER.get((r["rarity"] or "COMMON").upper(), 0),
+          game(r["name"] or ""), r)
          for r in rewards),
         key=lambda entry: (-entry[0], entry[1]))
 
@@ -153,20 +166,24 @@ def fill(layout, connection, relic_name: str, with_heading: bool = True):
     # name is the column that wraps; it was squeezed to 81 of 425px at 20pt.
     # One walk of the recipe graph for the six rows.
     retained = dbq.retained_counts(connection)
-    table = simple_table(["Reward", "Belongs to", "Rarity", "Chance", "Ducats",
-                          "You"], len(rows), stretch=0, wrap=True)
+    table = simple_table([t("Reward"), t("Belongs to"), t("Rarity"),
+                          t("Chance"), t("Ducats"), t("You")],
+                         len(rows), stretch=0, wrap=True)
     for index, (_order, _name, reward) in enumerate(rows):
         rarity = (reward["rarity"] or "COMMON").upper()
-        table.setItem(index, 0, QTableWidgetItem(reward["name"] or "(unresolved)"))
-        table.setItem(index, 1, QTableWidgetItem(reward["item_name"] or "—"))
+        table.setItem(index, 0, QTableWidgetItem(
+            game(reward["name"]) or t("(unresolved)")))
+        table.setItem(index, 1, QTableWidgetItem(
+            game(reward["item_name"]) or "—"))
 
-        mark = QTableWidgetItem(rarity.title())
+        mark = QTableWidgetItem(shown(RARITY_WORDS.get(rarity, rarity.title())))
         mark.setForeground(QColor(
             theme.ACCENT if rarity == "RARE" else
             (theme.TEXT if rarity == "UNCOMMON" else theme.TEXT_DIM)))
         table.setItem(index, 2, mark)
 
-        table.setItem(index, 3, QTableWidgetItem(f"{chances.get(rarity, 0.0):.1%}"))
+        table.setItem(index, 3, QTableWidgetItem(
+            shown(figure(chances.get(rarity, 0.0), ".1%"))))
         table.setItem(index, 4, QTableWidgetItem(
             str(reward["ducats"]) if reward["ducats"] else "—"))
 
@@ -182,13 +199,14 @@ def fill(layout, connection, relic_name: str, with_heading: bool = True):
 class RelicDetail(QDialog):
     """One relic: what it drops, at what odds, and what you still need."""
 
-    def __init__(self, connection, relic_name: str, parent=None):
+    def __init__(self, connection, relic_name: str, parent=None, names=None):
         super().__init__(parent)
-        self.setWindowTitle(relic_name)
+        game = names or dbq.GameNames(connection)
+        self.setWindowTitle(game(relic_name))
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(*theme.card_margins())
         layout.setSpacing(theme.px(0.7))
-        table = fill(layout, connection, relic_name)
+        table = fill(layout, connection, relic_name, names=game)
         layout.addStretch(1)
         fit_dialog(self, wide=(table,) if table is not None else ())

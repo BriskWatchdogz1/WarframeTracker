@@ -16,11 +16,13 @@ from PySide6.QtWidgets import (
 
 from ui import geometry, theme
 from ui.widgets import dialog_size
-from wft import whatsnew
+from wft import i18n, whatsnew
+from wft.i18n import dated, shown, t
 
 #: How the heading of a release reads: "1.2" while it has no date.
 def heading_text(release: whatsnew.Release) -> str:
-    return f"{release.version} — {release.date}" if release.date else release.version
+    return (f"{release.version} — {shown(dated(release.date))}" if release.date
+            else release.version)
 
 
 def is_fresh_install(cfg) -> bool:
@@ -62,7 +64,7 @@ def start(window, fresh: bool):
 class WhatsNewDialog(QDialog):
     def __init__(self, parent=None, seen: str | None = None, releases=None):
         super().__init__(parent)
-        self.setWindowTitle("What's new")
+        self.setWindowTitle(t("What's new"))
         self.setModal(False)
         self.setAttribute(Qt.WA_DeleteOnClose, False)
         dialog_size.open_at(self, 34, 30)
@@ -79,7 +81,7 @@ class WhatsNewDialog(QDialog):
                                   theme.px(1.1), theme.px(0.95))
         layout.setSpacing(theme.space("close"))
 
-        title = QLabel("What's new")
+        title = QLabel(t("What's new"))
         title.setStyleSheet(theme.text("section", weight=600))
         layout.addWidget(title)
 
@@ -103,13 +105,13 @@ class WhatsNewDialog(QDialog):
             self.headings.append(head)
             row.addWidget(head)
             if release.version in self.new_versions:
-                badge = QLabel("new")
+                badge = QLabel(t("new"))
                 badge.setStyleSheet(theme.text("micro", theme.ACCENT, 600))
                 self.badges[release.version] = badge
                 row.addWidget(badge)
             row.addStretch(1)
             inner.addLayout(row)
-            for line in release.lines:
+            for line in whatsnew.lines_in(release, i18n.active()):
                 item = QHBoxLayout()
                 item.setSpacing(theme.space("close"))
                 bullet = QLabel("•")
@@ -124,7 +126,7 @@ class WhatsNewDialog(QDialog):
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        self.ok = QPushButton("OK")
+        self.ok = QPushButton(t("OK"))
         self.ok.setDefault(True)
         self.ok.clicked.connect(self.accept)
         buttons.addWidget(self.ok)

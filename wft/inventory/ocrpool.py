@@ -83,6 +83,15 @@ class FrameRef:
     path: str
 
 
+#: The language data tesseract reads with when none is named.
+DEFAULT_DATA = "eng"
+
+
+def _language(data: str) -> list[str]:
+    """The command's language argument; nothing for English, its default."""
+    return [] if data == DEFAULT_DATA else ["-l", data]
+
+
 def default_workers() -> int:
     """One per core, minus two, so the machine stays usable while it runs."""
     return max(1, (os.cpu_count() or 4) - 2)
@@ -128,7 +137,7 @@ def write_frame(frame: np.ndarray, directory: str, index: int,
     return path
 
 
-def _read_words(data: bytes) -> list[dict]:
+def _read_words(data: bytes, lang: str = DEFAULT_DATA) -> list[dict]:
     """One Tesseract run. At module level so it can be pickled."""
     if not data:
         return []
@@ -140,7 +149,7 @@ def _read_words(data: bytes) -> list[dict]:
     # parallelism comes from the pool. Measured: 55.9s to 2.5s for 14 frames.
     environment = {**os.environ, "OMP_THREAD_LIMIT": "1"}
     result = subprocess.run(
-        ["tesseract", "stdin", "stdout", "--psm", "11", "tsv"],
+        ["tesseract", "stdin", "stdout", "--psm", "11", *_language(lang), "tsv"],
         input=data, capture_output=True, timeout=180, env=environment)
 
     lines = result.stdout.decode("utf-8", "replace").splitlines()
@@ -185,17 +194,19 @@ def _init_worker() -> None:
         pass
 
 
-def _run_ref(ref: FrameRef) -> tuple[int, float, list[dict]]:
+def _run_ref(job: tuple[FrameRef, str]) -> tuple[int, float, list[dict]]:
+    ref, lang = job
     try:
         with open(ref.path, "rb") as handle:
             data = handle.read()
     except OSError:
         return ref.index, ref.scroll, []
-    return ref.index, ref.scroll, _read_words(data)
+    return ref.index, ref.scroll, _read_words(data, lang)
 
 
 def read_crops(crops: list[bytes], workers: int | None = None, progress=None,
-               psm: int = 7, allowlist: str | None = None):
+               psm: int = 7, allowlist: str | None = None,
+               lang: str = DEFAULT_DATA):
     """OCR a list of encoded images across the pool, yielding (index, text).
 
     The badge pass used to do this one at a time on the calling thread. Each
@@ -216,7 +227,7 @@ def read_crops(crops: list[bytes], workers: int | None = None, progress=None,
     done = 0
     batch = CROPS_PER_CALL if _pil_image is not None else 1
     jobs = [(tuple(range(start, min(start + batch, len(crops)))),
-             tuple(crops[start:start + batch]), psm, allowlist)
+             tuple(crops[start:start + batch]), psm, allowlist, lang)
             for start in range(0, len(crops), batch)]
     context = mp.get_context("fork") if "fork" in mp.get_all_start_methods() else mp
     with context.Pool(processes=workers, initializer=_init_worker) as pool:
@@ -228,7 +239,8 @@ def read_crops(crops: list[bytes], workers: int | None = None, progress=None,
                 yield index, text
 
 
-def read_tiles(tiles, prepare, workers: int | None = None, psm: int = 6):
+def read_tiles(tiles, prepare, workers: int | None = None, psm: int = 6,
+               lang: str = DEFAULT_DATA):
     """Ship each tile once; the worker prepares and reads its own variants.
 
     The sweep used to build every band variant on the calling thread — six
@@ -247,7 +259,7 @@ def read_tiles(tiles, prepare, workers: int | None = None, psm: int = 6):
     workers = workers or default_workers()
     if not tiles:
         return
-    jobs = [(sequence, tile, prepare, psm)
+    jobs = [(sequence, tile, prepare, psm, lang)
             for sequence, tile in enumerate(tiles)]
     context = mp.get_context("fork") if "fork" in mp.get_all_start_methods() else mp
     with context.Pool(processes=workers, initializer=_init_worker) as pool:
@@ -256,15 +268,16 @@ def read_tiles(tiles, prepare, workers: int | None = None, psm: int = 6):
 
 def _run_tile(job) -> tuple[int, list[str]]:
     """One tile's whole fan-out, inside a worker. Module-level to pickle."""
-    sequence, tile, prepare, psm = job
+    sequence, tile, prepare, psm, lang = job
     try:
         variants = prepare(tile)
     except Exception:  # noqa: BLE001 - a tile that cannot fan out reads as absent
         return sequence, []
-    return sequence, read_arrays(variants, psm)
+    return sequence, read_arrays(variants, psm, lang=lang)
 
 
-def read_arrays(arrays, psm: int, allowlist: str | None = None) -> list[str]:
+def read_arrays(arrays, psm: int, allowlist: str | None = None,
+                lang: str = DEFAULT_DATA) -> list[str]:
     """OCR prepared images in-process, one text per array, order kept.
 
     The worker-side half of `read_tiles`: the images already live here as
@@ -281,7 +294,7 @@ def read_arrays(arrays, psm: int, allowlist: str | None = None) -> list[str]:
         for array in arrays:
             ok, buffer = cv2.imencode(".png", array)
             out.append(_run_crop((0, buffer.tobytes() if ok else b"",
-                                  psm, allowlist))[1])
+                                  psm, allowlist, lang))[1])
         return out
 
     if _pil_image is None or len(arrays) < 2:
@@ -293,17 +306,18 @@ def read_arrays(arrays, psm: int, allowlist: str | None = None) -> list[str]:
                        append_images=images[1:])
     except Exception:  # noqa: BLE001 - an array PIL cannot digest
         return singly()
-    parts = _tiff_pages(buffer.getvalue(), len(images), psm, allowlist)
+    parts = _tiff_pages(buffer.getvalue(), len(images), psm, allowlist, lang)
     return parts if parts is not None else singly()
 
 
 def _tiff_pages(data: bytes, page_count: int, psm: int,
-                allowlist: str | None) -> list[str] | None:
+                allowlist: str | None, lang: str) -> list[str] | None:
     """One tesseract call over a multipage TIFF, or None when it cannot be
     trusted — a failed process, or a page count the form feeds do not match.
     """
     environment = {**os.environ, "OMP_THREAD_LIMIT": "1"}
-    command = ["tesseract", "stdin", "stdout", "--psm", str(psm)]
+    command = ["tesseract", "stdin", "stdout", "--psm", str(psm),
+               *_language(lang)]
     if allowlist:
         command += ["-c", f"tessedit_char_whitelist={allowlist}"]
     try:
@@ -336,10 +350,10 @@ def _run_crop_batch(job) -> list[tuple[int, str]]:
     the batch goes wrong, the whole batch falls back to one-crop-per-call,
     which cannot misalign.
     """
-    indices, datas, psm, allowlist = job
+    indices, datas, psm, allowlist, lang = job
     live = [(position, data) for position, data in enumerate(datas) if data]
     if _pil_image is None or len(live) < 2:
-        return _run_crops_singly(indices, datas, psm, allowlist)
+        return _run_crops_singly(indices, datas, psm, allowlist, lang)
 
     try:
         images = []
@@ -356,11 +370,11 @@ def _run_crop_batch(job) -> list[tuple[int, str]]:
         images[0].save(buffer, format="TIFF", save_all=True,
                        append_images=images[1:])
     except Exception:  # noqa: BLE001 - a crop PIL cannot digest
-        return _run_crops_singly(indices, datas, psm, allowlist)
+        return _run_crops_singly(indices, datas, psm, allowlist, lang)
 
-    parts = _tiff_pages(buffer.getvalue(), len(images), psm, allowlist)
+    parts = _tiff_pages(buffer.getvalue(), len(images), psm, allowlist, lang)
     if parts is None:
-        return _run_crops_singly(indices, datas, psm, allowlist)
+        return _run_crops_singly(indices, datas, psm, allowlist, lang)
 
     texts = [""] * len(indices)
     for (position, _), part in zip(live, parts):
@@ -368,24 +382,26 @@ def _run_crop_batch(job) -> list[tuple[int, str]]:
     return [(index, text) for index, text in zip(indices, texts)]
 
 
-def _run_crops_singly(indices, datas, psm, allowlist) -> list[tuple[int, str]]:
+def _run_crops_singly(indices, datas, psm, allowlist,
+                      lang) -> list[tuple[int, str]]:
     """The unbatched path: one tesseract per crop, immune to misalignment."""
-    return [_run_crop((index, data, psm, allowlist))
+    return [_run_crop((index, data, psm, allowlist, lang))
             for index, data in zip(indices, datas)]
 
 
-def _run_crop(job: tuple[int, bytes, int, str | None]) -> tuple[int, str]:
+def _run_crop(job: tuple[int, bytes, int, str | None, str]) -> tuple[int, str]:
     """One prepared crop. At module level so it can be pickled.
 
     The page mode matters: a badge is one line and a name band is two or three,
     and reading a wrapped name as a single line loses most of it. Passing 7 for
     everything cost fifteen of twenty-one recoveries before it was noticed.
     """
-    index, data, psm, allowlist = job
+    index, data, psm, allowlist, lang = job
     if not data:
         return index, ""
     environment = {**os.environ, "OMP_THREAD_LIMIT": "1"}
-    command = ["tesseract", "stdin", "stdout", "--psm", str(psm)]
+    command = ["tesseract", "stdin", "stdout", "--psm", str(psm),
+               *_language(lang)]
     if allowlist:
         # Only for a crop already known to hold what the list allows. Measured
         # on badge crops with the tick icon removed: 6 of 9 right without,
@@ -402,7 +418,7 @@ def _run_crop(job: tuple[int, bytes, int, str | None]) -> tuple[int, str]:
 
 
 def read_files(refs: list[FrameRef], workers: int | None = None, progress=None,
-               cancel=None):
+               cancel=None, lang: str = DEFAULT_DATA):
     """Pass two: OCR the written frames, yielding results as they finish.
 
     Results arrive out of order, which is fine — every word carries the scroll
@@ -431,7 +447,8 @@ def read_files(refs: list[FrameRef], workers: int | None = None, progress=None,
         # is not worth it here either — a whole frame costs ~2.5s against the
         # ~98ms process start, so batching would buy four percent and pay for
         # it in tail latency.
-        for index, scroll, words in pool.imap_unordered(_run_ref, refs, chunksize=1):
+        jobs = [(ref, lang) for ref in refs]
+        for index, scroll, words in pool.imap_unordered(_run_ref, jobs, chunksize=1):
             done += 1
             if progress:
                 progress(done)

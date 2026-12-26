@@ -2,6 +2,7 @@
 """Look for private words in what a release archive carries.
 
     packaging/private_words.py --words FILE [--tree DIR] [--images DIR] [--pdf FILE]
+                               [--ocr-lang LANGUAGES]
 
 Used by `make-release.sh`; build tool, not part of the archive. The word
 list is a plain file outside the repository (names of people, handles, anything
@@ -82,32 +83,35 @@ def scan_tree(root: Path, words: list[str]) -> list[tuple[str, str]]:
     return hits
 
 
-def ocr(image: Path) -> str:
+def ocr(image: Path, language: str = "") -> str:
     """The text `tesseract` finds in a picture. Raises when it cannot run."""
     if shutil.which("tesseract") is None:
         raise RuntimeError("tesseract is not installed")
     # Page segmentation 11 (sparse text): a screenshot is words scattered over
     # panels, not a page of paragraphs. Light text on a dark ground is handled
     # by tesseract's own inversion.
-    done = subprocess.run(["tesseract", str(image), "stdout", "--psm", "11"],
-                          capture_output=True, text=True)
+    command = ["tesseract", str(image), "stdout", "--psm", "11"]
+    if language:
+        command += ["-l", language]
+    done = subprocess.run(command, capture_output=True, text=True)
     if done.returncode != 0:
         raise RuntimeError(f"tesseract failed on {image}: {done.stderr.strip()}")
     return done.stdout
 
 
-def scan_image(image: Path, words: list[str]) -> list[str]:
+def scan_image(image: Path, words: list[str], language: str = "") -> list[str]:
     """The listed words in the text of one picture."""
-    return find_in_text(ocr(image), words)
+    return find_in_text(ocr(image, language), words)
 
 
-def scan_images(folder: Path, words: list[str]) -> list[tuple[str, str]]:
+def scan_images(folder: Path, words: list[str],
+                language: str = "") -> list[tuple[str, str]]:
     """(picture, word) for every hit in the pictures below `folder`."""
     folder = Path(folder)
     hits = []
     for image in sorted(p for p in folder.rglob("*")
                         if p.suffix.lower() in IMAGE_SUFFIXES):
-        for word in scan_image(image, words):
+        for word in scan_image(image, words, language):
             hits.append((str(image.relative_to(folder)), word))
     return hits
 
@@ -123,12 +127,12 @@ def pdf_pages(pdf: Path, into: Path, resolution: int = 130) -> list[Path]:
     return sorted(into.glob("page-*.png"))
 
 
-def scan_pdf(pdf: Path, words: list[str]) -> list[tuple[str, str]]:
+def scan_pdf(pdf: Path, words: list[str], language: str = "") -> list[tuple[str, str]]:
     """(page label, word) for every hit on a page of the PDF, read as a picture."""
     hits = []
     with tempfile.TemporaryDirectory(prefix="wft-pdfpages-") as folder:
         for number, page in enumerate(pdf_pages(Path(pdf), Path(folder)), start=1):
-            for word in scan_image(page, words):
+            for word in scan_image(page, words, language):
                 hits.append((f"{Path(pdf).name} page {number}", word))
     return hits
 
@@ -144,6 +148,9 @@ def main(argv=None) -> int:
     parser.add_argument("--images", type=Path, help="folder of pictures, read with tesseract")
     parser.add_argument("--pdf", type=Path, action="append", default=[],
                         help="a PDF, read page by page with tesseract (repeatable)")
+    parser.add_argument("--ocr-lang", default="",
+                        help="tesseract's languages for pictures and pages, e.g. "
+                             "deu+eng (default: tesseract's own, English)")
     args = parser.parse_args(argv)
 
     try:
@@ -161,9 +168,9 @@ def main(argv=None) -> int:
         if args.tree:
             hits += scan_tree(args.tree, words)
         if args.images:
-            hits += scan_images(args.images, words)
+            hits += scan_images(args.images, words, args.ocr_lang)
         for pdf in args.pdf:
-            hits += scan_pdf(pdf, words)
+            hits += scan_pdf(pdf, words, args.ocr_lang)
     except RuntimeError as exc:
         print(f"cannot check: {exc}", file=sys.stderr)
         return 2

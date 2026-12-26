@@ -11,6 +11,7 @@ produces a confidently wrong recommendation.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import sqlite3
 import tempfile
@@ -20,7 +21,9 @@ from typing import NamedTuple
 
 from rapidfuzz import fuzz, process
 
-from wft.data import db as dbq
+from wft import gamelang
+from wft.data import db as dbq, localnames
+from wft.i18n import N_, msg, msgn, quoted
 from wft.inventory import (calibrate as cal_mod, frames as frames_mod, ocrpool,
                            pagemodel as pm, quantity as quantity_mod)
 from wft.ocr import engine as ocr_mod
@@ -111,8 +114,9 @@ SAMPLING_SHARE = 0.24
 FINISHING_SHARE = 0.29
 
 #: Stages that belong to that last slice.
-FINISHING_STAGES = ("re-reading names", "checking repeats",
-                    "reading stack counts")
+FINISHING_STAGES = (N_("re-reading names", "scan stage"),
+                    N_("checking repeats", "scan stage"),
+                    N_("reading stack counts", "scan stage"))
 
 #: Bumped whenever a change makes an old import's numbers wrong rather than just
 #: less good. A recording is read once and its results live in the database
@@ -150,6 +154,19 @@ SCAN_REVISION = 11
 #: How many frames to measure the tile grid on before falling back to sampling
 #: it occasionally. Enough for a median to mean something on a short capture.
 PITCH_VOTES = 7
+
+#: Where the title of the chosen inventory tab stands: the middle of the word,
+#: in heights of the frame, from the left and from the top. In heights both
+#: ways, so that the width of the screen does not move it. At 4K, 1440p, 1080p
+#: and 960x540 the word starts 0.089 from the left and its middle stands 0.116
+#: down, 0.122 once. The page pass read it in all 40 frames of 4 recordings of
+#: that tab.
+TAB_TITLE_RIGHT = 0.20
+TAB_TITLE_TOP, TAB_TITLE_BOTTOM = 0.09, 0.145
+#: The share of a file's frames that must show the title of the tab that lists
+#: everything. The inventory opens on that tab, so a recording of another one
+#: can start on it for a moment.
+WHOLE_TAB_SHARE = 0.5
 
 
 @dataclass
@@ -199,6 +216,9 @@ class Candidate:
     #: their own identifier and their own table.
     relic_unique: str | None = None
     refinement: str | None = None
+    #: A built item whose tile did not show that it is one (`_prove_built_items`).
+    #: It is never the row that stands for its item among repeats.
+    unproven: bool = False
     #: PNG of the tile as it appeared, for the review to show. Only kept for
     #: candidates that need one — a scan produces hundreds of cells and holding
     #: an image for every confident one would be megabytes for nothing.
@@ -297,7 +317,7 @@ class Progress:
     cancelled: bool = False
     #: Which pass is running. They are separate phases, so one percentage across
     #: both would mislead — reading takes roughly twice as long as sampling.
-    stage: str = "reading"
+    stage: str = N_("reading", "scan stage")
     #: Recent throughput in frames per second, smoothed. Set by the scanner.
     #: A whole-run average is misleading here: the first seconds of a recording
     #: are usually static, where only the cheap frame comparison runs and no OCR
@@ -376,14 +396,19 @@ class Progress:
 
     def describe(self) -> str:
         if self.cancelled:
-            return "cancelled"
+            return msg("cancelled")
         remaining = self.remaining_seconds
         if remaining is None:
-            return f"{self.stage} {self.frames_done}, estimating..."
+            return msg("{stage} {done}, estimating...",
+                       stage=self.stage, done=self.frames_done)
         minutes, seconds = divmod(int(remaining), 60)
-        left = f"{minutes}:{seconds:02d} left" if minutes else f"{seconds}s left"
-        return (f"{self.stage} {self.fraction:.0%}  "
-                f"({self.frames_done}/{self.frames_total}, {self.words} words, {left})")
+        left = (msg("{minutes}:{seconds} left", minutes=minutes,
+                    seconds=f"{seconds:02d}") if minutes
+                else msg("{seconds}s left", seconds=seconds))
+        return msg("{stage} {percent}  ({done}/{total}, {words} words, {left})",
+                   stage=self.stage, percent=f"{self.fraction:.0%}",
+                   done=self.frames_done, total=self.frames_total,
+                   words=self.words, left=left)
 
 
 @dataclass
@@ -402,6 +427,10 @@ class ScanResult:
     #: alive for a review. Only frames some candidate actually cites are kept,
     #: so the dictionary is tens of entries, not thousands.
     frames: dict = field(default_factory=dict)
+    #: The game's language the recording was read in.
+    language: str = gamelang.DEFAULT
+    #: A file of the import shows the tab that lists the whole inventory.
+    whole_inventory: bool = False
 
     @property
     def confident(self) -> list[Candidate]:
@@ -419,10 +448,7 @@ class ScanResult:
 #: name belongs to a resource this tool does not track and so has no right
 #: answer to find. Forty-nine such fragments reached one review queue, all of
 #: them for tiles that should simply have been ignored.
-_GENERIC_WORDS = {"blueprint", "prime", "component", "part", "set"}
-
-
-def _is_fragment(text: str) -> bool:
+def _is_fragment(text: str, language: str = gamelang.DEFAULT) -> bool:
     """True when a reading is only qualifiers and numbers, naming nothing.
 
     Numbers count as qualifiers here because a resource blueprint is written
@@ -430,8 +456,9 @@ def _is_fragment(text: str) -> bool:
     "20 Blueprint" rather than "Blueprint" alone. Neither says what the item is.
     """
     words = text.lower().split()
+    generic = gamelang.of(language).generic_words
     return bool(words) and all(
-        word in _GENERIC_WORDS or word.strip("x").isdigit() or len(word) == 1
+        word in generic or word.strip("x").isdigit() or len(word) == 1
         for word in words)
 
 
@@ -496,6 +523,78 @@ def _tracked_names(connection: sqlite3.Connection) -> dict[str, tuple[str | None
     return lookup
 
 
+class ScreenNames(list):
+    """The names readings are compared with when the game is not English.
+
+    The list holds them as a reading of the game's screen comes out of
+    `match.normalise`; `english` turns one back into the database's name,
+    which everything after the decision works with, and `shown` into the
+    game's own writing. English uses a plain list of the database's names.
+    """
+
+    def __init__(self, language: str, english: dict[str, str],
+                 shown: dict[str, str]):
+        super().__init__(english)
+        self.language = language
+        self.english = english
+        self.shown = shown
+        self.keys_of = {name: key for key, name in english.items()}
+
+
+class Lookup(dict):
+    """`_tracked_names` of a game that is not English: the same entries under
+    the database's names, and the names its screens are compared with."""
+
+    def __init__(self, entries: dict, names: ScreenNames,
+                 decoys: list[str]):
+        super().__init__(entries)
+        self.names = names
+        self.decoys = decoys
+
+
+def _names_of(lookup) -> list[str]:
+    return lookup.names if isinstance(lookup, Lookup) else list(lookup)
+
+
+def _data_of(names: list[str]) -> str:
+    """The language data tesseract reads these names with."""
+    return gamelang.of(getattr(names, "language", gamelang.DEFAULT)).tesseract
+
+
+def _compared(names: list[str], name: str) -> str:
+    """A database name as it is compared with a reading."""
+    return names.keys_of.get(name, name) if isinstance(names, ScreenNames) else name
+
+
+def screen_lookup(connection: sqlite3.Connection,
+                  language: str = gamelang.DEFAULT) -> dict:
+    """`_tracked_names`, with what the screens of a game in `language` show.
+
+    English returns it unchanged. Another language compares a reading with the
+    game's name of each thing, normalised as the reading is (`gamelang.fold`
+    inside `match.normalise`), and with that language's decoys instead of the
+    English ones. A thing without a name in the language stays under its
+    English one.
+    """
+    entries = _tracked_names(connection)
+    if language == gamelang.DEFAULT:
+        return entries
+    game = dbq.GameNames(connection, language)
+    english: dict[str, str] = {}
+    shown: dict[str, str] = {}
+    for name in entries:
+        key = match_mod.normalise(game(name), language, rank=False)
+        if key and key not in english:
+            english[key] = name
+            shown[key] = game(name)
+    decoys: dict[str, None] = {}
+    for name in localnames.decoys(connection, language):
+        key = match_mod.normalise(name, language, rank=False)
+        if key and key not in english:
+            decoys[key] = None
+    return Lookup(entries, ScreenNames(language, english, shown), list(decoys))
+
+
 #: Where a tile actually starts, relative to the grid's row position, as a
 #: fraction of the row pitch. The grid is fitted to the OCR words - the item
 #: names - and a name sits at the *bottom* of its tile, so the row position
@@ -504,6 +603,10 @@ def _tracked_names(connection: sqlite3.Connection) -> dict[str, tuple[str | None
 #: badge below it, which made the badge reader attribute counts to the wrong
 #: item entirely.
 TILE_TOP_OFFSET = -0.58
+
+#: How much wider than a tile its crop is cut, per side, as a share of the
+#: column pitch.
+TILE_PAD = 0.12
 
 
 class _FrameCache:
@@ -616,9 +719,10 @@ def _name_shift(image, centre_x: float, top: float, pitch: float,
 
 
 def _visit_tiles(wanted, cells, grid, frame_files, scrolls, handler,
-                 pad: float = 0.12, require_full: bool = False,
+                 pad: float = TILE_PAD, require_full: bool = False,
                  notes: list | None = None, sightings: int = 1,
-                 drift: list | None = None, cache=None) -> None:
+                 drift: list | None = None, cache=None,
+                 below: float = 0.0) -> None:
     """Call `handler(candidate, tile_image)` for each wanted cell.
 
     The frame chosen for a tile is the one where it sat furthest from the screen
@@ -629,6 +733,9 @@ def _visit_tiles(wanted, cells, grid, frame_files, scrolls, handler,
     still be the one with a dialog over it, and a badge read through the search
     bar comes back as something plausible rather than as nothing. On the user's
     own captures that turned a stack of 25 into 1.
+
+    `below` hands the handler that much more of the frame under the tile box, as
+    a fraction of its height; the box recorded on the candidate stays.
 
     `require_full` skips a tile that does not fit on screen instead of clipping
     it. The badge sits at the very top, and above the topmost row of tiles is
@@ -764,7 +871,8 @@ def _visit_tiles(wanted, cells, grid, frame_files, scrolls, handler,
             if best_frames.get((column, row)) == frame_index:
                 candidate.frame_index = frame_index
                 candidate.bbox = (x0, y0, x1, y1)
-            handler(candidate, image[y0:y1, x0:x1])
+            handler(candidate, image[y0:min(height, y1 + int(screen_pitch * below)),
+                                     x0:x1])
 
 
 #: How well a position must read in its runner-up frame before that answer is
@@ -827,6 +935,165 @@ def _reading_fits_name(name: str, reading: str) -> bool:
                    for word in words):
             return False
     return True
+
+
+def _heed_longer_names(candidates, names: ScreenNames, seen: dict,
+                       notes) -> None:
+    """Take a tile's own band at its word where it reads a longer name.
+
+    Only for a game that is not English, whose names put the telling word apart
+    from the item's: a mod for a weapon and a helmet carry the weapon's or
+    frame's name on a line or behind a hyphen of their own, and the page pass
+    alone reads that as the built item, exactly. `seen` maps a position to the
+    decisions of its band. An untracked name that holds the tile's own and
+    more discards the tile; a tracked one asks about it.
+
+    A tile that is only a question goes too where its band reads an untracked
+    name that holds what the tile was read from: a two-line name whose first
+    line the page pass lost reads as the tracked thing that shares the rest.
+    """
+    dropped = []
+    asked = 0
+    for candidate in candidates:
+        mine = _compared(names, candidate.name)
+        found = seen.get((candidate.column, candidate.row), ())
+        untracked = [d.dismissed_as for d in found
+                     if d.name is None
+                     and fuzz.ratio(d.reading, d.dismissed_as,
+                                    processor=str.casefold) >= NAME_FLOOR]
+        if (any(_contains_words(other, mine) for other in untracked)
+                or not candidate.confident
+                and any(len(other) >= len(candidate.reading)
+                        and fuzz.partial_ratio(candidate.reading, other,
+                                               processor=str.casefold)
+                        >= NAME_FLOOR for other in untracked)):
+            dropped.append(candidate)
+            continue
+        fuller = next((d for d in found
+                       if d.name is not None and d.score >= NAME_FLOOR
+                       and _contains_words(_compared(names, d.name), mine)), None)
+        if fuller is not None and not candidate.doubt:
+            candidate.alternative = fuller.name
+            candidate.doubt_word = None
+            candidate.doubt = (
+                msg("this tile's own name reads \"{own}\", which is longer "
+                    "than \"{page}\" — the picture says which",
+                    own=fuller.reading, page=candidate.reading))
+            asked += 1
+    if dropped:
+        remove = {id(c) for c in dropped}
+        candidates[:] = [c for c in candidates if id(c) not in remove]
+        notes.append(f"{len(dropped)} tile(s) dropped: their own name band "
+                     f"reads the name of something not tracked")
+    if asked:
+        notes.append(f"{asked} tile(s) whose own name band reads a longer "
+                     f"name — sent to review")
+
+
+#: A rank in brackets as the reading returns it: the brackets come back as any
+#: bracket, and the opening one is often lost. Without it only two digits
+#: standing apart count: noise over artwork ends in a digit and a bracket often.
+_SHOWN_RANK = re.compile(
+    r"[\[{(]\s*\d{1,2}\s*[\]})]|(?<!\S)\d{2}\s*[\]}]")
+
+#: How many frames of a tile are read for its second line, how far below the
+#: tile box the crop reaches, and where in the box it starts. Fractions of a
+#: tile's height: a box snapped one line high ends above the second line.
+SECOND_LINE_SIGHTINGS = 3
+SECOND_LINE_BELOW = 0.2
+SECOND_LINE_TOP = 0.55
+
+
+def _judge_built_item(name: str, texts: list[str], blueprint: str) -> str | None:
+    """What the lines under a built item's name say: None when they show a rank,
+    else why it has to be asked. `blueprint` is the game's word for one."""
+    word = blueprint.casefold()
+    if any(fuzz.partial_ratio(word, text.casefold()) >= NAME_FLOOR
+           for text in texts if len(text) >= len(word) - 2):
+        return msg("the tile reads as the blueprint of {name}, not the built "
+                   "item — the picture says which", name=name)
+    if any(_SHOWN_RANK.search(text) for text in texts):
+        return None
+    return msg("no rank was read under the name, so this may be the blueprint "
+               "of {name} — the picture says which", name=name)
+
+
+def _prove_built_items(candidates, names: ScreenNames, cells, grid, frame_files,
+                       scrolls, cache, notes, ignored, decoy_words,
+                       learned) -> None:
+    """Accept a built item only when its tile shows that it is one.
+
+    For a game that is not English. A blueprint writes its word on a second
+    line, and where that line is not read the name before it is the built
+    item's, exactly: artwork behind the text, or a tile box snapped one line
+    high, loses it. A built item shows its rank there instead. So every
+    accepted built item without a read rank, whose blueprint is a tracked
+    thing, has the lines under its name read again, from several frames; a rank
+    keeps it accepted, anything else asks.
+    """
+    todo = [c for c in candidates
+            if c.confident and c.item_unique and not c.part_unique
+            and c.rank is None and f"{c.name} Blueprint" in names.keys_of]
+    if not todo:
+        return
+    import cv2
+
+    jobs: list[bytes] = []
+    owners: list = []
+
+    def keep(candidate, tile):
+        height, width = tile.shape[:2]
+        # The box is wider than the tile, and the neighbours' ranks stand in
+        # the margin.
+        side = int(width * TILE_PAD / (1 + 2 * TILE_PAD))
+        lines = tile[int(height * SECOND_LINE_TOP):, side:width - side]
+        shared = _TileShared(lines)
+        for _label, *weights in _SEPARATIONS:
+            prepared = _name_band_image(lines, weights, 0.0, shared=shared)
+            if prepared is None:
+                continue
+            ok, buffer = cv2.imencode(".png", prepared)
+            if ok:
+                jobs.append(buffer.tobytes())
+                owners.append(candidate)
+
+    # The visit points each candidate's picture at the grid's box; the one the
+    # name was verified in is kept.
+    pictures = [(c, c.frame_index, c.bbox) for c in todo]
+    _visit_tiles({(c.column, c.row): c for c in todo}, cells, grid, frame_files,
+                 scrolls, keep, sightings=SECOND_LINE_SIGHTINGS, cache=cache,
+                 below=SECOND_LINE_BELOW)
+    for candidate, frame_index, bbox in pictures:
+        candidate.frame_index, candidate.bbox = frame_index, bbox
+
+    texts: dict[int, list[str]] = {}
+    for index, text in ocrpool.read_crops(jobs, psm=6, lang=_data_of(names)):
+        if text:
+            texts.setdefault(id(owners[index]), []).append(" ".join(text.split()))
+    # These crops may read the telling word where no band did ("... helmet").
+    seen = {(c.column, c.row): [decide_cell([t], names, ignored, decoy_words,
+                                            learned)
+                                for t in texts.get(id(c), [])]
+            for c in todo}
+    _heed_longer_names(candidates, names, seen, notes)
+    still = {id(c) for c in candidates}
+    read = len(todo)
+    todo = [c for c in todo if id(c) in still and c.confident]
+
+    word = gamelang.of(names.language).blueprint
+    asked = 0
+    for candidate in todo:
+        doubt = _judge_built_item(candidate.name, texts.get(id(candidate), []),
+                                  word)
+        if doubt is None:
+            continue
+        candidate.alternative = f"{candidate.name} Blueprint"
+        candidate.doubt = doubt
+        candidate.doubt_word = None
+        candidate.unproven = True
+        asked += 1
+    notes.append(f"{read} built item(s) read without a rank had the lines "
+                 f"under their name read again, {asked} sent to review")
 
 
 def _dump_state(stage, **values) -> None:
@@ -990,7 +1257,8 @@ def _second_look(offers, boxes, spare_frame, owners, grid, screen_pitch, half,
     # things. The sweep above already collects before it decides; this is the
     # one place that did not.
     produced: dict[int, list[str]] = {}
-    for sequence, reads in ocrpool.read_tiles(tile_jobs, _sweep_bands, psm=6):
+    for sequence, reads in ocrpool.read_tiles(tile_jobs, _sweep_bands, psm=6,
+                                                   lang=_data_of(names)):
         produced[sequence] = reads
     owns: list = []
     texts: dict[int, str] = {}
@@ -1037,7 +1305,8 @@ def _second_look(offers, boxes, spare_frame, owners, grid, screen_pitch, half,
 
 def _sweep_frames(candidates, cells, grid, frame_files, scrolls, still_frames,
                   frame_source, lookup, ignored, decoy_words, learned, notes,
-                  sharpness=None, progress=None, cache=None) -> int:
+                  sharpness=None, progress=None, cache=None,
+                  seen: dict | None = None) -> int:
     """Read the name band at every tile position, not only where words landed.
 
     This is the fix for the order the pipeline had it in. The page pass reads a
@@ -1068,7 +1337,7 @@ def _sweep_frames(candidates, cells, grid, frame_files, scrolls, still_frames,
     if grid is None or not frame_files:
         return 0
 
-    names = list(lookup)
+    names = _names_of(lookup)
     held = {(c.column, c.row): c for c in candidates}
     # One entry per position: the tile crop itself, and who it belongs to.
     # The 36-variant fan-out happens in the pool (see _sweep_bands); holding
@@ -1234,7 +1503,8 @@ def _sweep_frames(candidates, cells, grid, frame_files, scrolls, still_frames,
         return 0
 
     produced: dict[int, list[str]] = {}
-    for sequence, reads in ocrpool.read_tiles(tile_jobs, _sweep_bands, psm=6):
+    for sequence, reads in ocrpool.read_tiles(tile_jobs, _sweep_bands, psm=6,
+                                                   lang=_data_of(names)):
         produced[sequence] = reads
 
     # Rebuilt exactly as the serial fan-out used to append them: positions in
@@ -1274,11 +1544,16 @@ def _sweep_frames(candidates, cells, grid, frame_files, scrolls, still_frames,
 
     # Every decision a position produced, then one chosen among them.
     offers: dict[tuple[int, int], list] = {}
+    #: Every decision that named something, tracked or not, for the caller to
+    #: hand to `_heed_longer_names` once every other pass has had its say.
+    seen = {} if seen is None else seen
     for index, (column, row, frame_index) in enumerate(owners):
         text = texts.get(index)
         if not text:
             continue
         decision = decide_cell([text], names, ignored, decoy_words, learned)
+        if decision.name is not None or decision.dismissed_as:
+            seen.setdefault((column, row), []).append(decision)
         if decision.name is None:
             continue
         offers.setdefault((column, row), []).append((decision, frame_index))
@@ -1309,7 +1584,8 @@ def _sweep_frames(candidates, cells, grid, frame_files, scrolls, still_frames,
         for decision, frame_index in options:
             if (decision.name != chosen[0].name
                     and decision.score >= NAME_FLOOR
-                    and _contains_words(decision.name, chosen[0].name)):
+                    and _contains_words(_compared(names, decision.name),
+                                        _compared(names, chosen[0].name))):
                 chosen = (decision, frame_index)
         # And when one reading of this tile is another with words missing, the
         # one that read more of it is the better witness - whatever they score.
@@ -1380,7 +1656,8 @@ def _sweep_frames(candidates, cells, grid, frame_files, scrolls, still_frames,
     rescued = 0
     if retry_jobs:
         retry_texts: dict[int, str] = {}
-        for index, text in ocrpool.read_crops(retry_jobs, psm=6):
+        for index, text in ocrpool.read_crops(retry_jobs, psm=6,
+                                              lang=_data_of(names)):
             if text:
                 retry_texts[index] = " ".join(text.split())
         for index, (column, row, frame_index, shifted0, shifted1) in enumerate(retry_owners):
@@ -1406,10 +1683,13 @@ def _sweep_frames(candidates, cells, grid, frame_files, scrolls, still_frames,
                 standing.verified_box = boxes.get((column, row))
                 confirmed += 1
             elif (decision.score >= NAME_FLOOR
-                    and (_contains_words(decision.name, standing.name)
-                         or (len(decision.name) > len(standing.name)
-                             and _reading_fits_name(decision.name,
-                                                    standing.reading)))):
+                    and (_contains_words(_compared(names, decision.name),
+                                         _compared(names, standing.name))
+                         or (len(_compared(names, decision.name))
+                             > len(_compared(names, standing.name))
+                             and _reading_fits_name(
+                                 _compared(names, decision.name),
+                                 standing.reading)))):
                 # The band read the name the page pass had truncated. This one
                 # the band wins outright rather than asking, because it is not
                 # a disagreement about which item this is - it is the same item
@@ -1445,9 +1725,9 @@ def _sweep_frames(candidates, cells, grid, frame_files, scrolls, still_frames,
                 standing.alternative = decision.name
                 standing.doubt_word = None
                 standing.doubt = (
-                    f'this tile\'s own name reads "{decision.reading}", '
-                    f'the page pass read "{standing.reading}" — the picture '
-                    f'says which')
+                    msg("this tile's own name reads \"{own}\", the page pass "
+                        "read \"{page}\" — the picture says which",
+                        own=decision.reading, page=standing.reading))
                 challenged += 1
             continue
         # Two positions one row apart can be the same tile seen either side of
@@ -1988,8 +2268,11 @@ def _one_tile_per_relic(candidates, notes) -> int:
                 candidate.contested = True
                 candidate.doubt_word = None
                 candidate.doubt = (
-                    f"{len(keepers)} tiles claim to be this relic and they "
-                    f"cannot all be right — the pictures say which")
+                    msgn("{n} tiles claim to be this relic and they cannot "
+                         "all be right — the pictures say which",
+                         "{n} tiles claim to be this relic and they cannot "
+                         "all be right — the pictures say which",
+                         len(keepers)))
             contested += len(keepers)
 
     if dropped:
@@ -2037,7 +2320,7 @@ def _flag_repeated_items(candidates, notes) -> int:
     for repeats in by_item.values():
         if len(repeats) < 2:
             continue
-        repeats.sort(key=lambda c: (-c.score, -c.lead))
+        repeats.sort(key=lambda c: (c.unproven, -c.score, -c.lead))
         keeper = repeats[0]
         for candidate in repeats[1:]:
             # A different rank is proof of a different object. A cosmetic
@@ -2136,7 +2419,7 @@ def _attach_evidence(candidates, cells, grid, frame_files, scrolls,
     import cv2
 
     can_reread = lookup is not None
-    names = list(lookup) if lookup else []
+    names = _names_of(lookup) if lookup else []
 
     # One entry per (tile, separation, band height). Collected first, read
     # together, then resolved in priority order per tile.
@@ -2218,7 +2501,7 @@ def _attach_evidence(candidates, cells, grid, frame_files, scrolls,
     # unordered, so this is the count that climbs steadily.
     tiles_seen: set[int] = set()
     # PSM 6: a name band can wrap to three lines.
-    for index, text in ocrpool.read_crops(jobs, psm=6):
+    for index, text in ocrpool.read_crops(jobs, psm=6, lang=_data_of(names)):
         if text:
             texts[index] = " ".join(text.split())
         if progress:
@@ -2274,7 +2557,11 @@ def _attach_evidence(candidates, cells, grid, frame_files, scrolls,
         # stopped existing.
         stands = (best is not None
                   and _contains_words(candidate.reading, best.reading))
-        if best is not None and not stands and best.score > candidate.score:
+        # A built item that was not proven stays a question: a better reading
+        # of a name says nothing about the line the tile lacks. The re-read
+        # may still discard it, as anything untracked.
+        if (best is not None and not stands and best.score > candidate.score
+                and not candidate.unproven):
             candidate.name = best.name
             candidate.score = best.score
             candidate.lead = best.lead
@@ -2313,9 +2600,9 @@ def _attach_evidence(candidates, cells, grid, frame_files, scrolls,
             candidate.alternative = best.name
             candidate.doubt_word = None
             candidate.doubt = (
-                f'this tile\'s own name reads "{best.reading}", '
-                f'the page pass read "{candidate.reading}" — the picture says '
-                f'which')
+                msg("this tile's own name reads \"{own}\", the page pass "
+                    "read \"{page}\" — the picture says which",
+                    own=best.reading, page=candidate.reading))
         elif best is None and dismissal is not None:
             # The re-read positively named something untracked - a resource, a
             # skin, a key - which is grounds for discarding the tile. Failing to
@@ -2571,9 +2858,11 @@ def _read_quantities(candidates, cells, grid, frame_files, scrolls,
                 disputed += 1
                 owners[key].doubt_word = None
                 owners[key].doubt = (
-                    f"the stack count read differently in different frames "
-                    f"({', '.join(str(v) for v in sorted(set(v for v in votes if v)))})"
-                    f" — {value} is what most of them said")
+                    msg("the stack count read differently in different frames "
+                        "({counts}) — {value} is what most of them said",
+                        counts=", ".join(str(v) for v in
+                                         sorted(set(v for v in votes if v))),
+                        value=value))
     if disputed and notes is not None:
         notes.append(f"{disputed} stack count(s) disagreed between frames — "
                      f"the majority was taken and the tile flagged")
@@ -2737,6 +3026,7 @@ def decide_cell(hypotheses, names: list[str], ignored: list[str],
 
     names_folded, exact, ignored_folded, names_keyed = _folded_views(
         names, ignored)
+    language = getattr(names, "language", gamelang.DEFAULT)
 
     seen_rank: int | None = None
     seen_refinement: str | None = None
@@ -2745,11 +3035,11 @@ def decide_cell(hypotheses, names: list[str], ignored: list[str],
         bare, rank = quantity_mod.strip_rank(hypothesis)
         if rank is not None:
             seen_rank = rank if seen_rank is None else max(seen_rank, rank)
-        _, refinement = quantity_mod.strip_refinement(bare)
+        _, refinement = quantity_mod.strip_refinement(bare, language)
         if refinement is not None and seen_refinement is None:
             seen_refinement = refinement
-        text = match_mod.normalise(hypothesis)
-        if not text or _is_fragment(text):
+        text = match_mod.normalise(hypothesis, language)
+        if not text or _is_fragment(text, language):
             continue
 
         if len(text) < MIN_READING:
@@ -2892,9 +3182,12 @@ def decide_cell(hypotheses, names: list[str], ignored: list[str],
     # Prime twin is a question, and the review shows both.
     doubt = None
     doubt_word = None
+    #: The winner's name as the game writes it, and as the database does.
+    written = names.shown[best[0]] if language != gamelang.DEFAULT else best[0]
+    name = names.english[best[0]] if language != gamelang.DEFAULT else best[0]
     if best[1] < 100 and _has_prime_twin(best[0], names):
-        doubt = (f"{best[0]} has a Prime version, and a reading that lost the "
-                 f"word would look exactly like this")
+        doubt = msg("{name} has a Prime version, and a reading that lost the "
+                    "word would look exactly like this", name=written)
     elif _head_score(best[2], best[0]) < HEAD_MATCH_MIN:
         # The first word of a name is the part that identifies it: hundreds of
         # names end "Prime Blueprint", and only one begins "Pandero". A reading
@@ -2902,9 +3195,10 @@ def decide_cell(hypotheses, names: list[str], ignored: list[str],
         # says nothing about which one it is - "le Prime Blueprint" matched Lex
         # Prime Blueprint at 97.3 and went straight into the inventory.
         doubt_word = best[0].split()[0]
-        doubt = f"the reading does not clearly carry the word {doubt_word!r}"
+        doubt = msg("the reading does not clearly carry the word {word}",
+                    word=quoted(doubt_word))
 
-    return Decision(best[0], best[1], best_lead, best[2], rank=seen_rank,
+    return Decision(name, best[1], best_lead, best[2], rank=seen_rank,
                     refinement=seen_refinement, doubt=doubt,
                     doubt_word=doubt_word)
 
@@ -2964,17 +3258,65 @@ def _sweep_old_workdirs(keep_hours: float = 6.0) -> None:
             continue
 
 
+def shows_whole_inventory(words: list, scrolls: dict, heights: dict,
+                          sources: dict, language: str) -> bool:
+    """True when a file of the import shows the tab that lists everything.
+
+    Asked of the page pass's words before `drop_screen_fixed` takes the title
+    away. Counted per file, so that one such recording in a folder is enough.
+    """
+    title = gamelang.of(language).whole_tab
+    read: dict[int, set] = {}
+    titled: dict[int, set] = {}
+    for word in words:
+        source = sources.get(word.frame_index, 0)
+        read.setdefault(source, set()).add(word.frame_index)
+        height = heights.get(word.frame_index)
+        if word.text != title or not height:
+            continue
+        middle = (word.virtual_y - scrolls.get(word.frame_index, 0.0)
+                  + word.height / 2) / height
+        if ((word.x + word.width / 2) / height <= TAB_TITLE_RIGHT
+                and TAB_TITLE_TOP <= middle <= TAB_TITLE_BOTTOM):
+            titled.setdefault(source, set()).add(word.frame_index)
+    return any(len(found) >= WHOLE_TAB_SHARE * len(read[source])
+               for source, found in titled.items())
+
+
+def unreadable(connection: sqlite3.Connection, language: str) -> str | None:
+    """Why a recording of a game in `language` cannot be read here, or None.
+
+    Asked before a scan starts, by the scan and by whoever starts one: without
+    tesseract's data for the language, or without the game's names in it, a
+    reading takes its twenty minutes and names nothing right. English lacks
+    neither as far as this can tell.
+    """
+    if language == gamelang.DEFAULT:
+        return None
+    return (gamelang.ocr_problem(language)
+            or localnames.screen_names_missing(connection, language))
+
+
 def scan(video_path: str, connection: sqlite3.Connection,
          movement_step: float = frames_mod.MOVEMENT_STEP,
          progress=None, cancel=None,
-         max_image_pixels: int = frames_mod.MAX_IMAGE_PIXELS) -> ScanResult:
+         max_image_pixels: int = frames_mod.MAX_IMAGE_PIXELS,
+         language: str = gamelang.DEFAULT) -> ScanResult:
     """Read a recording. `progress` receives a Progress; `cancel` is polled.
+
+    `language` is the game's in the recording; what comes back names things as
+    the database does, whatever it is.
 
     Cancelling returns what was read so far rather than nothing: eighteen
     minutes of work should not evaporate because the user changed their mind at
     minute seventeen, and a partial result is still reviewable.
     """
     _sweep_old_workdirs()
+
+    problem = unreadable(connection, language)
+    if problem:
+        return ScanResult([], 0, 0, 0, 0, None, [problem], False,
+                          language=language)
 
     notes: list[str] = []
     started = time.perf_counter()
@@ -2998,8 +3340,8 @@ def scan(video_path: str, connection: sqlite3.Connection,
         # count is in its header.
         frames_total = pictures + sum(
             frames_mod.total_frames(path) for path in videos)
-        notes.append(
-            f"folder: {len(videos)} recording(s) and {pictures} screenshot(s)")
+        notes.append(msg("folder: {videos} recording(s) and {pictures} "
+                         "screenshot(s)", videos=len(videos), pictures=pictures))
     else:
         frames_total = frames_mod.total_frames(video_path)
 
@@ -3025,6 +3367,8 @@ def scan(video_path: str, connection: sqlite3.Connection,
     sharpness: dict[int, float] = {}
     #: (height, width) of the frames, for turning the grid into fractions.
     frame_size: tuple = ()
+    #: frame index -> height in pixels; the files of a folder can differ.
+    frame_heights: dict[int, int] = {}
     frames_read = 0
 
     with ocr_mod.Engine(psm=ocr_mod.PSM_BLOCK):
@@ -3077,6 +3421,7 @@ def scan(video_path: str, connection: sqlite3.Connection,
             if not frame_size:
                 frame_size = sample.image.shape[:2]
             scrolls[sample.index] = sample.scroll
+            frame_heights[sample.index] = sample.image.shape[0]
             if sample.still:
                 still_frames.add(sample.index)
             frame_source[sample.index] = sample.source
@@ -3093,10 +3438,11 @@ def scan(video_path: str, connection: sqlite3.Connection,
                                      else 0.7 * smoothed_rate + 0.3 * instant)
                     last_time, last_index = now, sample.index
                 progress(Progress(sample.index, frames_total, 0, now - started,
-                                  rate=smoothed_rate, stage="sampling"))
+                                  rate=smoothed_rate, stage=N_("sampling", "scan stage")))
             if cancel is not None and cancel():
-                notes.append(f"cancelled after {frames_read} frames — "
-                             f"the partial result is still usable")
+                notes.append(msg("cancelled after {frames} frames — the "
+                                 "partial result is still usable",
+                                 frames=frames_read))
                 break
 
         # --- pass two: read them across every core -------------------------
@@ -3110,10 +3456,11 @@ def scan(video_path: str, connection: sqlite3.Connection,
             elapsed = time.perf_counter() - read_started
             progress(Progress(done, total_refs, len(words), elapsed,
                               rate=done / elapsed if elapsed > 0 else None,
-                              stage="reading"))
+                              stage=N_("reading", "scan stage")))
 
-        for index, scroll, found in ocrpool.read_files(refs, progress=report,
-                                                       cancel=cancel):
+        for index, scroll, found in ocrpool.read_files(
+                refs, progress=report, cancel=cancel,
+                lang=gamelang.of(language).tesseract):
             for word in found:
                 words.append(pm.Word(
                     text=word["text"], x=float(word["left"]),
@@ -3140,6 +3487,12 @@ def scan(video_path: str, connection: sqlite3.Connection,
     # the other. A scan whose answer depends on process scheduling cannot be
     # measured, and this project is measured for a living.
     words.sort(key=lambda w: (w.frame_index, w.virtual_y, w.x, w.text))
+    whole = shows_whole_inventory(words, scrolls, frame_heights, frame_source,
+                                  language)
+    if whole:
+        notes.append(msg("this import shows the tab {tab}, which lists the "
+                         "whole inventory: record one tab at a time instead",
+                         tab=gamelang.of(language).whole_tab))
     words = pm.drop_screen_fixed(words, scrolls)
 
     measured = None
@@ -3151,8 +3504,9 @@ def scan(video_path: str, connection: sqlite3.Connection,
         borrowed = (int(round(remembered[0] * frame_size[0])),
                     int(round(remembered[1] * frame_size[1])), 0.0)
         if len(pitches) < PITCH_VOTES:
-            notes.append(f"tile grid remembered from an earlier scan: "
-                         f"{borrowed[0]}px rows, {borrowed[1]}px columns")
+            notes.append(msg("tile grid remembered from an earlier scan: "
+                             "{rows}px rows, {columns}px columns",
+                             rows=borrowed[0], columns=borrowed[1]))
             pitches = [borrowed]
     if pitches:
         # The median of what was measured, not the mean: one frame with a
@@ -3162,9 +3516,13 @@ def scan(video_path: str, connection: sqlite3.Connection,
         measured = (rows[len(rows) // 2], columns[len(columns) // 2],
                     max(p[2] for p in pitches))
         spread = rows[-1] - rows[0]
-        notes.append(f"tile grid measured off the picture: {measured[0]}px rows, "
-                     f"{measured[1]}px columns, from {len(pitches)} frame(s)"
-                     + (f" (spread {spread}px)" if spread else ""))
+        found = dict(rows=measured[0], columns=measured[1], frames=len(pitches))
+        notes.append(
+            msg("tile grid measured off the picture: {rows}px rows, {columns}px "
+                "columns, from {frames} frame(s) (spread {spread}px)",
+                spread=spread, **found) if spread else
+            msg("tile grid measured off the picture: {rows}px rows, {columns}px "
+                "columns, from {frames} frame(s)", **found))
         # Remembered for the next capture, as a fraction of the frame.
         if len(pitches) >= PITCH_VOTES and frame_size:
             try:
@@ -3176,7 +3534,8 @@ def scan(video_path: str, connection: sqlite3.Connection,
     if grid is None:
         shutil.rmtree(workdir, ignore_errors=True)
         return ScanResult([], frames_read, words_total, len(words), 0, None,
-                          notes, was_cancelled)
+                          notes, was_cancelled, language=language,
+                          whole_inventory=whole)
 
     # Take the accumulated scroll error out before anything is filed by row.
     settled = pm.settle(words, grid, scrolls, sources=frame_source)
@@ -3193,9 +3552,10 @@ def scan(video_path: str, connection: sqlite3.Connection,
                      f"scroll offset drifts as it accumulates, and half a row "
                      f"of it files one tile under two rows")
     cells = pm.assign(words, grid)
-    lookup = _tracked_names(connection)
-    names = list(lookup)
-    ignored = _ignored_names(connection)
+    lookup = screen_lookup(connection, language)
+    names = _names_of(lookup)
+    ignored = (lookup.decoys if isinstance(lookup, Lookup)
+               else _ignored_names(connection))
     learned = dbq.learned_ignores(connection)
     # Every word that appears in a decoy name. A tile whose name wraps to two
     # lines can have one line assigned as a cell of its own, and a single word
@@ -3242,7 +3602,8 @@ def scan(video_path: str, connection: sqlite3.Connection,
         notes.append("cancelled — name re-reading and stack counts skipped")
         shutil.rmtree(workdir, ignore_errors=True)
         return ScanResult(candidates, frames_read, words_total, len(words),
-                          len(cells), grid, notes, True)
+                          len(cells), grid, notes, True, language=language,
+                          whole_inventory=whole)
 
     # The passes after reading are not instant and used to report nothing, so
     # the bar sat at 99% with "0s left" while the re-read worked through the
@@ -3263,10 +3624,12 @@ def scan(video_path: str, connection: sqlite3.Connection,
     # never recognised is not in that list, and every pass after this one is
     # driven by it - so a tile found later than here would get no picture, no
     # stack count and no re-read.
+    seen_bands: dict[tuple[int, int], list] = {}
     _sweep_frames(candidates, cells, grid, frame_files, scrolls, still_frames,
                   frame_source, lookup, ignored, decoy_words, learned, notes,
-                  sharpness=sharpness, cache=frame_cache,
-                  progress=lambda done: finishing(done, "sweeping the grid",
+                  sharpness=sharpness, cache=frame_cache, seen=seen_bands,
+                  progress=lambda done: finishing(done, N_("sweeping the grid",
+                                               "scan stage"),
                                                   len(frame_files)))
 
     drift: list[float] = []
@@ -3277,7 +3640,17 @@ def scan(video_path: str, connection: sqlite3.Connection,
         candidates, cells, grid, frame_files, scrolls, lookup=lookup, drift=drift,
         ignored=ignored, decoy_words=decoy_words, learned=learned,
         cache=frame_cache,
-        progress=lambda done: finishing(done, "re-reading names", review_count))
+        progress=lambda done: finishing(done, N_("re-reading names",
+                                                 "scan stage"), review_count))
+
+    # Both after the re-read, which clears a doubt on the strength of the same
+    # band, and before the repeat check, which would otherwise demote the built
+    # item in favour of a helmet that carries its name.
+    names = _names_of(lookup)
+    if isinstance(names, ScreenNames):
+        _heed_longer_names(candidates, names, seen_bands, notes)
+        _prove_built_items(candidates, names, cells, grid, frame_files, scrolls,
+                           frame_cache, notes, ignored, decoy_words, learned)
 
     # After the re-read, not before: the re-read changes what a tile matched and
     # what it scored, so checking first meant a demoted repeat could be re-read
@@ -3304,7 +3677,8 @@ def scan(video_path: str, connection: sqlite3.Connection,
             candidates, cells, grid, frame_files, scrolls, lookup=lookup,
             ignored=ignored, decoy_words=decoy_words, learned=learned,
             cache=frame_cache,
-            progress=lambda done: finishing(done, "checking repeats", repeats))
+            progress=lambda done: finishing(done, N_("checking repeats",
+                                                     "scan stage"), repeats))
         rescued += rescued_again
         discarded += discarded_again
 
@@ -3337,7 +3711,7 @@ def scan(video_path: str, connection: sqlite3.Connection,
         candidates, cells, grid, frame_files, scrolls, notes=notes,
         cache=frame_cache,
         progress=lambda done, total=None: finishing(
-            done, "reading stack counts", total or len(candidates)))
+            done, N_("reading stack counts", "scan stage"), total or len(candidates)))
     if stacked:
         notes.append(f"{stacked} tile(s) carried a stack badge")
     # Keep the frames candidates point at, small enough to hold. Before the
@@ -3354,4 +3728,5 @@ def scan(video_path: str, connection: sqlite3.Connection,
     shutil.rmtree(workdir, ignore_errors=True)
 
     return ScanResult(candidates, frames_read, words_total, len(words),
-                      len(cells), grid, notes, was_cancelled, kept_frames)
+                      len(cells), grid, notes, was_cancelled, kept_frames,
+                      language, whole)

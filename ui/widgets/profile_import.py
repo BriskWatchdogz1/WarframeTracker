@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 from ui import file_dialogs, settings_io, theme
 from ui.workers import profile_fetch
 from wft.data import db as dbq
+from wft.i18n import dated, error_text, shown, t
 from wft.profile import fetch
 
 
@@ -49,7 +50,7 @@ class ProfileImport(QFrame):
         layout.setContentsMargins(*theme.card_margins())
         layout.setSpacing(theme.px(0.7))
 
-        header = QLabel("Mastery from your Warframe profile")
+        header = QLabel(t("Mastery from your Warframe profile"))
         header.setObjectName("CardHeading")
         layout.addWidget(header)
 
@@ -58,11 +59,11 @@ class ProfileImport(QFrame):
         # collection. The profile carries the affinity earned on every item the
         # account has ever levelled, sold or not, keyed by the same identifier
         # this database uses.
-        what = QLabel("Marks everything this account has ever levelled to its "
-                      "rank cap, including items levelled and sold long ago. "
-                      "A scan cannot see those — nothing about them is on "
-                      "screen. Once your account id is in, the tool fetches "
-                      "your profile by itself, once a day.")
+        what = QLabel(t("Marks everything this account has ever levelled to its "
+                        "rank cap, including items levelled and sold long ago. "
+                        "A scan cannot see those — nothing about them is on "
+                        "screen. Once your account id is in, the tool fetches "
+                        "your profile by itself, once a day."))
         what.setWordWrap(True)
         what.setStyleSheet(f"color: {theme.TEXT_DIM};")
         layout.addWidget(what)
@@ -70,12 +71,12 @@ class ProfileImport(QFrame):
         row = QHBoxLayout()
         self.account_edit = QLineEdit(
             str(self.cfg.get("profile.account_id", "") or ""))
-        self.account_edit.setPlaceholderText("Account id — 24 hex characters")
+        self.account_edit.setPlaceholderText(t("Account id — 24 hex characters"))
         self.account_edit.textChanged.connect(self._update_profile_url)
         self.account_edit.editingFinished.connect(self._save_account_id)
-        copy_btn = QPushButton("Copy address")
+        copy_btn = QPushButton(t("Copy address"))
         copy_btn.clicked.connect(self._copy_profile_url)
-        load_btn = QPushButton("Load saved profile...")
+        load_btn = QPushButton(t("Load saved profile..."))
         load_btn.clicked.connect(self._load_mastery)
         row.addWidget(self.account_edit, 3)
         row.addWidget(copy_btn, 1)
@@ -83,14 +84,14 @@ class ProfileImport(QFrame):
         layout.addLayout(row)
 
         auto_row = QHBoxLayout()
-        self.auto_box = QCheckBox("Fetch my profile once a day")
+        self.auto_box = QCheckBox(t("Fetch my profile once a day"))
         self.auto_box.setChecked(bool(self.cfg.get("profile.auto_fetch", True)))
         self.auto_box.toggled.connect(self._set_auto)
         self.reload_btn = QPushButton()
         self.reload_btn.setIcon(self.style().standardIcon(
             QStyle.StandardPixmap.SP_BrowserReload))
-        self.reload_btn.setToolTip("Fetch my profile now")
-        self.reload_btn.setAccessibleName("Fetch my profile now")
+        self.reload_btn.setToolTip(t("Fetch my profile now"))
+        self.reload_btn.setAccessibleName(t("Fetch my profile now"))
         self.reload_btn.clicked.connect(self._reload)
         auto_row.addWidget(self.auto_box)
         auto_row.addStretch(1)
@@ -110,7 +111,7 @@ class ProfileImport(QFrame):
         layout.addWidget(self.warning_label)
 
         review_row = QHBoxLayout()
-        self.review_btn = QPushButton("Review...")
+        self.review_btn = QPushButton(t("Review..."))
         self.review_btn.setObjectName("Primary")
         self.review_btn.clicked.connect(self._review)
         self.review_btn.hide()
@@ -127,13 +128,13 @@ class ProfileImport(QFrame):
         # The id has to come from the browser once; everything after it is
         # done here. "Copy address" and "Load saved profile..." are the way
         # in when the server refuses the tool's own request.
-        self.profile_feedback = QLabel(
+        self.profile_feedback = QLabel(t(
             "Find your id once: log in at warframe.com, press F12, open "
             "Storage (Firefox) or Application (Chrome), then Cookies, "
             "https://www.warframe.com, select the cookie \"user-info\" and "
             "copy \"user_id\" from its parsed value into the field above. "
             "If the server ever refuses the tool, copy the address, open it "
-            "in your browser, save the page as a file and load it here.")
+            "in your browser, save the page as a file and load it here."))
         self.profile_feedback.setTextFormat(Qt.PlainText)
         self.profile_feedback.setWordWrap(True)
         self.profile_feedback.setStyleSheet(f"color: {theme.TEXT_DIM};")
@@ -172,7 +173,7 @@ class ProfileImport(QFrame):
     def _local(text_or_dt) -> str:
         moment = fetch.parse_stamp(text_or_dt) if isinstance(text_or_dt, str) \
             else text_or_dt
-        return moment.astimezone().strftime("%Y-%m-%d %H:%M")
+        return dated(moment.astimezone(), time=True)
 
     def refresh_state(self):
         """Read the log and write the card's lines. Everything comes from the database."""
@@ -189,32 +190,35 @@ class ProfileImport(QFrame):
             last, recent, pending = None, 0, None
 
         if last is None:
-            lines.append("Not fetched yet.")
+            lines.append(t("Not fetched yet."))
         else:
-            how = "automatic" if last["kind"] == "auto" else "reload"
+            how = t("automatic") if last["kind"] == "auto" else t("reload")
             code = (f"HTTP {last['status']}" if last["status"] is not None
-                    else "no answer")
-            lines.append(f"Last fetch {self._local(last['at'])} ({how}): "
-                         f"{code} — {last['detail']}")
+                    else t("no answer"))
+            lines.append(t("Last fetch {time} ({how}): {code} — {detail}",
+                           time=self._local(last['at']), how=how, code=code,
+                           detail=fetch.recall(last['detail'])))
         path = fetch.profile_path(self.cfg)
         if path.is_file():
-            lines.append(f"Kept copy: {path}")
+            lines.append(t("Kept copy: {path}", path=path))
         if not have_id:
-            lines.append("Enter your account id to fetch automatically.")
+            lines.append(t("Enter your account id to fetch automatically."))
         elif not self.auto_box.isChecked():
-            lines.append("Automatic fetching is off.")
+            lines.append(t("Automatic fetching is off."))
         else:
             when = fetch.next_due(self.conn) if last is not None else None
-            lines.append("Next automatic fetch: "
-                         + ("at the next check" if when is None or when <= now
-                            else f"after {self._local(when)}"))
+            lines.append(
+                t("Next automatic fetch: at the next check")
+                if when is None or when <= now else
+                t("Next automatic fetch: after {time}", time=self._local(when)))
         self.state_label.setText("\n".join(lines))
 
         if recent >= fetch.WARN_COUNT:
-            self.warning_label.setText(
-                f"{recent} requests in the last 24 hours. Many requests in a "
+            self.warning_label.setText(t(
+                "{count} requests in the last 24 hours. Many requests in a "
                 "short time have already made Warframe's server lock an address "
-                "out of the game's login. Wait before fetching again.")
+                "out of the game's login. Wait before fetching again.",
+                count=recent))
             self.warning_label.show()
         else:
             self.warning_label.hide()
@@ -228,16 +232,16 @@ class ProfileImport(QFrame):
         self.reload_btn.setEnabled(
             not busy and fetch.valid_id(self.cfg.get("profile.account_id", "")))
         if busy:
-            self.reload_btn.setToolTip("Fetching your profile...")
+            self.reload_btn.setToolTip(t("Fetching your profile..."))
         else:
-            self.reload_btn.setToolTip("Fetch my profile now")
+            self.reload_btn.setToolTip(t("Fetch my profile now"))
 
     # --- fetching ------------------------------------------------------------
 
     def _reload(self):
         if not self._save_account_id():
-            self.state_label.setText("Enter a valid account id first "
-                                     "(24 hex characters).")
+            self.state_label.setText(t("Enter a valid account id first "
+                                       "(24 hex characters)."))
             return
         self.fetcher.start("manual")
 
@@ -252,7 +256,8 @@ class ProfileImport(QFrame):
         found = self._pending
         if found is None:
             return
-        if MasteryImport(self.conn, found, self).exec():
+        if MasteryImport(self.conn, found, self,
+                         names=dbq.game_names(self.cfg, self.conn)).exec():
             dbq.note_mastery_import(self.conn)
             self.imported.emit()
         self.refresh_state()
@@ -262,27 +267,27 @@ class ProfileImport(QFrame):
     def _copy_profile_url(self):
         text = self.profile_url_label.text()
         if not text:
-            self.profile_feedback.setText("Enter your account id first.")
+            self.profile_feedback.setText(t("Enter your account id first."))
             return
         QApplication.clipboard().setText(text)
         self.profile_feedback.setText(
-            "Address copied. Open it in a browser, save what it shows as a "
-            "file, then load that file here.")
+            t("Address copied. Open it in a browser, save what it shows as a "
+              "file, then load that file here."))
 
     def _load_mastery(self):
         from ui.widgets.mastery_import import MasteryImport
         from wft.profile import mastery as profile_mod
 
         path = file_dialogs.open_file(
-            self, "The profile page you saved", "",
-            "Profile data (*.json *.txt *.html);;All files (*)")
+            self, t("The profile page you saved"), "",
+            t("Profile data (*.json *.txt *.html);;All files (*)"))
         if not path:
             return
 
         try:
             entries = profile_mod.load(path)
         except ValueError as exc:
-            self.profile_feedback.setText(str(exc))
+            self.profile_feedback.setText(shown(error_text(exc)))
             return
 
         found = profile_mod.resolve(self.conn, entries)
@@ -290,17 +295,19 @@ class ProfileImport(QFrame):
 
         if not found["mastered"]:
             dbq.note_mastery_import(self.conn)
-            self.profile_feedback.setText(
-                f"{len(entries)} item(s) in the profile, nothing new — "
-                f"{found['already']} already marked, {found['short']} not yet "
-                f"at their rank cap.")
+            self.profile_feedback.setText(t(
+                "{count} item(s) in the profile, nothing new — {already} already "
+                "marked, {short} not yet at their rank cap.", count=len(entries),
+                already=found['already'], short=found['short']))
             self.imported.emit()
             return
 
-        if MasteryImport(self.conn, found, self).exec():
+        if MasteryImport(self.conn, found, self,
+                         names=dbq.game_names(self.cfg, self.conn)).exec():
             dbq.note_mastery_import(self.conn)
             self.imported.emit()
         done, total = dbq.mastered_count(self.conn)
-        self.profile_feedback.setText(
-            f"{done} of {total} tracked items are marked as mastered.")
+        self.profile_feedback.setText(t(
+            "{done} of {total} tracked items are marked as mastered.",
+            done=done, total=total))
         self.refresh_state()

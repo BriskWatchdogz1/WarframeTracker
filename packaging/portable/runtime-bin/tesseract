@@ -1,0 +1,8 @@
+#!/bin/sh
+# The bundled tesseract (unpacked AppImage, its own loader and libraries) with
+# the bundled language data.
+case "$0" in */*) here=${0%/*} ;; *) here=. ;; esac
+base=$(cd "$here/.." && pwd -P) || exit 1
+TESSDATA_PREFIX="$base/tessdata"
+export TESSDATA_PREFIX
+exec "$base/tesseract/AppRun" "$@"

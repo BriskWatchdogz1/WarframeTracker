@@ -19,14 +19,28 @@ from __future__ import annotations
 import sqlite3
 from datetime import datetime, timezone
 
+from wft.i18n import N_, fill, read_back
 from wft.profile import fetch as log
 
 #: The `fetch_log.job` of this update.
 JOB = "reference"
 
-BEGUN = "no answer recorded"
+BEGUN = log.NO_ANSWER
 #: How the detail of a run that went through ends; `is_ok` looks for it.
 OK_TAIL = "vault status refreshed"
+
+#: The lines a run that went through stores (`success_text`).
+_UPDATED = N_("updated")
+_UNCHANGED = N_("manifests unchanged")
+_ONE = N_("{count} manifest downloaded")
+_MANY = N_("{count} manifests downloaded")
+_DONE = N_("{head}, vault status refreshed")
+
+
+def recall(detail: str) -> str:
+    """A stored detail with its `Text`, for the interface; a failure's own
+    words stay as they are."""
+    return read_back(detail, (_DONE, _ONE, _MANY, _UPDATED, _UNCHANGED, BEGUN))
 
 
 def enabled(cfg) -> bool:
@@ -96,12 +110,12 @@ def success_text(result) -> str:
     """What a finished run says: manifests downloaded or unchanged, vault status."""
     downloaded = result.get("downloaded") if isinstance(result, dict) else None
     if downloaded is None:
-        head = "updated"
+        head = _UPDATED
     elif downloaded:
-        head = f"{downloaded} manifest{'s' if downloaded != 1 else ''} downloaded"
+        head = fill(_ONE if downloaded == 1 else _MANY, count=downloaded)
     else:
-        head = "manifests unchanged"
-    return f"{head}, {OK_TAIL}"
+        head = _UNCHANGED
+    return fill(_DONE, head=head)
 
 
 def is_ok(row) -> bool:

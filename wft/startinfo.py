@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tomllib
 
+from wft import gamelang, portable, uilang
 from wft.paths import tilde
 
 #: Keys whose value is never written, only whether one is set.
@@ -69,6 +70,8 @@ def _tesseract() -> str:
 
 def _versions() -> str:
     parts = [f"python {platform.python_version()}"]
+    if portable.active():
+        parts.append("portable download")
     try:
         import PySide6
         from PySide6.QtCore import qVersion
@@ -122,7 +125,9 @@ def lines(cfg) -> list[str]:
             lambda: (f"LANG={env('LANG')}, LC_ALL={env('LC_ALL')}, "
                      f"LC_MESSAGES={env('LC_MESSAGES')}"),
             _versions,
-            lambda: _hotkey(cfg)):
+            lambda: _hotkey(cfg),
+            lambda: f"interface language {uilang.current(cfg)}",
+            lambda: f"game language {gamelang.current(cfg).describe()}"):
         try:
             out.append(part())
         except Exception as exc:  # noqa: BLE001 - one unreadable fact is not the start

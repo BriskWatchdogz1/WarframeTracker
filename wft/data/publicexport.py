@@ -21,6 +21,7 @@ from typing import Callable, Iterable
 
 from wft import net
 from wft.config import Config
+from wft.i18n import msg
 
 # The shared agent string (see wft.USER_AGENT); kept under this name for the
 # modules that import it from here.
@@ -54,11 +55,13 @@ def _fetch(url: str, limit: int = MAX_MANIFEST_BYTES) -> bytes:
         return body
 
 
-def fetch_index(cfg: Config) -> dict[str, ManifestRef]:
-    """Download and parse the index into {filename: ManifestRef}."""
-    raw = _fetch(str(cfg.get("sources.index_url")))
+def fetch_index(cfg: Config, url: str | None = None) -> dict[str, ManifestRef]:
+    """Download and parse the index into {filename: ManifestRef}; `url` is the
+    index of another language than `sources.index_url`."""
+    raw = _fetch(url or str(cfg.get("sources.index_url")))
     if len(raw) > MAX_INDEX_BYTES:
-        raise net.ResponseTooLarge(f"the index is larger than {MAX_INDEX_BYTES} bytes")
+        raise net.ResponseTooLarge(msg("the index is larger than {count} bytes",
+                                       count=MAX_INDEX_BYTES))
     text = net.unlzma(raw, MAX_INDEX_TEXT_BYTES).decode("utf-8")
 
     refs: dict[str, ManifestRef] = {}
@@ -87,10 +90,12 @@ def save_hashes(cfg: Config, hashes: dict[str, str]) -> None:
     (cfg.manifest_dir / "index-hashes.json").write_text(json.dumps(hashes, indent=2, sort_keys=True))
 
 
-def outdated(cfg: Config, index: dict[str, ManifestRef]) -> list[ManifestRef]:
+def outdated(cfg: Config, index: dict[str, ManifestRef],
+             wanted: Iterable[str] | None = None) -> list[ManifestRef]:
     """Which of the manifests we care about changed since the last download."""
     known = load_hashes(cfg)
-    wanted: Iterable[str] = cfg.get("sources.manifests", [])
+    if wanted is None:
+        wanted = cfg.get("sources.manifests", [])
     pending = []
     for filename in wanted:
         ref = index.get(filename)

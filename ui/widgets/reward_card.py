@@ -14,8 +14,10 @@ from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout,
 )
 
+from wft.i18n import shown, t, tn
 from wft.market import reward_prices
-from wft.relic.score import DUCAT_THRESHOLD, Reward, Tier, looks_like_forma
+from wft.relic.score import (DUCAT_THRESHOLD, Reward, Tier, is_forma,
+                             looks_like_forma)
 
 def _badge_colour(key: str) -> str:
     """The colour for one badge, asked of the theme at paint time.
@@ -39,9 +41,9 @@ def mastery_line(reward: Reward) -> tuple[str, str] | None:
         # Not dimmed. "Already mastered" is the single fact that decides
         # whether a reward is worth taking for anything but ducats, and grey
         # is the colour this card uses for detail nobody has to read.
-        return ("already mastered", "warn")
+        return (t("already mastered"), "warn")
     if reward.item_name:
-        return ("not mastered yet", "good")
+        return (t("not mastered yet"), "good")
     return None
 
 
@@ -49,8 +51,103 @@ def ducat_line(reward: Reward) -> tuple[str, str] | None:
     """(text, colour-key) of the ducat value, or None. Also the text of the
     ducat badge (`badges_for`), so the three places cannot word it differently."""
     if reward.ducats:
-        return (f"{reward.ducats} ducats", "dim")
+        return (t("{ducats} ducats", ducats=reward.ducats), "dim")
     return None
+
+
+def chance_line(reward: Reward) -> tuple[str, str] | None:
+    """(text, colour-key) of how the part can still be had, or None when no
+    relic drops it any more and those held barely do."""
+    if reward.own_chance >= 0.05:
+        return (t("your relics give ~{chance:.0%}", chance=reward.own_chance),
+                "dim")
+    if reward.active_relics:
+        return (tn("{n} relic still drops it", "{n} relics still drop it",
+                   reward.active_relics), "dim")
+    return None
+
+
+def _scarcity(reward: Reward) -> tuple[int, int]:
+    """What `chance_line` shows, as something to compare: smaller is rarer.
+
+    The figure as shown and not the one behind it: of two cards that both say
+    "~30%" neither is ahead, and of two that the player's relics barely give,
+    the one fewer relics still drop is.
+    """
+    if reward.own_chance >= 0.05:
+        return (2, int(format(reward.own_chance, ".0%")[:-1]))
+    return (1, reward.active_relics) if reward.active_relics else (0, 0)
+
+
+def line_leaders(rewards, prices: dict | None) -> dict[int, frozenset[str]]:
+    """Which card of one reward screen is ahead in which line, by position:
+    "platinum", "ducats", "chance" (the rarest to the player), "mastery" (not
+    mastered yet beside a mastered one) and "missing" (the part is still wanted
+    beside one that is not).
+
+    Only recognised prime parts are compared, and a line is only marked when at
+    least two of them have a value and the values differ. Cards that share the
+    best value are all marked. The recommendation plays no part.
+    """
+    parts = [r for r in rewards
+             if r.part_unique is not None and not is_forma(r)]
+    leads: dict[int, set[str]] = {r.position: set() for r in rewards}
+
+    def compare(kind, values, best):
+        """`values` as (reward, value); returns nothing, marks the best."""
+        if len({value for _reward, value in values}) < 2:
+            return
+        top = best(value for _reward, value in values)
+        ahead = [reward for reward, value in values if value == top]
+        # A card without the line cannot be marked, and marking the next one
+        # would call it the best, which it is not.
+        if kind == "chance" and not all(chance_line(r) for r in ahead):
+            return
+        for reward in ahead:
+            leads[reward.position].add(kind)
+
+    platinum = [(r, reward_prices.platinum_of(r, prices)) for r in parts]
+    compare("platinum", [(r, v) for r, v in platinum if v is not None], max)
+    compare("ducats", [(r, r.ducats) for r in parts if r.ducats], max)
+    compare("chance", [(r, _scarcity(r)) for r in parts], min)
+    compare("mastery", [(r, not r.item_mastered) for r in parts
+                        if mastery_line(r)], max)
+    compare("missing", [(r, r.is_missing) for r in parts], max)
+    return {position: frozenset(kinds) for position, kinds in leads.items()}
+
+
+def jump_notes(verdict, first: int | None) -> dict[int, str]:
+    """What the cards say after a platinum price moved the recommendation away
+    from `first`, the position recommended when the reading was first shown, by
+    position; empty while it stands there. One place for the words: the overlay
+    and the cards of the Rewards page use it."""
+    if (first is None or verdict is None or verdict.best is None
+            or verdict.best.position == first):
+        return {}
+    return {first: t("initial selection"),
+            verdict.best.position: t("new pick: platinum price")}
+
+
+def _overlay_rows(reward: Reward,
+                  prices: dict | None) -> list[tuple[str, str]]:
+    """The overlay's lines under one card as (text, kind): the kind is the one
+    `line_leaders` compares, "" for none. The badges are one line, and what is
+    compared about it is whether the part is still wanted."""
+    ducats = ducat_line(reward)
+    rows: list[tuple[str, str]] = []
+    if reward.part_unique is not None and reward.tier is not Tier.JUNK:
+        mastery = mastery_line(reward)
+        rows = [(line[0], kind) for line, kind in
+                ((ducats, "ducats"), (mastery, "mastery")) if line]
+    # "Not recognised" (the one badge in "bad" of an unmatched card) says
+    # nothing over the game.
+    badges = [text for text, key in badges_for(reward)
+              if not (ducats and text == ducats[0])
+              and not (reward.part_unique is None and key == "bad")]
+    if badges:
+        rows.append(("  ·  ".join(badges), "missing"))
+    price = reward_prices.line(reward, prices)
+    return ([(shown(price), "platinum")] if price else []) + rows[:3]
 
 
 def overlay_lines(reward: Reward, prices: dict | None = None) -> list[str]:
@@ -64,32 +161,35 @@ def overlay_lines(reward: Reward, prices: dict | None = None) -> list[str]:
     With `prices` the platinum line comes before them, first so that the prices
     of all cards stand at one height.
     """
-    ducats = ducat_line(reward)
-    facts = []
-    if reward.part_unique is not None and reward.tier is not Tier.JUNK:
-        facts = [line for line in (ducats, mastery_line(reward)) if line]
-    lines = [text for text, _key in facts]
-    badges = [text for text, _key in badges_for(reward)
-              if not (ducats and text == ducats[0])
-              and text != "NOT RECOGNISED"]
-    if badges:
-        lines.append("  ·  ".join(badges))
-    price = reward_prices.line(reward, prices)
-    return ([price] if price else []) + lines[:3]
+    return [text for text, _kind in _overlay_rows(reward, prices)]
 
 
-def details_for(reward: Reward) -> list[tuple[str, str]]:
+def overlay_ahead(reward: Reward, prices: dict | None,
+                  leads: frozenset[str]) -> list[int]:
+    """Which of `overlay_lines` this card is ahead in, as their indexes; `leads`
+    is this card's entry of `line_leaders`."""
+    return [index for index, (_text, kind)
+            in enumerate(_overlay_rows(reward, prices)) if kind in leads]
+
+
+def details_for(reward: Reward,
+                leads: frozenset[str] = frozenset()) -> list[tuple[str, str]]:
     """Up to four lines of why, under the name.
 
     Facts, not scores. "3/4 pieces" is something to act on in four seconds;
     a number out of a hundred is not, which is the rule the badges follow too.
+
+    `leads` is this card's entry of `line_leaders`: those lines get the
+    colour-key "best", the colour set for the best value; the mastery
+    line keeps its own.
     """
     if reward.part_unique is None or reward.tier is Tier.JUNK:
         return []
 
     lines: list[tuple[str, str]] = []
     if reward.item_name:
-        progress = (f"  ·  {reward.set_owned}/{reward.set_total} pieces"
+        progress = ("  ·  " + t("{owned}/{total} pieces", owned=reward.set_owned,
+                                total=reward.set_total)
                     if reward.set_total else "")
         # What the set is short of, but only on a card that is not it. A
         # duplicate over "3/4 pieces" reads as progress towards that fraction,
@@ -102,21 +202,19 @@ def details_for(reward: Reward) -> list[tuple[str, str]]:
         if (not reward.is_missing and reward.set_missing
                 and not reward.item_built and not reward.item_mastered
                 and 0 < reward.set_owned < reward.set_total):
-            short = ("  ·  needs " + reward.set_missing[0]
-                     if len(reward.set_missing) == 1 else
-                     f"  ·  needs {len(reward.set_missing)} other pieces")
-        lines.append((f"{reward.item_name}{progress}{short}", "text"))
+            short = "  ·  " + (
+                t("needs {part}", part=reward.set_missing[0])
+                if len(reward.set_missing) == 1 else
+                t("needs {count} other pieces", count=len(reward.set_missing)))
+        lines.append((f"{reward.shown_item_name}{progress}{short}", "text"))
     # Said the way it would be said out loud. "Mastery still owed" was
     # accurate and meant nothing to the person reading it in four seconds.
-    for line in (mastery_line(reward), ducat_line(reward)):
+    for kind, line in (("mastery", mastery_line(reward)),
+                       ("ducats", ducat_line(reward)),
+                       ("chance", chance_line(reward))):
         if line:
-            lines.append(line)
-    if reward.own_chance >= 0.05:
-        lines.append((f"your relics give ~{reward.own_chance:.0%}", "dim"))
-    elif reward.active_relics == 1:
-        lines.append(("1 relic still drops it", "dim"))
-    elif reward.active_relics:
-        lines.append((f"{reward.active_relics} relics still drop it", "dim"))
+            best = kind in leads and kind != "mastery"
+            lines.append((line[0], "best" if best else line[1]))
     return lines[:4]
 
 
@@ -126,31 +224,35 @@ def badges_for(reward: Reward) -> list[tuple[str, str]]:
     """
     if reward.part_unique is None:
         if looks_like_forma(reward.raw_text):
-            return [("FORMA", "junk")]
-        return [("NOT RECOGNISED", "bad")]
+            return [(t("FORMA"), "junk")]
+        return [(t("NOT RECOGNISED"), "bad")]
 
     if reward.tier is Tier.JUNK:
-        return [("FORMA", "junk")]
+        return [(t("FORMA"), "junk")]
 
     badges: list[tuple[str, str]] = []
     if reward.is_missing:
-        badges.append(("MISSING", "bad"))
+        badges.append((t("MISSING"), "bad"))
         # Completing a set is the one thing worth a badge over the fraction:
         # it is the difference between pieces and a Warframe.
         if reward.completes_set:
-            badges.append(("COMPLETES SET", "good"))
+            badges.append((t("COMPLETES SET"), "good"))
         elif 0 < reward.set_owned < reward.set_total:
-            badges.append((f"{reward.set_owned}/{reward.set_total} parts", "warn"))
+            badges.append((t("{owned}/{total} parts", owned=reward.set_owned,
+                             total=reward.set_total), "warn"))
         if reward.reach == "unreachable":
-            badges.append(("NO OTHER SOURCE", "vaulted"))
+            badges.append((t("NO OTHER SOURCE"), "vaulted"))
         elif reward.reach == "scarce":
-            badges.append(("SCARCE", "warn"))
+            badges.append((t("SCARCE"), "warn"))
     else:
-        headline = "BUILT" if reward.owned_count == 0 and reward.item_built else "OWNED"
         # How many. "OWNED" over a third copy says the same thing as over a
         # first one, and they are not the same offer.
-        if headline == "OWNED" and reward.owned_count > 1:
-            headline = f"OWNED ×{reward.owned_count}"
+        if reward.owned_count == 0 and reward.item_built:
+            headline = t("BUILT")
+        elif reward.owned_count > 1:
+            headline = t("OWNED ×{count}", count=reward.owned_count)
+        else:
+            headline = t("OWNED")
         badges.append((headline, "good"))
         if reward.ducats:
             colour = "good" if reward.ducats >= DUCAT_THRESHOLD else "dim"
@@ -252,6 +354,12 @@ class RewardCard(QFrame):
         self.price_label.setVisible(False)
         layout.addWidget(self.price_label)
 
+        # Set when a late price moved the recommendation (`jump_notes`).
+        self.note_label = QLabel("")
+        self.note_label.setWordWrap(True)
+        self.note_label.setVisible(False)
+        layout.addWidget(self.note_label)
+
         layout.addStretch(1)
 
         self.badge_labels: list[QLabel] = []
@@ -271,7 +379,7 @@ class RewardCard(QFrame):
         # small numbered button in a row underneath. Recording the pick is the
         # one action on this page, so it goes where the eye already is: on the
         # card, the size of the card.
-        self.took_button = QPushButton(f"I took this   ({position})")
+        self.took_button = QPushButton(t("I took this   ({position})", position=position))
         self.took_button.setCursor(Qt.PointingHandCursor)
         self.took_button.setMinimumHeight(theme.px(3))
         self.took_button.clicked.connect(lambda: self.taken.emit(self.position))
@@ -293,6 +401,7 @@ class RewardCard(QFrame):
         for label in self.detail_labels:
             label.setVisible(False)
         self.set_price(None)
+        self.set_note(None)
         self.took_button.setVisible(False)
         self.name_label.setStyleSheet(theme.text("display", theme.TEXT_FAINT, weight=600))
         for label in self.badge_labels:
@@ -340,22 +449,34 @@ class RewardCard(QFrame):
         self.picture.setPixmap(pixmap)
         self.picture.setVisible(True)
 
-    def set_price(self, text: str | None) -> None:
+    def set_price(self, text: str | None, best_colour: str | None = None) -> None:
         """The platinum line (`reward_prices.line`), or None for none.
 
-        One look on every card, the recommended one included: the frame says
-        which to take, whatever the price had to do with it. Styled here and not when the card is built,
-        so it follows a change of theme.
+        The frame says which card to take, whatever the price had to do with
+        it; `best_colour` is given when this price is the highest on screen and
+        only says that. Styled here and not when the card is built, so it
+        follows a change of theme.
         """
-        self.price_label.setText(text or "")
+        self.price_label.setText(shown(text) or "")
         self.price_label.setStyleSheet(
-            f"font-size: 1.250em; font-weight: 700; color: {theme.TEXT};")
+            "font-size: 1.250em; font-weight: 700; "
+            f"color: {best_colour or theme.TEXT};")
         self.price_label.setVisible(bool(text))
 
+    def set_note(self, text: str | None) -> None:
+        """The line that says where the recommendation moved from or to, or
+        None for none."""
+        self.note_label.setText(text or "")
+        self.note_label.setStyleSheet(theme.text("body", theme.WARN, 600))
+        self.note_label.setVisible(bool(text))
+
     def set_reward(self, reward: Reward, is_best: bool, is_alternative: bool,
-                   price: str | None = None):
+                   price: str | None = None,
+                   leads: frozenset[str] = frozenset(),
+                   best_colour: str | None = None):
+        """`best_colour`: the colour of the lines in `leads`."""
         self.number_label.setText(str(reward.position))
-        name = reward.name or reward.raw_text or "?"
+        name = reward.shown_name or reward.raw_text or "?"
         self.name_label.setText(name)
         # The recommendation is the bright one. Four names at equal weight
         # meant the green border had to carry the whole answer on its own, and
@@ -366,18 +487,19 @@ class RewardCard(QFrame):
                                       theme.text("display", theme.TEXT_DIM,
                                                  weight=600))
 
-        details = details_for(reward)
+        details = details_for(reward, leads)
         for index, label in enumerate(self.detail_labels):
             if index < len(details):
                 text, key = details[index]
                 label.setText(text)
-                label.setStyleSheet(
-                    f"font-size: 1.100em; color: {_badge_colour(key)};")
+                colour = (best_colour if key == "best" and best_colour
+                          else _badge_colour(key))
+                label.setStyleSheet(f"font-size: 1.100em; color: {colour};")
                 label.setVisible(True)
             else:
                 label.setVisible(False)
 
-        self.set_price(price)
+        self.set_price(price, best_colour if "platinum" in leads else None)
 
         badges = badges_for(reward)
         for index, label in enumerate(self.badge_labels):
@@ -390,7 +512,8 @@ class RewardCard(QFrame):
             else:
                 label.setVisible(False)
 
-        self.took_button.setText(f"I took this   ({reward.position})")
+        self.took_button.setText(t("I took this   ({position})",
+                                   position=reward.position))
         self.took_button.setVisible(True)
         if is_best:
             self._set_border(theme.GOOD, 5)
@@ -456,4 +579,6 @@ class RewardCard(QFrame):
         self._fade = animation
         from PySide6.QtCore import QTimer
 
-        QTimer.singleShot(index * self.STAGGER_MS, animation.start)
+        # The animation is the call's context: without one, a delay of 0 ms (the
+        # first card) still fires after the card is gone, and raises.
+        QTimer.singleShot(index * self.STAGGER_MS, animation, animation.start)

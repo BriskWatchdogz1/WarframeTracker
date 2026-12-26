@@ -10,6 +10,8 @@ from __future__ import annotations
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
 from PySide6.QtWidgets import QLayout, QSizePolicy, QToolButton, QWidget
 
+from wft.i18n import t
+
 ALL = "__all__"
 
 
@@ -104,7 +106,7 @@ class FilterChips(QWidget):
 
     changed = Signal(set)  # active keys, or {ALL} meaning no filter
 
-    def __init__(self, options: list[tuple[str, str]], all_label: str = "All", parent=None):
+    def __init__(self, options: list[tuple[str, str]], all_label: str | None = None, parent=None):
         super().__init__(parent)
         self._buttons: dict[str, QToolButton] = {}
         # Tall enough for however many lines the chips need, and no taller.
@@ -112,7 +114,8 @@ class FilterChips(QWidget):
         layout = Flow(self)
         layout.setContentsMargins(0, 0, 0, 0)
 
-        self._add(layout, ALL, all_label, checked=True)
+        self._add(layout, ALL, t("All") if all_label is None else all_label,
+                  checked=True)
         for key, label in options:
             self._add(layout, key, label)
 

@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 from ui import theme
 from ui.widgets.elided_label import ElidedLabel
 from ui.widgets.tile_view import TilePicture
+from wft.i18n import t, tn
 
 #: How tall the tile thumbnail is drawn, in line heights. Big enough to
 #: recognise the artwork and read the printed name on it, small enough that a
@@ -75,7 +76,7 @@ class AcceptedRow(QWidget):
         # screen.
         self.keep = QCheckBox()
         self.keep.setChecked(True)
-        self.keep.setToolTip("Unticked readings are not written")
+        self.keep.setToolTip(t("Unticked readings are not written"))
         row.addWidget(self.keep)
 
         # The count, here rather than two pages away. A wrong badge
@@ -88,15 +89,15 @@ class AcceptedRow(QWidget):
         self.count.setValue(max(0, count))
         #: What the scan counted, so a correction can be told from agreement.
         self._scanned = max(0, count)
-        self.count.setToolTip("How many of these you actually have")
+        self.count.setToolTip(t("How many of these you actually have"))
         # Fixed at what five figures and the buttons need at this text size:
         # 84px was under the minimum at 11, 14 and 20pt (100, 125 and 174px),
         # which left the field's buttons as slits in all 208 rows.
         self.count.setFixedWidth(self.count.minimumSizeHint().width())
         row.addWidget(self.count)
 
-        reopen = QPushButton("Wrong?")
-        reopen.setToolTip("Show the alternatives for this reading")
+        reopen = QPushButton(t("Wrong?"))
+        reopen.setToolTip(t("Show the alternatives for this reading"))
         reopen.clicked.connect(self.reopened.emit)
         row.addWidget(reopen)
 
@@ -122,9 +123,9 @@ class AcceptedRow(QWidget):
 
         # The reading beside the name is what makes a row checkable. A name on
         # its own never is: it is what the tool believes, not what it saw.
-        detail = f'read "{reading}"'
+        detail = t('read "{reading}"', reading=reading)
         if tiles > 1:
-            detail += f"  ·  {tiles} tiles"
+            detail += "  ·  " + tn("{n} tiles", "{n} tiles", tiles)
         if score < SCORE_WORTH_NOTING:
             detail += f"  ·  {score:.0f}"
         under = ElidedLabel(detail)

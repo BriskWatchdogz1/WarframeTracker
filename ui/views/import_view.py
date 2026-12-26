@@ -35,10 +35,12 @@ from ui import file_dialogs, theme
 from ui.widgets import tables
 from ui.widgets.accepted_row import AcceptedRow
 from ui.widgets.review_widget import ReviewWidget, review_chord
+from ui.widgets.words import category_word, kind_word
 from ui.workers.task import TaskWorker
 from ui.widgets.messages import plain
-from wft import logfile, readiness
+from wft import gamelang, logfile, readiness
 from wft.data import db as dbq
+from wft.i18n import N_, error_text, shown, t, tn
 from wft.inventory import frames as frames_mod, quantity as quantity_mod
 from wft.relic import match as match_mod
 
@@ -209,22 +211,23 @@ class Cluster:
         """
         if self.accepted:
             score = max((c.score for c in self.candidates), default=0.0)
-            return (f"accepted by the scan at {score:.0f} — Enter confirms, "
-                    f"pick another only if the reading says otherwise")
+            return t("accepted by the scan at {score} — Enter confirms, pick "
+                     "another only if the reading says otherwise",
+                     score=f"{score:.0f}")
         # Named doubt first: it says something specific, where the fallbacks
         # below can only guess from the numbers.
         stated = next((c.doubt for c in self.candidates
                        if getattr(c, "doubt", None)), None)
         if stated:
-            return stated
+            return shown(stated)
         if self.is_repeat:
             other = next(c.repeat_of for c in self.candidates if c.repeat_of)
-            return (f"{other} is already recognised on another tile — a second "
-                    f"one is usually a skin named after it")
+            return t("{name} is already recognised on another tile — a second "
+                     "one is usually a skin named after it", name=other)
         lead = max((c.lead for c in self.candidates), default=0.0)
         if lead <= 2:
-            return "several names fit this reading equally well"
-        return "the reading is too damaged to be sure"
+            return t("several names fit this reading equally well")
+        return t("the reading is too damaged to be sure")
 
     @property
     def evidence(self) -> bytes | None:
@@ -254,7 +257,7 @@ class Cluster:
         return None
 
 
-def _run_scan(video_path, db_path, movement_step, max_image_pixels,
+def _run_scan(video_path, db_path, movement_step, max_image_pixels, language,
               report=lambda _m: None, value=lambda _p: None, cancel=None):
     """Run a scan, reporting progress and honouring a cancel request.
 
@@ -284,13 +287,14 @@ def _run_scan(video_path, db_path, movement_step, max_image_pixels,
         now = _time.perf_counter()
         if now - last[0] >= 0.5:
             last[0] = now
-            report(progress.describe())
+            report(shown(progress.describe()))
             value(progress)
 
     try:
         return scan_mod.scan(video_path, connection, movement_step=movement_step,
                              progress=show, cancel=cancel,
-                             max_image_pixels=max_image_pixels)
+                             max_image_pixels=max_image_pixels,
+                             language=language)
     finally:
         connection.close()
 
@@ -320,7 +324,7 @@ class ImportView(QWidget):
         outer.setContentsMargins(*theme.page_margins())
         outer.setSpacing(theme.px(0.7))
 
-        title = QLabel("Import")
+        title = QLabel(t("Import"))
         title.setObjectName("ViewTitle")
         outer.addWidget(title)
 
@@ -351,21 +355,30 @@ class ImportView(QWidget):
         steps_layout.setSpacing(theme.px(0.7))
 
         for number, (heading, detail) in enumerate((
-            ("Record", "Record each inventory tab you want tracked, scrolling "
-                       "slowly from top to bottom, or take a screenshot of each "
-                       "screen (on KDE Spectacle does both; the guide has the "
-                       "keys). Put the files of one import in a folder of their "
-                       "own. A tile seen several times is read several times, "
-                       "and the repetition corrects the reading."),
-            ("Scan", "Reading a 4K recording takes a few minutes. Progress and "
-                     "a time estimate are shown throughout, and it can be "
-                     "cancelled without losing what was already read."),
-            ("Review", "Uncertain readings are shown beside a picture of the "
-                       "tile they came from, grouped so each distinct reading "
-                       "is one decision rather than one per tile."),
-            ("Apply", "Nothing reaches the database until this step. The final "
-                      "table lists every change against what is currently "
-                      "recorded, and each row can be unticked."),
+            (t("Record"), t(
+                "Record one inventory tab at a time, scrolling slowly from "
+                "top to bottom, or take a screenshot of each screen (on KDE "
+                "Spectacle does both; the guide has the keys). The tabs to "
+                "record are Warframes, Weapons, Companions (tick ONLY "
+                "SELLABLE there), Prime Parts, Vehicles, Archwing Weapons, "
+                "Necramechs and Relics. Leave out the tab that shows "
+                "everything: most of it is not tracked, and what resembles a "
+                "tracked name there becomes a question in the review. Put "
+                "the files of one import in a folder of their own. A tile "
+                "seen several times is read several times, and the "
+                "repetition corrects the reading.")),
+            (t("Scan"), t(
+                "Reading a 4K recording takes a few minutes. Progress and a "
+                "time estimate are shown throughout, and it can be cancelled "
+                "without losing what was already read.")),
+            (t("Review"), t(
+                "Uncertain readings are shown beside a picture of the tile "
+                "they came from, grouped so each distinct reading is one "
+                "decision rather than one per tile.")),
+            (t("Apply"), t(
+                "Nothing reaches the database until this step. The final table "
+                "lists every change against what is currently recorded, and "
+                "each row can be unticked.")),
         ), start=1):
             row = QHBoxLayout()
             row.setSpacing(theme.px(0.8))
@@ -390,35 +403,35 @@ class ImportView(QWidget):
         layout.addWidget(steps)
 
         row = QHBoxLayout()
-        choose_btn = QPushButton("Choose recording...")
+        choose_btn = QPushButton(t("Choose recording..."))
         choose_btn.clicked.connect(self._choose_video)
         row.addWidget(choose_btn)
-        folder_btn = QPushButton("Choose folder...")
-        folder_btn.setToolTip(
+        folder_btn = QPushButton(t("Choose folder..."))
+        folder_btn.setToolTip(t(
             "Every recording and screenshot in the folder, read as one import. "
             "One capture per category keeps cosmetics out of the scan, and "
             "cosmetics read as the Warframe they belong to are most of what "
-            "ends up in the review queue.")
+            "ends up in the review queue."))
         folder_btn.clicked.connect(self._choose_folder)
         row.addWidget(folder_btn)
         row.addStretch(1)
         layout.addLayout(row)
         # On a line of its own: a path is as long as it likes.
-        self.path_label = QLabel("No file selected.")
+        self.path_label = QLabel(t("No file selected."))
         self._paint(self.path_label, lambda: f"color: {theme.TEXT_DIM};")
         self.path_label.setWordWrap(True)
         layout.addWidget(self.path_label)
 
-        self.start_btn = QPushButton("Start scan")
+        self.start_btn = QPushButton(t("Start scan"))
         self.start_btn.setObjectName("Primary")
         self.start_btn.setEnabled(False)
         self.start_btn.clicked.connect(self._start_scan)
         layout.addWidget(self.start_btn)
 
-        self.catalogue_warning = QLabel(
+        self.catalogue_warning = QLabel(t(
             "No catalogue yet. Every tile would match nothing and the review "
             "would come back empty — open Setup and press Download game "
-            "data first. It reuses what is already downloaded.")
+            "data first. It reuses what is already downloaded."))
         self.catalogue_warning.setWordWrap(True)
         self.catalogue_warning.setVisible(False)
         self._paint(self.catalogue_warning, lambda: theme.text("body", theme.WARN))
@@ -454,7 +467,8 @@ class ImportView(QWidget):
         # The journal, on the page that writes to it. An import that cannot be
         # inspected afterwards is an import that has to be trusted, and this
         # one has been wrong.
-        self.history = ImportHistory(self.conn)
+        self.history = ImportHistory(
+            self.conn, names=lambda: dbq.game_names(self.cfg, self.conn))
         self.history.changed.connect(self._show_last_import)
         self.history.changed.connect(self.imports_changed.emit)
         layout.addWidget(self.history, 1)
@@ -482,6 +496,7 @@ class ImportView(QWidget):
         change, or a freshly built catalogue would still offer nothing.
         """
         self._known_cache = None
+        self._game_cache = None
         self._lookup = None
         self._show_last_import()
         self._check_catalogue()
@@ -508,9 +523,9 @@ class ImportView(QWidget):
         self.catalogue_warning.setVisible(empty)
         if empty:
             self.start_btn.setEnabled(False)
-            self.start_btn.setToolTip(
+            self.start_btn.setToolTip(t(
                 "There is nothing to match tiles against yet — build the "
-                "catalogue first.")
+                "catalogue first."))
         else:
             self.start_btn.setToolTip("")
         return not empty
@@ -525,16 +540,16 @@ class ImportView(QWidget):
         # Setup card "Your inventory" gives too, so the two cannot differ.
         check = readiness.inventory_check(self.cfg, self.conn)
         if check.state == "empty":
-            self.last_import.setText(
+            self.last_import.setText(t(
                 "No recording has been applied yet — the inventory is empty or "
-                "hand-entered.")
+                "hand-entered."))
             return
         held = check.info
-        text = (f"Currently recorded from a recording: {held['parts']} part(s) "
-                f"across {held['kinds']} kind(s), {held['items']} "
-                f"built item(s). Applying a new scan replaces these — a "
-                f"recording is a photo of the current state, not an addition "
-                f"to it.")
+        text = t("Currently recorded from a recording: {parts} part(s) across "
+                 "{kinds} kind(s), {items} built item(s). Applying a new scan "
+                 "replaces these — a recording is a photo of the current state, "
+                 "not an addition to it.", parts=held["parts"],
+                 kinds=held["kinds"], items=held["items"])
 
         # Say when the stored numbers predate the reader now installed. A
         # correction to the reader does not reach back into the database, so
@@ -544,12 +559,16 @@ class ImportView(QWidget):
 
         stale, stored = dbq.stale_scan(self.conn, scan_mod.SCAN_REVISION)
         if stale:
-            text += ("\n\nThese were read by an older version of the reader"
-                     + (f" (revision {stored}, now {scan_mod.SCAN_REVISION})"
-                        if stored is not None else "")
-                     + ". Stack counts in particular were wrong about as often "
-                       "as they were right before the current one. Scanning "
-                       "again replaces them.")
+            text += "\n\n" + (
+                t("These were read by an older version of the reader (revision "
+                  "{stored}, now {current}). Stack counts in particular were "
+                  "wrong about as often as they were right before the current "
+                  "one. Scanning again replaces them.",
+                  stored=stored, current=scan_mod.SCAN_REVISION)
+                if stored is not None else
+                t("These were read by an older version of the reader. Stack "
+                  "counts in particular were wrong about as often as they were "
+                  "right before the current one. Scanning again replaces them."))
             self._paint(self.last_import, lambda: f"color: {theme.WARN};")
         else:
             self._paint(self.last_import, lambda: "")
@@ -557,8 +576,8 @@ class ImportView(QWidget):
 
     def _choose_video(self):
         path = file_dialogs.open_file(
-            self, "Choose inventory recording", "",
-            "Video files (*.mp4 *.mkv *.webm *.mov *.avi);;All files (*)")
+            self, t("Choose inventory recording"), "",
+            t("Video files (*.mp4 *.mkv *.webm *.mov *.avi);;All files (*)"))
         if path:
             self._accept_source(path)
 
@@ -575,7 +594,7 @@ class ImportView(QWidget):
         tab. That is worth more than the speed.
         """
         path = file_dialogs.open_directory(
-            self, "Choose a folder of captures")
+            self, t("Choose a folder of captures"))
         if not path:
             return
         self._accept_folder(path)
@@ -585,18 +604,19 @@ class ImportView(QWidget):
         found = frames_mod.media_files(path)
         if not found:
             QMessageBox.warning(
-                self, "Nothing to read",
-                plain(f"That folder holds no recordings or screenshots.\n\n"
-                      f"Looked for: "
-                      f"{', '.join(frames_mod.IMAGE_SUFFIXES + frames_mod.VIDEO_SUFFIXES)}"))
+                self, t("Nothing to read"),
+                plain(t("That folder holds no recordings or screenshots.\n\n"
+                        "Looked for: {suffixes}", suffixes=", ".join(
+                            frames_mod.IMAGE_SUFFIXES
+                            + frames_mod.VIDEO_SUFFIXES))))
             return False
         videos = sum(1 for p in found if frames_mod.is_video(p))
         pictures = len(found) - videos
         parts = []
         if videos:
-            parts.append(f"{videos} recording{'s' if videos != 1 else ''}")
+            parts.append(tn("{n} recording", "{n} recordings", videos))
         if pictures:
-            parts.append(f"{pictures} screenshot{'s' if pictures != 1 else ''}")
+            parts.append(tn("{n} screenshot", "{n} screenshots", pictures))
         self._accept_source(path, f"{path}  ({', '.join(parts)})")
         return True
 
@@ -612,7 +632,7 @@ class ImportView(QWidget):
         layout = QVBoxLayout(page)
         layout.addSpacing(theme.px(2.0))
 
-        self.processing_label = QLabel("Scanning...")
+        self.processing_label = QLabel(t("Scanning..."))
         self._paint(self.processing_label, lambda: theme.text("section"))
         layout.addWidget(self.processing_label)
 
@@ -628,10 +648,10 @@ class ImportView(QWidget):
         layout.addWidget(bar)
 
         row = QHBoxLayout()
-        self.processing_eta = QLabel("estimating…")
+        self.processing_eta = QLabel(t("estimating…"))
         self.processing_eta.setObjectName("ViewSubtitle")
         row.addWidget(self.processing_eta, 1)
-        self.cancel_btn = QPushButton("Cancel scan")
+        self.cancel_btn = QPushButton(t("Cancel scan"))
         self.cancel_btn.clicked.connect(self._cancel_scan)
         row.addWidget(self.cancel_btn)
         layout.addLayout(row)
@@ -648,19 +668,29 @@ class ImportView(QWidget):
 
         if not self._check_catalogue():
             QMessageBox.warning(
-                self, "No catalogue yet",
-                "There are no item names to match tiles against, so this scan "
-                "would read every tile and recognise none of them.\n\n"
-                "Open Setup, press Download game data, then scan.")
+                self, t("No catalogue yet"),
+                t("There are no item names to match tiles against, so this scan "
+                  "would read every tile and recognise none of them.\n\n"
+                  "Open Setup, press Download game data, then scan."))
+            return
+        from wft.inventory import scan as scan_mod
+        language = gamelang.current(self.cfg).code
+        problem = scan_mod.unreadable(self.conn, language)
+        if problem:
+            QMessageBox.warning(
+                self, t("This game language cannot be read yet"),
+                plain(t("The game is set to {language}, and a recording of it "
+                        "cannot be read here yet:\n\n{problem}.",
+                        language=gamelang.of(language).label, problem=problem)))
             return
 
         self.stack.setCurrentIndex(PAGE_PROCESSING)
-        self.processing_label.setText(f"Scanning {self.video_path}")
+        self.processing_label.setText(t("Scanning {path}", path=self.video_path))
         self.processing_log.clear()
         self.processing_bar.setRange(0, 0)
-        self.processing_eta.setText("estimating…")
+        self.processing_eta.setText(t("estimating…"))
         self.cancel_btn.setEnabled(True)
-        self.cancel_btn.setText("Cancel scan")
+        self.cancel_btn.setText(t("Cancel scan"))
 
         source = self.video_path
         found = (frames_mod.media_files(source) if Path(source).is_dir() else [source])
@@ -672,7 +702,8 @@ class ImportView(QWidget):
         worker = TaskWorker(_run_scan, self.video_path, self.cfg.db_path,
                             frames_mod.MOVEMENT_STEP,
                             int(self.cfg.get("inventory.max_image_pixels",
-                                             frames_mod.MAX_IMAGE_PIXELS)))
+                                             frames_mod.MAX_IMAGE_PIXELS)),
+                            language)
         worker.progress.connect(self.processing_log.appendPlainText)
         worker.progress_value.connect(self._on_progress)
         worker.finished_ok.connect(self._on_scan_finished)
@@ -693,13 +724,16 @@ class ImportView(QWidget):
         remaining = progress.overall_remaining
         stage = progress.stage
         if remaining is None:
-            self.processing_eta.setText(f"{stage} — estimating…")
+            self.processing_eta.setText(
+                t("{stage} — estimating…", stage=stage))
         elif remaining > 90:
-            self.processing_eta.setText(
-                f"{stage} — about {remaining / 60:.0f} min left")
+            self.processing_eta.setText(t(
+                "{stage} — about {minutes} min left", stage=stage,
+                minutes=f"{remaining / 60:.0f}"))
         else:
-            self.processing_eta.setText(
-                f"{stage} — about {remaining:.0f} s left")
+            self.processing_eta.setText(t(
+                "{stage} — about {seconds} s left", stage=stage,
+                seconds=f"{remaining:.0f}"))
 
     def _cancel_scan(self):
         """Stop, and keep what was read.
@@ -712,13 +746,13 @@ class ImportView(QWidget):
         if worker is not None:
             worker.cancel()
             self.cancel_btn.setEnabled(False)
-            self.cancel_btn.setText("Cancelling…")
+            self.cancel_btn.setText(t("Cancelling…"))
             self.processing_eta.setText(
-                "stopping — the frame being read has to finish first")
+                t("stopping — the frame being read has to finish first"))
 
     def _on_scan_failed(self, message: str):
         logfile.write(f"import: scan failed: {message}")
-        QMessageBox.warning(self, "Scan failed", plain(message))
+        QMessageBox.warning(self, t("Scan failed"), plain(shown(message)))
         self.stack.setCurrentIndex(PAGE_SELECT)
 
     def _on_scan_finished(self, result):
@@ -741,25 +775,53 @@ class ImportView(QWidget):
         except Exception as exc:  # noqa: BLE001 - never leave the page stuck
             logfile.exception("import: preparing the review failed")
             QMessageBox.critical(
-                self, "Could not open the review",
-                plain(f"The scan finished but preparing the review failed:\n\n"
-                      f"{type(exc).__name__}: {exc}\n\n"
-                      f"The scan itself is not lost — nothing has been written, and "
-                      f"running it again after the fault is fixed will not cost "
-                      f"anything else."))
+                self, t("Could not open the review"),
+                plain(t("The scan finished but preparing the review failed:\n\n"
+                        "{error}\n\nThe scan itself is not lost — nothing has "
+                        "been written, and running it again after the fault is "
+                        "fixed will not cost anything else.",
+                        error=f"{type(exc).__name__}: {shown(error_text(exc))}")))
             self.stack.setCurrentIndex(PAGE_SELECT)
 
     def _hand_over(self, result):
         self.scan_result = result
         if result.grid is None:
             QMessageBox.warning(
-                self, "No grid found",
-                plain("Could not find a six-column inventory grid in this recording. "
-                      "Notes:\n" + "\n".join(result.notes or ["(none)"])))
+                self, t("No grid found"),
+                plain(t("Could not find a six-column inventory grid in this "
+                        "recording. Notes:\n{notes}", notes="\n".join(
+                            shown(note) for note in
+                            result.notes or [t("(none)")]))))
             self.stack.setCurrentIndex(PAGE_SELECT)
+            return
+        if result.whole_inventory and not self._review_whole_inventory(result):
+            self._reset()
             return
         self._prepare_review()
         self.stack.setCurrentIndex(PAGE_REVIEW)
+
+    def _review_whole_inventory(self, result) -> bool:
+        """Ask before a review of the tab that lists everything.
+
+        True only for an explicit "Review anyway": Enter, Escape and closing
+        the box all lead back to the choice of a source.
+        """
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Warning)
+        box.setWindowTitle(t("The whole inventory was recorded"))
+        box.setTextFormat(Qt.PlainText)
+        box.setText(t(
+            "This import shows the tab {tab}, which lists your whole "
+            "inventory. The tool does not track most of what is on it, and the "
+            "review will ask you many questions. Better record one tab at a "
+            "time: the first step on this page lists them.",
+            tab=gamelang.of(result.language).whole_tab))
+        back = box.addButton(t("Choose again"), QMessageBox.RejectRole)
+        anyway = box.addButton(t("Review anyway"), QMessageBox.AcceptRole)
+        box.setDefaultButton(back)
+        box.setEscapeButton(back)
+        box.exec()
+        return box.clickedButton() is anyway
 
     # -- review page -----------------------------------------------------
     def _build_review_page(self) -> QWidget:
@@ -786,8 +848,9 @@ class ImportView(QWidget):
         head_row = QHBoxLayout()
         self.filter_group = QButtonGroup(self)
         self.filter_buttons = {}
-        for key, label in (("all", "Everything"), ("open", "Needs review"),
-                           ("accepted", "Accepted")):
+        for key, label in (("all", t("Everything")),
+                           ("open", t("Needs review")),
+                           ("accepted", t("Accepted"))):
             button = QToolButton()
             button.setObjectName("FilterChip")  # the chips every other page has
             button.setText(label)
@@ -805,27 +868,31 @@ class ImportView(QWidget):
         # page.
         search_row = QHBoxLayout()
         self.review_search = QLineEdit()
-        self.review_search.setPlaceholderText("Search a reading or a name")
+        self.review_search.setPlaceholderText(t("Search a reading or a name"))
         self.review_search.setClearButtonEnabled(True)
-        self.review_search.setToolTip(
+        self.review_search.setToolTip(t(
             "Narrow the list to rows whose reading, answer or reason contains "
-            "this text. The filter above still applies.")
+            "this text. The filter above still applies."))
         # A floor as well as a ceiling: the field was squeezed to 81px at 20pt
         # (its hint is 348px) by a hint line that did not wrap. 17em holds the
         # hint, the clear button and the padding at every text size.
-        self.review_search.setMinimumWidth(theme.px(17))
-        self.review_search.setMaximumWidth(theme.px(24))
+        # The hint of a longer language needs more than the floor.
+        floor = max(theme.px(17), self.review_search.fontMetrics()
+                    .horizontalAdvance(self.review_search.placeholderText())
+                    + theme.px(5))
+        self.review_search.setMinimumWidth(floor)
+        self.review_search.setMaximumWidth(max(theme.px(24), floor))
         self.review_search.textChanged.connect(self._search_review)
         search_row.addWidget(self.review_search)
         search_row.addStretch(1)
         layout.addLayout(search_row)
         # Its own line, wrapped: beside the search field it was one label 897px
         # wide on a page 1482px wide at 20pt and cut after "M type a n".
-        hint = QLabel("↑↓ move  ·  Shift+↑↓ next/previous question  ·  "
-                      "Num 1-6 pick  ·  Num 0 ignore  ·  Num +/- or Ctrl+↑↓ "
-                      "count  ·  Enter next  ·  Esc back  ·  M type a name  "
-                      "·  Space keep/drop  ·  click a tile to see where it "
-                      "came from")
+        hint = QLabel(t("↑↓ move  ·  Shift+↑↓ next/previous question  ·  "
+                        "Num 1-6 pick  ·  Num 0 ignore  ·  Num +/- or Ctrl+↑↓ "
+                        "count  ·  Enter next  ·  Esc back  ·  M type a name  "
+                        "·  Space keep/drop  ·  click a tile to see where it "
+                        "came from"))
         hint.setWordWrap(True)
         self._paint(hint, lambda: theme.text("small", theme.TEXT_FAINT))
         layout.addWidget(hint)
@@ -845,14 +912,15 @@ class ImportView(QWidget):
         # beside three buttons at 20pt in a 1600x900 window.
         self.review_position_label.setWordWrap(True)
         footer.addWidget(self.review_position_label, 1)
-        discard = QPushButton("Discard import")
-        discard.setToolTip("Throw this scan away. Nothing has been written yet.")
+        discard = QPushButton(t("Discard import"))
+        discard.setToolTip(t("Throw this scan away. Nothing has been written "
+                             "yet."))
         discard.clicked.connect(self._abort_import)
         footer.addWidget(discard)
-        next_btn = QPushButton("Next question  (Enter)")
+        next_btn = QPushButton(t("Next question  (Enter)"))
         next_btn.clicked.connect(self._advance)
         footer.addWidget(next_btn)
-        finish_btn = QPushButton("Finish review")
+        finish_btn = QPushButton(t("Finish review"))
         finish_btn.setObjectName("Primary")
         finish_btn.clicked.connect(self._finish_review)
         footer.addWidget(finish_btn)
@@ -897,17 +965,25 @@ class ImportView(QWidget):
         search for a word that is on the row but is not what the tile read.
         """
         if entry["kind"] == "accepted":
-            parts = [entry["name"]]
+            parts = self.game.search(entry["name"])
             parts += sorted({m.reading for m in entry["members"]})
         else:
             cluster = self.clusters[entry["cluster"]]
             parts = [cluster.reading, cluster.reason]
-            parts += [name for name, *_rest in cluster.options]
+            parts += self.game.search(*[name for name, *_rest in cluster.options])
             widget = self.review_widgets[entry["cluster"]]
             if widget is not None:
                 decision = widget.decision()
-                parts.append(decision[-1] if decision else "ignored")
+                parts += self.game.search(decision[-1] if decision
+                                          else t("ignored"))
         return [p for p in parts if p]
+
+    @property
+    def game(self) -> "dbq.GameNames":
+        """The game's names for this review, loaded once."""
+        if getattr(self, "_game_cache", None) is None:
+            self._game_cache = dbq.game_names(self.cfg, self.conn)
+        return self._game_cache
 
     def _known_names(self) -> list[str]:
         """Every name a manual entry can resolve to, cached for the review.
@@ -949,17 +1025,22 @@ class ImportView(QWidget):
         green "matches" and then got "do not match anything in the database" at
         the end of the review.
         """
-        return dbq.resolve_typed_name(self.conn, text, self._known_names(),
-                                      default_refinement)
+        # A name typed as the game writes it is the English one from here on.
+        return dbq.resolve_typed_name(self.conn, self.game.english((text or "").strip()),
+                                      self._known_names(), default_refinement)
 
     def _prepare_review(self):
         """Build the one list: questions first, then everything else."""
         from wft.inventory import scan as scan_mod
 
+        self._game_cache = None
+
         result = self.scan_result
-        lookup = scan_mod._tracked_names(self.conn)
+        # What a reading is compared with is the recording's language; the
+        # names offered for it are the database's.
+        lookup = scan_mod.screen_lookup(self.conn, result.language)
         self._lookup = lookup
-        self._names_list = list(lookup)
+        self._names_list = scan_mod._names_of(lookup)
 
         # Questions. Identical readings are one decision: forty tiles reading
         # "Neuroptics Blueprint" are one wrapped-name problem, not forty.
@@ -1025,31 +1106,34 @@ class ImportView(QWidget):
             # A scan that recognised nothing lands here, and a blank page is
             # the least useful thing to show somebody who just waited minutes
             # for it. The commonest cause by far is an empty catalogue.
-            reason = ("The catalogue is empty, so no tile could match anything "
-                      "— open Setup, press Download game data, and scan again."
+            reason = (t("The catalogue is empty, so no tile could match "
+                        "anything — open Setup, press Download game data, and "
+                        "scan again.")
                       if self._catalogue_size() == 0 else
-                      "No tile in the recording could be read. Check that the "
-                      "capture shows the inventory screen and that the names "
-                      "are legible in it.")
-            self.review_summary.setText(f"Nothing was recognised. {reason}")
+                      t("No tile in the recording could be read. Check that the "
+                        "capture shows the inventory screen and that the names "
+                        "are legible in it."))
+            self.review_summary.setText(
+                t("Nothing was recognised. {reason}", reason=reason))
             theme.mark(self.review_summary, "warn")
             self._paint(self.review_summary, lambda: theme.text("body", theme.WARN))
         else:
             self._paint(self.review_summary, lambda: f"color: {theme.TEXT_DIM};")
-            self.review_summary.setText(
-                f"{len(result.confident)} tile(s) read without a question, "
-                f"{len(result.needs_review)} across {len(self.clusters)} "
-                f"reading(s) to answer. Every tile is in this list.")
+            self.review_summary.setText(t(
+                "{sure} tile(s) read without a question, {asked} across "
+                "{readings} reading(s) to answer. Every tile is in this list.",
+                sure=len(result.confident), asked=len(result.needs_review),
+                readings=len(self.clusters)))
         # Tiles, not rows. The summary above counts tiles and these counted
         # rows, so "227 tile(s) read without a question" sat next to
         # "Accepted (225)" - and the two names carrying two tiles each, marked
         # x2 in their own rows, looked like two tiles gone missing. Same
         # quantity in both places or the pair reads as an error report.
         for key, label, count in (
-                ("all", "Everything",
+                ("all", t("Everything"),
                  len(result.confident) + len(result.needs_review)),
-                ("open", "Needs review", len(result.needs_review)),
-                ("accepted", "Accepted", len(result.confident))):
+                ("open", t("Needs review"), len(result.needs_review)),
+                ("accepted", t("Accepted"), len(result.confident))):
             self.filter_buttons[key].setText(f"{label}  ({count})")
 
         if self.rows:
@@ -1072,12 +1156,13 @@ class ImportView(QWidget):
         guess = ""
         if widget is not None:
             decision = widget.decision()
-            guess = decision[-1] if decision else "ignored"
+            guess = decision[-1] if decision else t("ignored")
         elif cluster.options:
             guess = cluster.options[0][0]
         source = cluster.source
         row = QuestionRow(
-            cluster.reading, len(cluster.candidates), cluster.reason, guess,
+            cluster.reading, len(cluster.candidates), cluster.reason,
+            self.game(guess),
             answered=index in self.visited, count=self._cluster_count(index),
             evidence=cluster.evidence, frame=self._frame_for(source),
             bbox=getattr(source, "bbox", None))
@@ -1104,7 +1189,7 @@ class ImportView(QWidget):
                               is_repeat=cluster.is_repeat,
                               frame=self._frame_for(source),
                               bbox=getattr(source, "bbox", None),
-                              count=self._cluster_count(index))
+                              count=self._cluster_count(index), game=self.game)
         self.review_widgets[index] = widget
         self._wire_card(widget)
         return widget
@@ -1339,7 +1424,7 @@ class ImportView(QWidget):
         counted = sum(m.quantity if m.quantity is not None else 1
                       for m in members)
         row = AcceptedRow(
-            name=name,
+            name=self.game(name),
             reading=sorted({m.reading for m in members})[0],
             tiles=len(members),
             score=sum(m.score for m in members) / len(members),
@@ -1382,15 +1467,19 @@ class ImportView(QWidget):
 
         lookup = self._lookup
         names_list = self._names_list
+        language = getattr(names_list, "language", gamelang.DEFAULT)
         extracted = process.extract(reading, names_list, scorer=fuzz.ratio,
                                     processor=str.casefold, limit=4)
         if len(extracted) > 1 and extracted[0][1] == extracted[1][1]:
-            key = match_mod.ocr_key(match_mod.normalise(reading))
+            key = match_mod.ocr_key(match_mod.normalise(reading, language))
             closest = process.extractOne(key, names_list, scorer=fuzz.ratio,
                                          processor=match_mod.ocr_key)
             if closest and closest[0] not in [n for n, _s, _i in extracted]:
                 extracted = ([(closest[0], extracted[0][1], 0)]
                              + list(extracted)[:3])
+        if language != gamelang.DEFAULT:
+            extracted = [(names_list.english[n], s, i)
+                         for n, s, i in extracted]
         offered = _with_prime_variants([n for n, _s, _i in extracted], lookup)
         scores = {n: s for n, s, _ in extracted}
         return [(name, scores.get(name, 0.0), *lookup[name]) for name in offered]
@@ -1420,7 +1509,7 @@ class ImportView(QWidget):
                               reason=cluster.reason,
                               is_repeat=cluster.is_repeat,
                               frame=self._frame_for(source),
-                              bbox=getattr(source, "bbox", None))
+                              bbox=getattr(source, "bbox", None), game=self.game)
         self.review_widgets.append(widget)
         self._wire_card(widget)
 
@@ -1446,13 +1535,15 @@ class ImportView(QWidget):
         open_left = sum(1 for entry in self.rows
                         if entry["kind"] == "question"
                         and entry["cluster"] not in self.visited)
-        shown = sum(1 for entry in self.rows if not entry["item"].isHidden())
+        visible = sum(1 for entry in self.rows if not entry["item"].isHidden())
         if open_left:
-            self.review_position_label.setText(
-                f"{open_left} question(s) left  ·  {shown} row(s) shown")
+            self.review_position_label.setText(t(
+                "{left} question(s) left  ·  {rows} row(s) shown",
+                left=open_left, rows=visible))
         else:
-            self.review_position_label.setText(
-                f"Every question answered  ·  {shown} row(s) shown")
+            self.review_position_label.setText(t(
+                "Every question answered  ·  {rows} row(s) shown",
+                rows=visible))
 
     def _current_entry(self) -> dict | None:
         row = self.review_list.currentRow()
@@ -1571,9 +1662,9 @@ class ImportView(QWidget):
             self._reset()
             return
         reply = QMessageBox.question(
-            self, "Discard this import?",
-            "The scan and every decision made in the review will be thrown "
-            "away. Nothing has been written to the database.")
+            self, t("Discard this import?"),
+            t("The scan and every decision made in the review will be thrown "
+              "away. Nothing has been written to the database."))
         if reply == QMessageBox.Yes:
             self._reset()
 
@@ -1587,9 +1678,12 @@ class ImportView(QWidget):
         unanswered = [i for i in unresolved if not self.clusters[i].accepted]
         if unanswered:
             reply = QMessageBox.question(
-                self, "Unreviewed readings",
-                plain(f"{len(unanswered)} reading(s) were never opened and will be skipped "
-                      "rather than guessed at. Continue?"))
+                self, t("Unreviewed readings"),
+                plain(tn("{n} reading(s) were never opened and will be skipped "
+                         "rather than guessed at. Continue?",
+                         "{n} reading(s) were never opened and will be skipped "
+                         "rather than guessed at. Continue?",
+                         len(unanswered))))
             if reply != QMessageBox.Yes:
                 return
         self._build_apply_table(unresolved)
@@ -1614,14 +1708,14 @@ class ImportView(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(theme.px(0.7))
 
-        header = QLabel(
+        header = QLabel(t(
             "This capture showed the following counts. Applying replaces the "
-            "recorded count for each checked row with what was seen.")
+            "recorded count for each checked row with what was seen."))
         header.setWordWrap(True)
         self._paint(header, lambda: f"color: {theme.TEXT_DIM};")
         layout.addWidget(header)
 
-        self.apply_note = QLabel(self._APPLY_NOTE)
+        self.apply_note = QLabel(shown(self._APPLY_NOTE))
         self.apply_note.setWordWrap(True)
         self._paint(self.apply_note, lambda: f"color: {theme.TEXT_DIM};")
         layout.addWidget(self.apply_note)
@@ -1631,7 +1725,8 @@ class ImportView(QWidget):
         # a table that reorders itself would hand the wrong row to the write.
         # Not fitted: it is the one table that is longer than a page.
         self.apply_table = tables.simple_table(
-            ["Apply", "Kind", "Name", "Currently recorded", "Write this"], 0,
+            [t("Apply"), t("Kind"), t("Name"), t("Currently recorded"),
+             t("Write this")], 0,
             stretch=2, fit=False)
         # The last column is typed into, not just read. A scan that says two
         # where the user knows there is one left them with a number they could see
@@ -1661,12 +1756,13 @@ class ImportView(QWidget):
         outer.addWidget(scroll, 1)
 
         footer = QHBoxLayout()
-        abort = QPushButton("Discard import")
-        abort.setToolTip("Throw this scan away. Nothing has been written yet.")
+        abort = QPushButton(t("Discard import"))
+        abort.setToolTip(t("Throw this scan away. Nothing has been written "
+                           "yet."))
         abort.clicked.connect(self._abort_import)
         footer.addWidget(abort)
         footer.addStretch(1)
-        write_btn = QPushButton("Write to database")
+        write_btn = QPushButton(t("Write to database"))
         write_btn.setObjectName("Primary")
         write_btn.clicked.connect(self._write_apply_table)
         footer.addWidget(write_btn)
@@ -1678,7 +1774,7 @@ class ImportView(QWidget):
     def _build_apply_table(self, unresolved: list[int]):
         # Rebuilt from scratch: this runs again whenever the review changes,
         # and appending to the note would stack the same warning up each time.
-        self.apply_note.setText(self._APPLY_NOTE)
+        self.apply_note.setText(shown(self._APPLY_NOTE))
 
         combined: dict[tuple[str, str], dict] = {}
         unresolved_manual: list[str] = []
@@ -1828,12 +1924,12 @@ class ImportView(QWidget):
 
         if unresolved_manual:
             QMessageBox.warning(
-                self, "Some typed names matched nothing",
-                plain("These were typed by hand but do not match anything in the "
-                      "database, so they cannot be written:\n\n  "
-                      + "\n  ".join(unresolved_manual)
-                      + "\n\nGo back and correct them, or leave them — everything "
-                        "else on this page is unaffected."))
+                self, t("Some typed names matched nothing"),
+                plain(t("These were typed by hand but do not match anything in "
+                        "the database, so they cannot be written:\n\n  {names}"
+                        "\n\nGo back and correct them, or leave them — "
+                        "everything else on this page is unaffected.",
+                        names="\n  ".join(unresolved_manual))))
 
         # What the reviewer typed into a row wins over what the scan counted.
         # The count field sits beside the tile on the review page because that
@@ -1880,11 +1976,13 @@ class ImportView(QWidget):
         # both in the same sequence.
         consumed = self._built_rows(combined)
         if consumed:
-            self.apply_note.setText(
-                self.apply_note.text() +
-                f"\n{len(consumed)} piece(s) went into the foundry: this "
-                f"capture shows finished items the last one did not, and a "
-                f"build consumes its recipe. Uncheck any you had a spare of.")
+            self.apply_note.setText(self.apply_note.text() + "\n" + tn(
+                "{n} piece(s) went into the foundry: this capture shows "
+                "finished items the last one did not, and a build consumes its "
+                "recipe. Uncheck any you had a spare of.",
+                "{n} piece(s) went into the foundry: this capture shows "
+                "finished items the last one did not, and a build consumes its "
+                "recipe. Uncheck any you had a spare of.", len(consumed)))
         absent = self._absent_rows(combined)
         self.apply_table.setRowCount(len(absent) + len(consumed)
                                      + len(mastered_now) + len(combined))
@@ -1908,9 +2006,10 @@ class ImportView(QWidget):
                 box.addWidget(checkbox)
                 box.addStretch(1)
                 self.apply_table.setCellWidget(row, 0, holder)
-                self.apply_table.setItem(row, 1, QTableWidgetItem(
-                    f"{kind}, gone?{self._GONE_SOURCE.get(source, '')}"))
-                self.apply_table.setItem(row, 2, QTableWidgetItem(name))
+                self.apply_table.setItem(row, 1, QTableWidgetItem(t(
+                    "{kind}, gone?{source}", kind=kind_word(kind),
+                    source=self._GONE_SOURCE.get(source, ""))))
+                self.apply_table.setItem(row, 2, QTableWidgetItem(self.game(name)))
                 self.apply_table.setItem(row, 3, QTableWidgetItem(str(current)))
                 zero = QTableWidgetItem("0")
                 zero.setForeground(QColor(theme.WARN))
@@ -1936,9 +2035,9 @@ class ImportView(QWidget):
                 box.addWidget(checkbox)
                 box.addStretch(1)
                 self.apply_table.setCellWidget(row, 0, holder)
-                self.apply_table.setItem(
-                    row, 1, QTableWidgetItem(f"{kind}, built"))
-                self.apply_table.setItem(row, 2, QTableWidgetItem(name))
+                self.apply_table.setItem(row, 1, QTableWidgetItem(
+                    t("{kind}, built", kind=kind_word(kind))))
+                self.apply_table.setItem(row, 2, QTableWidgetItem(self.game(name)))
                 self.apply_table.setItem(row, 3, QTableWidgetItem(str(current)))
                 taken = QTableWidgetItem(str(after))
                 taken.setForeground(QColor(theme.WARN))
@@ -1953,7 +2052,7 @@ class ImportView(QWidget):
         # quietly because the flag cannot be un-set by a later scan: if a
         # misread put one here, this is the only place to catch it.
         for unique_name, name in sorted(
-                mastered_now.items(), key=lambda kv: kv[1]):
+                mastered_now.items(), key=lambda kv: self.game.key(kv[1])):
             checkbox = QCheckBox()
             checkbox.setChecked(True)
             holder = QWidget()
@@ -1962,10 +2061,11 @@ class ImportView(QWidget):
             box.addWidget(checkbox)
             box.addStretch(1)
             self.apply_table.setCellWidget(row, 0, holder)
-            self.apply_table.setItem(row, 1, QTableWidgetItem("mastery"))
-            self.apply_table.setItem(row, 2, QTableWidgetItem(name))
-            self.apply_table.setItem(row, 3, QTableWidgetItem("not mastered"))
-            reached = QTableWidgetItem("rank 30 seen")
+            self.apply_table.setItem(
+                row, 1, QTableWidgetItem(shown(kind_word("mastery"))))
+            self.apply_table.setItem(row, 2, QTableWidgetItem(self.game(name)))
+            self.apply_table.setItem(row, 3, QTableWidgetItem(t("not mastered")))
+            reached = QTableWidgetItem(t("rank 30 seen"))
             reached.setForeground(QColor(theme.GOOD))
             self.apply_table.setItem(row, 4, reached)
             self.apply_rows.append({
@@ -1975,7 +2075,9 @@ class ImportView(QWidget):
             row += 1
 
         for (kind, unique_name), data in sorted(
-                combined.items(), key=lambda kv: kv[1]["name"]):
+                combined.items(), key=lambda kv: (self.game(kv[1]["name"])
+                                                  if self.game.active
+                                                  else kv[1]["name"])):
             if kind == "relic":
                 current = dbq.relic_count(self.conn, unique_name)
             elif kind == "part":
@@ -1986,13 +2088,15 @@ class ImportView(QWidget):
             checkbox = QCheckBox()
             checkbox.setChecked(True)
             self.apply_table.setCellWidget(row, 0, checkbox)
-            self.apply_table.setItem(row, 1, QTableWidgetItem(kind))
-            self.apply_table.setItem(row, 2, QTableWidgetItem(data["name"]))
+            self.apply_table.setItem(
+                row, 1, QTableWidgetItem(shown(kind_word(kind))))
+            self.apply_table.setItem(row, 2,
+                                     QTableWidgetItem(self.game(data["name"])))
             recorded = QTableWidgetItem(str(current))
             recorded.setFlags(recorded.flags() & ~Qt.ItemIsEditable)
             self.apply_table.setItem(row, 3, recorded)
             seen = QTableWidgetItem(str(data["held"]))
-            seen.setToolTip("Type a different number if the scan miscounted.")
+            seen.setToolTip(t("Type a different number if the scan miscounted."))
             self.apply_table.setItem(row, 4, seen)
             self.apply_rows.append({
                 "kind": kind, "unique_name": unique_name,
@@ -2015,10 +2119,11 @@ class ImportView(QWidget):
 
         lowered = len(absent) + len(consumed)
         if lowered:
-            self.apply_note.setText(
-                f"{lowered} row(s) at the top would write 0 or less than is "
-                f"recorded ({len(absent)} gone?, {len(consumed)} built). "
-                f"Look at those first.\n" + self.apply_note.text())
+            self.apply_note.setText(t(
+                "{lowered} row(s) at the top would write 0 or less than is "
+                "recorded ({gone} gone?, {built} built). Look at those first.",
+                lowered=lowered, gone=len(absent), built=len(consumed))
+                + "\n" + self.apply_note.text())
         if self.apply_table.rowCount():
             # Up/Down and Enter work from the first row without a click. The
             # name column: the count column opens an editor when it becomes
@@ -2027,7 +2132,7 @@ class ImportView(QWidget):
 
     #: Shown under the apply table, and the base the absent-row warnings are
     #: appended to.
-    _APPLY_NOTE = (
+    _APPLY_NOTE = N_(
         "Rows marked \"gone?\" were recorded before and are absent from this "
         "capture. They are proposed as 0 and left unchecked: absence is weaker "
         "evidence than presence, since a category you did not capture looks "
@@ -2038,8 +2143,8 @@ class ImportView(QWidget):
 
     #: What the kind column adds to "gone?" when the number did not come from a
     #: capture.
-    _GONE_SOURCE = {"manual": " (by hand)", "pick": " (picked)",
-                    "test": " (test)", "profile": " (profile)"}
+    _GONE_SOURCE = {"manual": N_(" (by hand)"), "pick": N_(" (picked)"),
+                    "test": N_(" (test)"), "profile": N_(" (profile)")}
 
     #: Above this share of built items (or relics) missing from a capture, the
     #: absent rows are not listed. Parts have no limit. Half a category gone is not half a category sold - it is
@@ -2057,10 +2162,10 @@ class ImportView(QWidget):
     def _group_label(kind, category):
         """What one inventory tab shows, in words: parts, built items, relics."""
         if kind == "relic":
-            return "relics"
+            return t("relics")
         if kind == "part":
-            return f"{category} parts"
-        return f"built {category} items"
+            return t("{category} parts", category=category_word(category))
+        return t("built {category} items", category=category_word(category))
 
     def _absent_rows(self, combined):
         """What the previous capture held and this one did not see.
@@ -2094,10 +2199,9 @@ class ImportView(QWidget):
                          for group, count in seen_counts.items()
                          if group not in covered and group[1] != "unknown")
         if skipped:
-            self.apply_note.setText(
-                self.apply_note.text() +
-                f"\nToo few tiles to judge: {', '.join(skipped)}. Nothing "
-                f"there is proposed as gone.")
+            self.apply_note.setText(self.apply_note.text() + "\n" + t(
+                "Too few tiles to judge: {groups}. Nothing there is proposed "
+                "as gone.", groups=", ".join(skipped)))
 
         by_group: dict[tuple, list] = defaultdict(list)
         for kind, held in previous.items():
@@ -2126,25 +2230,25 @@ class ImportView(QWidget):
                 # They stay unticked; the note covers a recording that
                 # stopped early.
                 if share > self.ABSENT_SHARE_LIMIT:
-                    self.apply_note.setText(
-                        self.apply_note.text() +
-                        f"\n{len(missing)} of {len(entries)} recorded "
-                        f"{self._group_label(*group)} are absent from this "
-                        f"capture. If the recording did not reach the end of "
-                        f"the tab, leave them unticked.")
+                    self.apply_note.setText(self.apply_note.text() + "\n" + t(
+                        "{missing} of {total} recorded {group} are absent from "
+                        "this capture. If the recording did not reach the end "
+                        "of the tab, leave them unticked.",
+                        missing=len(missing), total=len(entries),
+                        group=self._group_label(*group)))
             elif share > self.ABSENT_SHARE_LIMIT:
-                self.apply_note.setText(
-                    self.apply_note.text() +
-                    f"\n{len(missing)} of {len(entries)} recorded "
-                    f"{self._group_label(*group)} ({share:.0%}) are absent "
-                    f"from this capture — too many to be sales, so they are "
-                    f"left alone. Capture that tab again if they really are "
-                    f"gone.")
+                self.apply_note.setText(self.apply_note.text() + "\n" + t(
+                    "{missing} of {total} recorded {group} ({share}) are absent "
+                    "from this capture — too many to be sales, so they are "
+                    "left alone. Capture that tab again if they really are "
+                    "gone.", missing=len(missing), total=len(entries),
+                    group=self._group_label(*group), share=f"{share:.0%}"))
                 continue
             for kind, unique, count, source in missing:
                 rows.append((kind, unique,
                              dbq.name_for(self.conn, kind, unique), count, source))
-        rows.sort(key=lambda r: (r[0], r[2]))
+        rows.sort(key=lambda r: (r[0], self.game.key(r[2])
+                                 if self.game.active else r[2]))
         return rows
 
     def _built_rows(self, combined):
@@ -2185,7 +2289,8 @@ class ImportView(QWidget):
                 if standing is None or piece[4] < standing[4]:
                     proposals[key] = piece
         rows = list(proposals.values())
-        rows.sort(key=lambda row: (row[0], row[2]))
+        rows.sort(key=lambda row: (row[0], self.game.key(row[2])
+                                   if self.game.active else row[2]))
         return rows
 
     def _thumbnail_for(self, kind: str, unique_name: str) -> bytes | None:
@@ -2312,10 +2417,11 @@ class ImportView(QWidget):
         logfile.write(f"import: applied {written} of {len(self.apply_rows)} row(s), "
                       f"{moved} a change")
         QMessageBox.information(
-            self, "Import applied",
-            plain(f"Wrote {written} record(s), {moved} of them a change.\n\n"
-                  f"Recorded as import #{journal}. The Import page lists it with "
-                  f"what it moved, and can take it back."))
+            self, t("Import applied"),
+            plain(t("Wrote {written} record(s), {moved} of them a change.\n\n"
+                    "Recorded as import #{journal}. The Import page lists it "
+                    "with what it moved, and can take it back.",
+                    written=written, moved=moved, journal=journal)))
         if hasattr(self, "history"):
             self.history.refresh()
         if hasattr(self, "pictures"):
@@ -2367,7 +2473,7 @@ class ImportView(QWidget):
         import is not the same as releasing it.
         """
         self.video_path = None
-        self.path_label.setText("No file selected.")
+        self.path_label.setText(t("No file selected."))
         self._paint(self.path_label, lambda: f"color: {theme.TEXT_DIM};")
         self.start_btn.setEnabled(False)
         self.scan_result = None

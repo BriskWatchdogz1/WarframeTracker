@@ -19,6 +19,10 @@ the tool has read it:
 
 ![The Rewards page after the hotkey was pressed on that screen: a green banner names the best reward and one card per reward gives the reasons.](docs/guide/rewards-result.png)
 
+The interface, the guide and the installer also come in German. The interface
+follows the system's language, and **Settings → Appearance → Interface language**
+chooses one; the installer follows the system's language.
+
 ## What it does
 
 - **Rewards**: which reward to take, with the platinum price sellers ask for
@@ -63,8 +67,10 @@ is sent by itself. See **How to debug** in [docs/GUIDE.md](docs/GUIDE.md#how-to-
 - An Arch-based Linux (it installs its packages with `pacman`). Tested on
   Garuda Linux with KDE Plasma 6.7 on Wayland; the game runs through XWayland.
   Plain Arch and EndeavourOS use the same packages and have not been tried.
-- Warframe from Steam (Proton), game language English, a windowed or
-  borderless 16:9 window.
+- Warframe from Steam (Proton), a windowed or borderless 16:9 window. Tried
+  in play with the game and the interface in English. A game set to German is
+  read since 1.7; that was measured on pictures and recordings of a German
+  game and has not been tried in play yet. Other game languages are not read.
 - The packages in [packaging/arch-packages.txt](packaging/arch-packages.txt)
   and Python 3.11 or newer; the installer offers to install what is missing.
 

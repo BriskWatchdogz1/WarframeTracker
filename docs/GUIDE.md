@@ -1,5 +1,7 @@
 # Warframe Tracker
 
+This guide is also available in German (`GUIDE.de.pdf`).
+
 A Linux program for Warframe that answers one question fast: **which reward
 should I take?**
 
@@ -27,10 +29,15 @@ tool, or the place you downloaded it from.
 - **An Arch-based Linux** (a Linux that installs programs with the command
   `pacman`). It was tested on Garuda Linux with the KDE Plasma desktop
   (version 6.7, on Wayland, the newer way Linux draws windows). Plain Arch and EndeavourOS use the same packages and
-  should work. Nobody has tried them yet.
+  should work. Nobody has tried them yet. For a Linux without `pacman`, such
+  as Bazzite, see **Systems without pacman** under **Install**.
 - **Warframe from Steam** (Steam runs Windows games on Linux through a part
-  called Proton), with the **game language set to English**. The tool matches
-  English item names.
+  called Proton), with the **game language set to English or German**. A German
+  game is read on the reward screen and in the inventory import, and parts and
+  relics are named as the game names them (see **Game language** below). Which
+  relic was yours comes from a weaker line of the game's log there. In play
+  the tool has only been used with the game in English; a German game was read
+  from pictures and recordings and has not been tried in play yet.
 - **The game in a window mode**, not in exclusive fullscreen. The tool reads
   the game's window, and it needs a window to find. Look for the display mode
   in the game's graphics options and choose a windowed or borderless setting.
@@ -38,9 +45,11 @@ tool, or the place you downloaded it from.
   fullscreen has not been tried.
 - **A 16:9 game window** (for example 1920x1080 or 3840x2160). The places the
   tool reads on the reward screen were measured on 16:9. The inventory reading
-  was written and tested on 4K pictures. At 1920x1080 it has only been tested
-  on 4K pictures scaled down, not on real 1080p captures yet. If it reads many
-  names wrong, tell whoever gave you the tool, or the place you downloaded it from.
+  was written and tested on 4K pictures. At 1920x1080 it has been tested on 4K
+  pictures scaled down and on two real recordings of a German game's **Sell**
+  view, not on real 1080p captures of the English inventory tabs. If it reads
+  many names wrong, tell whoever gave you the tool, or the place you downloaded
+  it from.
 - **An internet connection** for the first download of the game data, later
   updates of it, the fissure board, the weekly riven prices, and a few
   optional lookups (see **What the tool sends over the network**).
@@ -63,6 +72,10 @@ because that would steal your keyboard in the middle of a mission.
 
 You got a file called `warframe-tracker.tar.gz`. It is an
 **archive**: one file that holds many files, like a zip file.
+
+It holds this guide as `GUIDE.pdf` and the list of changes as `PATCHNOTES.pdf`,
+both also in German (`GUIDE.de.pdf`, `PATCHNOTES.de.pdf`). The installer speaks
+German on a system set to German and English on any other.
 
 ### 1. Save and unpack the archive
 
@@ -161,6 +174,40 @@ On KDE: press **Alt+Space** (this opens KRunner, KDE's search box), type
 and not the game, and press Enter. On other desktops, open the application launcher
 and look under **Games** for "Warframe Tracker". Or type `wf-gui` in a
 terminal.
+
+### Systems without pacman (the portable download)
+
+Some Linux systems have no `pacman`, or do not let you change the system
+(Bazzite and other "atomic" systems). For them there is a second, larger
+archive, `warframe-tracker-portable-x86_64.tar.gz`. It brings its own
+Python, Python packages and text recognition (tesseract, English and
+German), so the installer installs nothing on your system. It needs a 64-bit
+Intel or AMD processor.
+
+**This download is new.** It was tried inside a copy of the Bazzite system
+without a screen. The hotkey, reading the game's window, the overlays over
+the game and the notifications have not been tried on a real Bazzite
+computer.
+
+Follow the steps above, with these differences:
+
+- The file has the longer name. The folder it unpacks to is still called
+  `warframe-tracker`.
+- `./install.sh` asks for no packages. It only checks that the system has
+  what the program borrows from it, and prints a `WARNING` line for anything
+  missing.
+- For the **input group** it runs `ujust add-user-to-input-group add` where
+  the system has `ujust` (Bazzite does). It may ask for your password. Then
+  log out and in once, as above.
+- To answer the input group question without a terminal, run
+  `./install.sh --add-input-group`. It adds you without asking, so use it
+  only if you agree to what **Run the installer**, point 2, says about the group.
+
+To update, unpack the new portable archive and run `./install.sh` from it, as
+under **How to update**. To remove it, run `./install.sh --uninstall` and then
+move the `warframe-tracker` folder to the trash; the installer prints what
+else you may remove. When you update, take the portable archive again, not the
+smaller one.
 
 ## First start: the Setup page
 
@@ -321,6 +368,12 @@ card per reward with the reasons. The words on the cards mean:
 | `your relics give ~30%` | The chance that opening the relics you hold gives you this part. |
 | `SCARCE`, `NO OTHER SOURCE` | The part is hard or impossible to get another way, for example because its relics are vaulted (they no longer drop). |
 
+On each screen the highest platinum price, the most ducats and the lowest
+chance from your relics are written in the colour set for the best value of a
+line (green unless you choose another on the **Overlays** page, see **Reward
+overlay**), so you see which card is ahead in each, also when it is not the
+recommended one.
+
 ![The Rewards page with a result.](guide/rewards-result.png)
 
 If the banner says **RESCAN**, the tool could not read the screen. Press the
@@ -332,7 +385,12 @@ fills them in as the answers arrive, usually within a few seconds. A price the
 tool fetched in the last 7 days is there at once. The price also counts in the
 recommendation (see **How the recommendation decides**): when a price arrives
 and another card is now the better one, the green banner and the frame move to
-it. Once you have said which card you took, nothing moves any more. The
+it. The two cards then say what happened: the one now recommended reads **new
+pick: platinum price**, the one recommended at first reads **initial selection**. Over
+the game the same words stand in a small box under the lines of those cards, and
+a thin dashed frame stays round the first one; when the recommendation returns to
+it, all of that goes away. Once you have said which card you took, nothing moves
+any more. The
 number is the middle one (the median) of up to 5 offers from sellers who are
 online, so one very cheap offer does not set it. Instead of a number the line
 can say:
@@ -360,8 +418,7 @@ The recommendation is also drawn over the game itself (see **Reward overlay**
 below). When that is switched off, or the tool cannot draw it, it appears as a
 desktop notification instead (for example `TAKE 2 — Gauss Prime Blueprint`,
 with the card's badges below it, without prices), so you can see it without
-switching windows. It is sent once: a price that arrives later changes the
-**Rewards** page, not the notification. While the overlay is shown, the notification is not sent. A reading that failed or found
+switching windows. It is sent once: a price that arrives later changes the **Rewards** page, not the notification. While the overlay is shown, the notification is not sent. A reading that failed or found
 no name shows **Could not read the reward screen** instead. To turn this off,
 clear **Show the recommendation as a desktop notification** under Settings,
 Capture.
@@ -549,8 +606,25 @@ How to do it well:
   the top of the tab to the bottom, and stop the recording. One recording per
   tab is the easiest way. Screenshots work too: one of each screen, scrolling
   in between.
-- Do this for the tabs that matter: Warframes, Weapons, Companions, Prime
-  parts, Vehicles, Archwing weapons and Relics. Leave the cosmetic tabs out.
+- Do this for these tabs, each on its own: Warframes, Weapons, Companions,
+  Prime Parts, Vehicles, Archwing Weapons, Necramechs and Relics. The tool
+  tracks nothing from the other tabs, so leave them out.
+- Do not record the first tab, the one that shows your whole inventory. Most
+  of it is things the tool does not track (resources, blueprints, skins), and what
+  looks like a tracked name among them ends up as a question in the review. If
+  a scan shows that tab, the tool asks before it opens the review.
+- On the Companions tab, tick **ONLY SELLABLE** at the bottom right before you
+  record. That hides your beasts. The game lists a beast under the name you gave
+  it, which tells the tool nothing, and a name that resembles a tracked one
+  becomes a question. Beasts are counted from your profile instead (see above).
+  MOAs and Hounds stay in the list; the tool does not track them.
+- K-Drives on the Vehicles tab carry your own names too, and **ONLY SELLABLE**
+  does not hide them. The tool does not track K-Drives. If the review asks
+  about one, ignore the reading (**I**).
+- Relics are recorded like every other tab, but their numbers go stale first:
+  the tool takes a relic off your shelf when you confirm a reward, and it never
+  sees the relics you earn. Record the Relics tab again when you want to plan
+  with them.
 - Pictures may overlap. A tile that appears on two pictures is counted once.
 - A gap between two pictures means tiles that are never seen.
 - Put the recordings or screenshots of one import into a folder of their own
@@ -644,7 +718,8 @@ rows.
   where they drop. **Relics** lists every relic and which you hold.
   **Add and correct** is for hand changes: type a part, a finished item or a
   relic into the one name field (a relic as it reads on the tile, e.g.
-  `Meso B9 Relic [Radiant]`) and set the total you hold; the field suggests
+  `Meso B9 Relic [Radiant]`, in a German game
+  `Meso-Relikt: B9 [Strahlend]`) and set the total you hold; the field suggests
   names while you type, also when you misspell one, and the line under it
   says which kind it found. Only a name spelled exactly is saved. Forma, Kuva
   and the like are not counted, and the form says so. You can also
@@ -675,7 +750,7 @@ rows.
 - **Overlays.** The recommendation drawn over the reward screen, and a grid
   over the game's colour palette (see below).
 - **Settings.** Six tabs, like the Collection page: **Appearance** (colours,
-  text size), **Game data** (the data update, and the check for a new version of the tool), **Capture** (the game window,
+  text size, the interface language and the game language), **Game data** (the data update, and the check for a new version of the tool), **Capture** (the game window,
   the hotkey, whether the recommendation also appears as a desktop
   notification, whether the tool keeps a picture of every reward screen, see
   below), **Rewards** (status of the Rewards page, a test capture, the log
@@ -872,8 +947,13 @@ the game: a **frame** round the card to take (its inner edge is the edge of
 the card, so the card itself stays uncovered) with **TAKE THIS** above it, and up
 to 4 lines of text under **every** card (for example `platinum: 15`, `45 ducats`,
 `not mastered yet`, `MISSING · COMPLETES SET`), each card's lines on a
-half-transparent dark box so they can be read on a light picture too. They are
-the same words as on the Rewards page. The price is the first line, so you can
+half-transparent dark box so they can be read on a light picture too. The text
+colour, the one of **TAKE THIS**, marks the best value of each line across the
+cards, also on a card that is not the one to take; every other line is light
+grey. The best is the highest platinum price, the most ducats, `not mastered
+yet` beside an `already mastered`, and a `MISSING` part beside one you have.
+When all cards are level in a line, none of them is coloured. The lines say the
+same words as on the Rewards page. The price is the first line, so you can
 compare the cards at one height; it reads `platinum: waiting` until the answer comes
 (the other words are under **Your first reward screen**). When nothing is worth taking, the tool
 writes **NOTHING WORTH TAKING** to the left of the countdown instead and
@@ -887,22 +967,35 @@ middle cards, the dark box covers it: the tool's lines matter more than that
 bonus text.
 
 **Colours.** The page **Overlays**, card **Reward overlay**, has the list
-**Colours**: **Red frame, green text** (the default), **Orange frame, blue text
+**Colours** and a preview: a made-up reward screen with the drawing on it, its
+left half bright and its right half dark, which changes with every choice, so
+you can set the colours without playing. The list offers **Red frame, green text** (the default), **Orange frame, blue text
 (colour-blind safe)**, which stays clear of the red-green axis and is meant for
 red-green colour blindness, one entry per app theme that reads well on a light
 picture (**Theme Orokin**, and so on; the frame takes the theme's accent, the
-text its green), and **Custom colours**. With the last one, the two fields
-**Frame** and **Text** take a colour like `#ff2a2a`; the small square next to
-each opens a colour dialog. A value that is not a colour is not saved. A text
-colour that is hard to read on a light picture is saved, with a warning. The
+text its green), and **Custom colours**. A theme or one of the first two
+colours the frame, **TAKE THIS**, the best values and the tick; the other lines
+stay light grey on a dark box. With **Custom colours** every part has its own
+field: **Frame of the card to take**, **TAKE THIS**, **Best value of a line**,
+**Other lines**, **Background of the lines** (the box, which stays half
+transparent) and **Tick on your pick** (the disc; the tick in it is white, or
+black on a very light disc). The first time you pick **Custom colours**, the fields
+start with the colours in use; after that your own colours stay, also when you
+look at another entry in between. A field takes a
+colour like `#ff2a2a`; the small square next to it opens a colour dialog. A
+value that is not a colour is not saved. A colour that is hard to read on a
+light picture, on the background of the lines or on the cards of the Rewards
+page is saved, with a warning, and so is a colour for the best value that is
+close to that of the other lines. The colour for the best value of a line is
+also the one on the **Rewards** page. The
 choice is saved at once and applies the next time the overlay is drawn (**Show
 over the last reward screen** shows it). The checkbox **Show the recommendation
 over the game** switches the whole drawing off, and with it the colour fields.
 
 The drawing goes away with the reward screen: every half second the tool looks
-at the yellow word **REWARDS** in the screen's header, and 2 looks in a row
-without it end the drawing. After 15 seconds it ends in any case. Pressing the
-hotkey again replaces it.
+at the yellow word **REWARDS** (**BELOHNUNGEN** in a German game) in the
+screen's header, and 2 looks in a row without it end the drawing. After 15
+seconds it ends in any case. Pressing the hotkey again replaces it.
 
 **Which relic was yours.** When you equip a relic in the lobby, the game writes
 its name into `EE.log`. The tool reads the last such line before the reward
@@ -919,8 +1012,9 @@ shelf without a question, and asks only if you hold neither. If the log has neit
 line, the tool falls back to guessing from the relics of the screen and the
 leftmost card, and asks when that leaves more than one. Taking Forma takes the
 relic off your shelf and counts nothing else. This was
-tried only with the game language set to English; in another language the line
-reads differently and the fallback is used.
+tried only with the game language set to English. In a German game the
+dialog's sentences are not known to the tool yet: the line about the relic your
+game loaded answers instead, and the log on the Rewards page says so.
 
 **Confirming your pick in the game.** While the drawing stands, the tool also
 notes which card you click with the left mouse button in the game. A green tick
@@ -1010,6 +1104,29 @@ folder with any other file in it stays where it is.
 
 ### When to refresh
 
+- **Interface language:** Settings, tab Appearance, **Interface language**:
+  Automatic takes the system's language (English or German, else English), or
+  choose English or Deutsch. It decides the language of the tool's own window,
+  overlay and messages, not the names of things in the game. It is read when the
+  tool starts; after a change the card offers **Restart now**.
+- **Game language:** Settings, tab Appearance, **Game language**: Automatic
+  takes what the game's log says, or choose English or German. It decides how
+  the reward screen and your inventory recordings are read, and with German
+  every page names parts, items and
+  relics the way the game does. The search boxes find them by either name, and
+  a name can be typed either way. Buttons and headings follow **Interface
+  language** instead. The trading message, the files made from the trading
+  lists and Riven weapon names stay in English. It applies to the next reading
+  and to a page when you open it again; the German names come with the next game data update (**Update now**),
+  and reading them needs the package `tesseract-data-deu`. After updating the
+  tool, update the game data once before the first German import: it also
+  stores the names of the things the tool does not track. While the package
+  or those names are missing, **Start scan** says so and reads nothing. `wf scan` on
+  the command line reads in the same language and says which. German has been
+  measured on two recordings of a German game's **Sell** view, not on its
+  inventory tabs and not yet by someone playing with the tool beside one. In a
+  German import a built weapon or Warframe whose rank was not read, and that
+  has a blueprint, is asked about, because it may be that blueprint.
 - **Game data:** once the first download is done, the tool updates it by itself
   at most once a day, so a Warframe update or a relic rotation arrives without
   you. The box **Update the reference data by itself, once a day** under
@@ -1152,7 +1269,7 @@ works after your next login.
 ### Common cases
 
 - **`./install.sh` says `pacman not found`.** Your Linux is not Arch-based.
-  The tool cannot be installed this way.
+  Use the portable download instead (see **Systems without pacman**).
 - **The package step fails with "404" or "failed retrieving file".** Your
   system needs an update first. On Garuda type `garuda-update` in a terminal
   and press Enter (on other Arch-based systems: `sudo pacman -Syu`). Then run
@@ -1175,10 +1292,11 @@ works after your next login.
   **Game window class** holds the word `warframe`. It counts as a part of the
   window's class or as its whole title. If yours differs, pick the window in
   the **Detect...** list.
-- **Names come out wrong on a reward screen.** Check that the game is in
-  English, in a windowed mode, and that the interface scale in the game is
-  the default. Then calibrate (see **Your first reward screen**). On a
-  screen that is not a reward screen, wrong names are normal.
+- **Names come out wrong on a reward screen.** Check that the game is set
+  to the language under **Game language**, in a windowed mode, and that the
+  interface scale in the game is the default. Then calibrate (see **Your first
+  reward screen**). On a screen that is not a reward screen, wrong names are
+  normal.
 - **A relic you opened is not recognised.** The data is older than the relic.
   Press **Update game data** (the daily update would bring it within a day).
 - **I only have one monitor and I see nothing.** The tool's window is behind

@@ -24,23 +24,25 @@ from typing import NamedTuple
 
 from wft.data import db as dbq
 from wft.data.survey import set_survey
+from wft.i18n import N_, dated, join, msg, msgn
 from wft.market import client as market
 
 #: Tracker category -> heading, in the order the message lists them. Anything
 #: else (Exalted weapons without parts of their own, Kavasa Prime) is not traded.
 CATEGORIES = {
-    "warframe": "Warframes", "primary": "Primary", "secondary": "Secondary",
-    "melee": "Melee", "companion": "Companions",
-    "companion_weapon": "Companion Weapons", "archwing": "Archwing",
-    "archgun": "Arch-Gun",
+    "warframe": N_("Warframes"), "primary": N_("Primary"),
+    "secondary": N_("Secondary"), "melee": N_("Melee"),
+    "companion": N_("Companions"),
+    "companion_weapon": N_("Companion Weapons"), "archwing": N_("Archwing"),
+    "archgun": N_("Arch-Gun"),
 }
 
 #: What the list is traded for. Value -> the label the page shows. "ducats":
 #: other parts of the same ducat value; "platinum"; "both".
 TRADE_FOR = {
-    "ducats": "Parts (same ducat value)",
-    "platinum": "Platinum",
-    "both": "Parts or platinum",
+    "ducats": N_("Parts (same ducat value)"),
+    "platinum": N_("Platinum"),
+    "both": N_("Parts or platinum"),
 }
 DEFAULT_TRADE_FOR = "ducats"
 
@@ -49,7 +51,8 @@ DEFAULT_TRADE_FOR = "ducats"
 #: `title`, `terms` and `bracket_sentence` from the setting.
 TEXTS = {
     "as_of": "as of",
-    "needs": "needs {n}x {item}",
+    # The message and the files take the English string; the page translates.
+    "needs": N_("needs {n}x {item}"),
 }
 
 _TITLES = {
@@ -328,8 +331,9 @@ def date_span(stamps: list[str | None], tz: dt.tzinfo | None = None) -> str:
     if not days:
         return ""
     if days[0] == days[-1]:
-        return f"{days[0]:%Y-%m-%d}"
-    return f"{days[0]:%Y-%m-%d} to {days[-1]:%Y-%m-%d}"
+        return dated(days[0])
+    return msg("{first} to {last}", first=dated(days[0]),
+               last=dated(days[-1]))
 
 
 class PriceGaps(NamedTuple):
@@ -356,15 +360,22 @@ def price_hint(rows: list[Row], plan: market.LookupPlan) -> str:
     gaps, total = price_gaps(rows, plan), len(rows)
     lines = []
     if gaps.to_ask:
-        lines.append(f"{gaps.to_ask} of {total} parts have no price yet; "
-                     "Look up platinum prices asks for them.")
+        lines.append(msgn(
+            "{count} of {n} parts have no price yet; "
+            "Look up platinum prices asks for them.",
+            "{count} of {n} parts have no price yet; "
+            "Look up platinum prices asks for them.", total, count=gaps.to_ask))
     if gaps.untraded:
-        lines.append(f"{gaps.untraded} of {total} parts are not traded on "
-                     "warframe.market.")
+        lines.append(msgn("{count} of {n} parts are not traded on warframe.market.",
+                          "{count} of {n} parts are not traded on warframe.market.",
+                          total, count=gaps.untraded))
     if gaps.no_seller:
-        lines.append(f"{gaps.no_seller} of {total} parts had no seller on "
-                     "warframe.market at the last lookup.")
-    return " ".join(lines)
+        lines.append(msgn(
+            "{count} of {n} parts had no seller on warframe.market "
+            "at the last lookup.",
+            "{count} of {n} parts had no seller on warframe.market "
+            "at the last lookup.", total, count=gaps.no_seller))
+    return join(" ", lines)
 
 
 def bracket_sentence(rows: list[Row], trade_for: str,
@@ -453,7 +464,7 @@ def age_words(stamp: str | None, now: dt.datetime | None = None) -> str:
         return ""
     now = now or dt.datetime.now(dt.timezone.utc)
     days = max(0, (now - when).days)
-    return "today" if days == 0 else f"{days} d ago"
+    return msg("today") if days == 0 else msg("{days} d ago", days=days)
 
 
 def need_text(row: Row, texts: dict | None = None) -> str:

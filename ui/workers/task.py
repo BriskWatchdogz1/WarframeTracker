@@ -11,6 +11,7 @@ from typing import Any, Callable
 from PySide6.QtCore import QThread, Signal
 
 from wft import logfile
+from wft.i18n import error_text, join
 
 
 class TaskWorker(QThread):
@@ -27,7 +28,8 @@ class TaskWorker(QThread):
     #: a bar needs a fraction, not a description of one.
     progress_value = Signal(object)
     finished_ok = Signal(object)
-    failed = Signal(str)
+    #: `object`, so that a translatable message arrives as one.
+    failed = Signal(object)
 
     #: Set by the view to ask the task to stop. The task decides when to look.
     cancelled = False
@@ -72,6 +74,6 @@ class TaskWorker(QThread):
             result = self._fn(*self._args, **extras, **self._kwargs)
         except Exception as exc:  # noqa: BLE001 - surface every failure to the UI
             logfile.exception(f"task {getattr(self._fn, '__name__', '?')} failed")
-            self.failed.emit(f"{type(exc).__name__}: {exc}")
+            self.failed.emit(join(": ", [type(exc).__name__, error_text(exc)]))
             return
         self.finished_ok.emit(result)

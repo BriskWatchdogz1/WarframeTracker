@@ -58,6 +58,7 @@ BASE = "https://api.warframe.market/v2"
 #: expensive for them to investigate and easy to mistake for a scraper.
 from wft import USER_AGENT  # noqa: E402,F401
 from wft import net  # noqa: E402
+from wft.i18n import error_text, figure, msg, msgn  # noqa: E402
 
 #: Seconds between requests. The documented limit is three a second; this is
 #: two, which keeps a margin to the limit because a ban would hit the player's
@@ -190,17 +191,20 @@ def _get(path: str, timeout: float = TIMEOUT) -> dict:
         # is asked now is a setting, so the caller says that.
         if exc.code in (429, 509):
             raise MarketRefused(
-                f"warframe.market is rate-limiting this connection ({exc.code}).",
+                msg("warframe.market is rate-limiting this connection ({code}).",
+                    code=exc.code),
                 exc.code) from exc
         if exc.code in REFUSED_CODES:
             raise MarketRefused(
-                f"warframe.market refused the request ({exc.code}).",
+                msg("warframe.market refused the request ({code}).",
+                    code=exc.code),
                 exc.code) from exc
-        raise MarketError(f"warframe.market answered {exc.code}",
+        raise MarketError(msg("warframe.market answered {code}", code=exc.code),
                           exc.code) from exc
     except (urllib.error.URLError, TimeoutError, OSError,
             http.client.HTTPException) as exc:
-        raise MarketError(f"could not reach warframe.market: {exc}") from exc
+        raise MarketError(msg("could not reach warframe.market: {error}",
+                              error=error_text(exc))) from exc
     finally:
         # The interval counts from the end of a request as well as from its
         # start, so a slow answer is not followed at once by the next question.
@@ -210,8 +214,8 @@ def _get(path: str, timeout: float = TIMEOUT) -> dict:
     try:
         payload = json.loads(body.decode("utf-8"))
     except (ValueError, UnicodeDecodeError) as exc:
-        raise MarketError("warframe.market sent something that is not "
-                          "JSON") from exc
+        raise MarketError(msg("warframe.market sent something that is not "
+                              "JSON")) from exc
     if payload.get("error"):
         raise MarketError(str(payload["error"]))
     return payload
@@ -302,7 +306,7 @@ def refresh_catalogue(connection: sqlite3.Connection,
     payload = _ask(connection, "/items", timeout)
     rows = payload.get("data") or []
     if not rows:
-        raise MarketError("the item list came back empty")
+        raise MarketError(msg("the item list came back empty"))
 
     known = {row[0] for row in connection.execute(
         "SELECT unique_name FROM items UNION SELECT unique_name FROM parts")}
@@ -321,8 +325,8 @@ def refresh_catalogue(connection: sqlite3.Connection,
                  int("set" in (row.get("tags") or [])), row.get("ducats")))
             written += 1
         if not written:
-            raise MarketError("nothing in warframe.market's item list matches "
-                              "the stored game data")
+            raise MarketError(msg("nothing in warframe.market's item list "
+                                  "matches the stored game data"))
         # Not `_stamp`: this one belongs to the rows above, and a failure to
         # write it is a failure of the whole refresh.
         connection.execute(
@@ -387,11 +391,19 @@ def reward_timeout(cfg) -> float:
                      REWARD_TIMEOUT, TIMEOUT)
 
 
-def hours_words(hours: float) -> str:
-    """"7 days" for whole days from two up, else "30 hours"."""
+def hours_words(hours: float, dative: bool = False) -> str:
+    """"7 days" for whole days from two up, else "30 hours". `dative` is for a
+    sentence whose translation needs that case; English is the same."""
     if hours >= 48 and hours % 24 == 0:
-        return f"{hours / 24:.0f} days"
-    return "1 hour" if hours == 1 else f"{hours:g} hours"
+        days = f"{hours / 24:.0f}"
+        if dative:
+            return msg("{count} days", context="dative", count=days)
+        return msg("{count} days", count=days)
+    count = figure(hours, "g")
+    if dative:
+        return msgn("{count} hour", "{count} hours", hours, context="dative",
+                    count=count)
+    return msgn("{count} hour", "{count} hours", hours, count=count)
 
 
 def slug_for(connection: sqlite3.Connection, unique_name: str) -> str | None:

@@ -19,6 +19,7 @@ from __future__ import annotations
 from PySide6.QtWidgets import QApplication, QFileDialog, QSplitter, QWidget
 
 from ui import theme
+from wft.i18n import t
 
 #: Rough character cell counts the dialog needs to lay out without collisions.
 #: Measured against the point size rather than fixed, because the whole problem
@@ -58,8 +59,9 @@ def _sized(dialog: QFileDialog) -> QFileDialog:
 
 
 def open_file(parent, caption: str, directory: str = "",
-              filters: str = "All files (*)") -> str:
-    dialog = _sized(QFileDialog(parent, caption, directory, filters))
+              filters: str = "") -> str:
+    dialog = _sized(QFileDialog(parent, caption, directory,
+                                filters or t("All files (*)")))
     dialog.setFileMode(QFileDialog.ExistingFile)
     if dialog.exec() and dialog.selectedFiles():
         return dialog.selectedFiles()[0]
@@ -67,8 +69,9 @@ def open_file(parent, caption: str, directory: str = "",
 
 
 def save_file(parent, caption: str, suggested: str = "",
-              filters: str = "All files (*)") -> str:
-    dialog = _sized(QFileDialog(parent, caption, "", filters))
+              filters: str = "") -> str:
+    dialog = _sized(QFileDialog(parent, caption, "",
+                                filters or t("All files (*)")))
     dialog.setAcceptMode(QFileDialog.AcceptSave)
     dialog.setFileMode(QFileDialog.AnyFile)
     if suggested:
