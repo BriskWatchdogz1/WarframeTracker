@@ -10932,7 +10932,7 @@ def _check_the_reward_overlay(app, problems: list) -> None:
         info_font = 0.0155             # the font of the lines, as a share of the height
         # All lines a card can get, the first with its longest words.
         all_lines = ["platinum: market unreachable", "45 ducats",
-                     "not mastered yet", "MISSING  ·  COMPLETES SET"]
+                     "not mastered yet", "MISSING  ·  COMPLETES SET", "vaulted"]
         layouts = {n: [(x / 3840, 0.2065, _TILE_W, 0.219) for x in _MEASURED_LEFT_EDGES[n]]
                    for n in (2, 3, 4)}
 
@@ -10961,7 +10961,7 @@ def _check_the_reward_overlay(app, problems: list) -> None:
                             or box.right() > (tx + tw) * width + 0.5:
                         problems.append(f"{tag}: card {index} the box is {box.width():.1f} wide, "
                                         f"the card {tw * width:.1f}")
-                    if block["lines"] != cards[index][:4]:
+                    if block["lines"] != cards[index][:drawing.MAX_LINES]:
                         problems.append(f"{tag}: card {index} lost lines: {block['lines']!r}")
                     if abs(block["pixels"] - info_font * height) > 1.0:
                         problems.append(f"{tag}: card {index} the font is {block['pixels']:.1f} px, "
@@ -12991,8 +12991,13 @@ def _check_own_relic_from_the_log(app, problems: list) -> None:
     not Meso V13; an endless round has the dialog only; a dialog of an earlier
     screen does not count; no dialog is None; the local loader's refinement wins
     over another player's. On the page: a known, held relic is taken off without
-    a question; an unknown refinement asks among the held refinements of that
-    relic; no dialog narrows by the leftmost card as before. A relic refined in
+    a question; where one stack is left that it can have come from (refining
+    only goes up), that one is taken without a question and the line says what
+    it was run as; with several, the page asks which, naming the relic, with
+    the buttons in the order of refining and on further lines where the window
+    is narrow; held
+    only above the log's refinement, nothing is taken; no dialog narrows by
+    the leftmost card as before, with the old question. A relic refined in
     the mission is read with its refinement and the one it came from,
     and the page takes the one it came from without a question.
     """
@@ -13178,6 +13183,13 @@ def _check_own_relic_from_the_log(app, problems: list) -> None:
             asked = [b.text() for b in panel.relic_buttons]
             return changed, asked, list(lines_logged), panel.pick_feedback.text()
 
+        def count(relic):
+            connection = dbq.connect(cfg.db_path)
+            try:
+                return dbq.relic_count(connection, relic)
+            finally:
+                connection.close()
+
         own_d8 = eelog.OwnRelic("Meso D8 Relic", "Bronze")
         # The Braton screen: Meso V13 and Meso D8 both open, both held, the part drops from both.
         changed, asked, log, _ = play(own_d8, [v13, d8], {d8: 3, v13: 2})
@@ -13204,22 +13216,100 @@ def _check_own_relic_from_the_log(app, problems: list) -> None:
                                     {d8: 3, d8s: 1, v13: 1})
         if changed != {d8s: -1} or asked:
             problems.append(f"own relic: Silver held took {changed!r} / asked {asked!r}")
-        # Name known, refinement not: ask among the held refinements, even for one.
+        # Name known, refinement not: ask among the held refinements, by the relic's name.
         unknown = eelog.OwnRelic("Meso D8 Relic", None)
         changed, asked, _, _ = play(unknown, [], {d8: 3, d8s: 1, v13: 1})
         if changed or sorted(asked) != ["Meso D8 Relic [Exceptional]", "Meso D8 Relic [Intact]"]:
             problems.append(f"own relic: unknown refinement: {changed!r} / {asked!r}")
-        changed, asked, _, _ = play(unknown, [], {d8: 3, v13: 1})
-        if changed or asked != ["Meso D8 Relic [Intact]"]:
-            problems.append(f"own relic: one held refinement: {changed!r} / {asked!r}")
+        if panel.relic_prompt.text() != "Which Meso D8 Relic was yours?":
+            problems.append("own relic: unknown refinement, the question is "
+                            f"{panel.relic_prompt.text()!r}")
+        # Held at one refinement only: that stack, without a question. The relic
+        # is known, and a question with one answer is none.
+        changed, asked, log, feedback = play(unknown, [], {d8: 3, v13: 1})
+        if changed != {d8: -1} or asked or log != [
+                "relic: yours is Meso D8 Relic (equip dialog, held only as Intact)"]:
+            problems.append(f"own relic: one held refinement: {changed!r} / {asked!r} / {log!r}")
+        if "run as" in feedback:
+            problems.append(f"own relic: no refinement in the log, yet the line says {feedback!r}")
         # The lines of this screen name the refinement once: the same as the loader's.
         changed, asked, _, _ = play(unknown, [v13, d8s], {d8: 3, d8s: 1, v13: 1})
         if changed != {d8s: -1} or asked:
             problems.append(f"own relic: refinement from the screen's lines: {changed!r} / {asked!r}")
-        # Refinement known, not held: ask among what is held.
-        changed, asked, _, _ = play(eelog.OwnRelic("Meso D8 Relic", "Silver"), [], {d8: 3})
-        if changed or asked != ["Meso D8 Relic [Intact]"]:
-            problems.append(f"own relic: Silver not held: {changed!r} / {asked!r}")
+        # Refinement known, not held (refined before the run, unseen), one other
+        # stack held: that one goes without a question, and the line names both.
+        changed, asked, log, feedback = play(
+            eelog.OwnRelic("Meso D8 Relic", "Silver"), [], {d8: 3})
+        if changed != {d8: -1} or asked or log != [
+                "relic: yours is Meso D8 Relic [Exceptional] "
+                "(equip dialog, refined unseen from Intact)"]:
+            problems.append(f"own relic: Silver not held: {changed!r} / {asked!r} / {log!r}")
+        if not feedback.endswith("Meso D8 Relic [Intact] 3 → 2  ·  "
+                                 "run as Meso D8 Relic [Exceptional]"):
+            problems.append(f"own relic: Silver not held, the line is {feedback!r}")
+        # Refining only goes up. Run as Exceptional with an Intact and a Flawless
+        # stack held: only the Intact can be it, and it goes without a question.
+        d8g = "/Test/D8Gold"
+        connection = dbq.connect(cfg.db_path)
+        connection.execute("INSERT INTO relics(unique_name, name, tier) VALUES(?,?,?)",
+                           (d8g, "Meso D8 Relic", "Meso"))
+        dbq.set_relic_count(connection, d8g, 2)
+        connection.commit()
+        connection.close()
+        changed, asked, _, feedback = play(
+            eelog.OwnRelic("Meso D8 Relic", "Silver"), [], {d8: 3})
+        if changed != {d8: -1} or asked or count(d8g) != 2 or not feedback.endswith(
+                "Meso D8 Relic [Intact] 3 → 2  ·  run as Meso D8 Relic [Exceptional]"):
+            problems.append("own relic: Exceptional with Intact and Flawless held: "
+                            f"{changed!r} / {asked!r} / {count(d8g)} / {feedback!r}")
+        # Run as Radiant with the same two held: either can be it. The page asks
+        # which was refined, and the answer's line names both.
+        changed, asked, _, _ = play(eelog.OwnRelic("Meso D8 Relic", "Platinum"), [], {d8: 3})
+        # The buttons stand in the order of refining, not of the identifiers.
+        if changed or asked != ["Meso D8 Relic [Intact]", "Meso D8 Relic [Flawless]"]:
+            problems.append(f"own relic: Radiant not held, two below: {changed!r} / {asked!r}")
+        # In a narrow window the question and its buttons go onto further lines;
+        # in one row they ran out of the window.
+        panel.resize(360, 600)
+        panel.show()
+        _settle(app)
+        over = [b.text() for b in panel.relic_buttons
+                if b.mapTo(panel, b.rect().topRight()).x() >= panel.width()]
+        lines_used = {w.mapTo(panel, w.rect().topLeft()).y()
+                      for w in (panel.relic_prompt, *panel.relic_buttons)}
+        if over or len(lines_used) < 2:
+            problems.append(f"own relic: at 360 pixels the question's buttons run out: {over!r}, "
+                            f"{len(lines_used)} line(s)")
+        panel.hide()
+        if panel.relic_prompt.text() != "Which Meso D8 Relic did you refine?":
+            problems.append("own relic: Radiant not held, the question is "
+                            f"{panel.relic_prompt.text()!r}")
+        panel._relic_chosen(d8g)
+        if (count(d8g), count(d8)) != (1, 3) or panel.relic_buttons or not (
+                panel.pick_feedback.text().endswith(
+                    "Meso D8 Relic [Flawless] 2 → 1  ·  run as Meso D8 Relic [Radiant]")):
+            problems.append("own relic: the answer to the question took "
+                            f"{count(d8g)}/{count(d8)}, {panel.pick_feedback.text()!r}")
+        connection = dbq.connect(cfg.db_path)
+        dbq.set_relic_count(connection, d8g, 0)
+        connection.commit()
+        connection.close()
+        # Run as Intact, held only as Exceptional: a relic is never refined down,
+        # so the shelf is out of date. Nothing is taken, nothing asked, and the
+        # line names the stack that is missing.
+        changed, asked, log, feedback = play(own_d8, [], {d8s: 1})
+        if changed or asked or (
+                "no Meso D8 Relic [Intact] is recorded as held" not in feedback) or log != [
+                "relic: yours is Meso D8 Relic [Intact] (equip dialog, held only above it)"]:
+            problems.append("own relic: Intact run, only Exceptional held: "
+                            f"{changed!r} / {asked!r} / {feedback!r} / {log!r}")
+        # No own relic in the log and two held relics can drop the card: the old
+        # question, not the one of the screen before.
+        changed, asked, _, _ = play(None, [v13, d8], {d8: 3, v13: 2})
+        if changed or sorted(asked) != ["Meso D8 Relic [Intact]", "Meso V13 Relic [Intact]"] or (
+                panel.relic_prompt.text() != "Which relic was yours?"):
+            problems.append(f"own relic: the fallback's question: {changed!r} / {asked!r} / "
+                            f"{panel.relic_prompt.text()!r}")
         # Refined from Intact in the mission: the Intact goes unasked. Held
         # at the log's own refinement, that one goes as before.
         refined_own = eelog.OwnRelic("Meso D8 Relic", "Silver", refined_from="Bronze")
@@ -13237,7 +13327,7 @@ def _check_own_relic_from_the_log(app, problems: list) -> None:
             problems.append(f"own relic: none held: {changed!r} / {asked!r} / {feedback!r}")
         # The loader line alone names the identifier, so only that relic's
         # refinements count, not another relic printed with the same name. Its own
-        # refinement held: taken. Not held: asked, as for the dialog.
+        # refinement held: taken. Not held: its one other stack, as for the dialog.
         connection = dbq.connect(cfg.db_path)
         other_d8 = "/Test/OtherD8Bronze"
         connection.execute("INSERT INTO relics(unique_name, name, tier) VALUES(?,?,?)",
@@ -13251,7 +13341,7 @@ def _check_own_relic_from_the_log(app, problems: list) -> None:
                 "relic: yours is Meso D8 Relic [Exceptional] (local loader)"]:
             problems.append(f"own relic: loader, held: {changed!r} / {asked!r} / {log!r}")
         changed, asked, _, _ = play(loader, [], {d8: 3})
-        if changed or asked != ["Meso D8 Relic [Intact]"]:
+        if changed != {d8: -1} or asked:
             problems.append(f"own relic: loader, not held: {changed!r} / {asked!r}")
         changed, asked, _, feedback = play(loader, [], {v13: 2})
         if changed or asked or "no Meso D8 Relic is recorded as held" not in feedback:
@@ -13267,7 +13357,8 @@ def _check_own_relic_from_the_log(app, problems: list) -> None:
             widget.deleteLater()
     print("own relic: the 6 real screens + 1 (Meso D8, not Meso V13, at Braton, endless rounds by the "
           "dialog, no dialog = None, Silver over another player's Bronze, 5 MB back); on the "
-          "page a held relic is taken without a question, an unknown refinement asks, no "
+          "page a held relic is taken without a question, so is the one stack it can have "
+          "been refined from, several ask by the relic's name, none below takes nothing; no "
           "dialog narrows as before; no dialog takes the loader line, and the relics in "
           "play are all since the screen before")
 
@@ -13949,6 +14040,332 @@ def _check_the_calibration_fits_the_row_by_keys(app, problems: list) -> None:
           "and Save carry tile_gap")
 
 
+def _check_no_click_books_the_own_card(app, problems: list) -> None:
+    """A reward screen that closes with no card clicked books the leftmost card.
+
+    Only when the screen was seen to close, the clicks were read all along and
+    nothing was clicked, held or booked; each of those alone is tried. The
+    checkbox is saved and grey while no click is read, and the click worker says
+    when it cannot read. Fake client, fake header, no device, no X server.
+    """
+    import time
+
+    from ui import settings_io
+    from ui.overlay import rewards as R
+    from ui.views.overlays_view import OverlaysView
+    from ui.views.relic_panel import RelicPanel
+    from ui.workers.relic_trigger import TriggerResult
+    from ui.workers.pick_click import PickClickWorker
+    from wft.capture import keys, window as cap
+    from wft.data import db as dbq
+    from wft.relic import header
+    from wft.relic import score as S
+
+    patches = _Patches()
+    widgets = []
+    try:
+        cfg = _setup_cfg(data=True, key="")
+        cfg.override("overlay.rewards", True)
+        cfg.override("overlay.click_to_pick", True)
+        cfg.override("overlay.own_card_when_unclicked", True)
+        relic = "/Test/OwnRelicOfTheScreen"
+        connection = dbq.connect(cfg.db_path)
+        try:
+            connection.execute("INSERT INTO relics(unique_name, name, tier) VALUES(?,?,?)",
+                               (relic, "Test Relic", "Meso"))
+            connection.commit()
+            dbq.set_relic_count(connection, relic, 50)
+        finally:
+            connection.close()
+
+        fake = _FakeOverlayClient()
+        clock = [100.0]
+        seen = [True]
+        unreadable = [False]
+
+        def grab(_placement):
+            if unreadable[0]:
+                raise OSError("no window")
+            return seen[0]
+
+        patches.set(header, "is_present", lambda _mask, strip: strip)
+        overlay = R.RewardOverlay(cfg, fake, grab=grab, clock=lambda: clock[0])
+        overlay.set_listening(True)
+        panel = RelicPanel(cfg)
+        widgets.append(panel)
+        panel.set_overlay(overlay)
+        logged: list = []
+        panel.log_line.connect(logged.append)
+        where = cap.Placement(7, 0, 0, 3840, 2160)
+        take = ["Gauss Prime Blueprint", "b", "c", "d"]
+        read_at = [1000.0]
+
+        def point(index):
+            tx, ty, tw, th = _OVERLAY_TILES[index]
+            return (where.x + (tx + tw / 2) * where.width,
+                    where.y + (ty + th / 2) * where.height)
+
+        def reading(texts=take, unnamed=()):
+            """The cards in `unnamed` are no tracked part."""
+            rewards = [S.Reward(position=i + 1, raw_text=text,
+                                part_unique=None if i in unnamed else f"/Test/{i}",
+                                name="" if i in unnamed else text)
+                       for i, text in enumerate(texts)]
+            result = TriggerResult(S.rank(rewards), None, len(texts))
+            result.placement = where
+            result.header_mask = object()
+            result.opened_relics = (relic,)
+            read_at[0] += 100.0
+            result.read_at = read_at[0]
+            panel._triggered_at = time.time()
+            seen[0], unreadable[0] = True, False
+            fake.sent.clear()
+            panel._on_finished(result)
+            fake.reward_state.emit({"type": "reward", "shown": True, "reason": "show",
+                                    "token": fake.sent[-1]["token"]})
+            overlay.tick()
+            logged.clear()
+
+        def close():
+            """The header is gone for two checks."""
+            seen[0] = False
+            for _ in range(R.MISSES):
+                clock[0] += 0.5
+                overlay.tick()
+
+        def counts():
+            connection = dbq.connect(cfg.db_path)
+            try:
+                return ([dbq.owned_count(connection, f"/Test/{i}") for i in range(4)],
+                        dbq.relic_count(connection, relic))
+            finally:
+                connection.close()
+
+        def moved(before, parts, relics):
+            after = counts()
+            return ([a - b for a, b in zip(after[0], before[0])] == parts
+                    and after[1] - before[1] == relics)
+
+        none = [0, 0, 0, 0]
+
+        # -- the screen closes, nothing was clicked ----------------------------------
+        before = counts()
+        reading()
+        close()
+        text = panel.pick_feedback.text()
+        if not moved(before, [1, 0, 0, 0], -1):
+            problems.append(f"own card: no click booked {before} -> {counts()}")
+        if not (text.startswith("Recorded: Gauss Prime Blueprint (+1)")
+                and text.endswith("  ·  no click seen, taken as your own card")):
+            problems.append(f"own card: the feedback said {text!r}")
+        if "no card clicked: booked the own card (card 1)" not in logged:
+            problems.append(f"own card: the log said {logged!r}")
+        # "I took this" on another card moves it.
+        panel.cards[1].taken.emit(2)
+        if not moved(before, [0, 1, 0, 0], -1) \
+                or "no click seen" in panel.pick_feedback.text():
+            problems.append(f"own card: the button after it left {counts()} "
+                            f"{panel.pick_feedback.text()!r}")
+
+        # -- a click on a card books that card and never the own one too -------------
+        before = counts()
+        reading()
+        overlay.on_click(*point(2))
+        close()
+        if not moved(before, [0, 0, 1, 0], -1) \
+                or "no click seen" in panel.pick_feedback.text():
+            problems.append(f"own card: with a click {before} -> {counts()}")
+
+        # A click outside the cards is no click on a card.
+        before = counts()
+        reading()
+        overlay.on_click(5, 5)
+        close()
+        if not moved(before, [1, 0, 0, 0], -1):
+            problems.append(f"own card: a click outside the cards left {counts()}")
+
+        # The screen closes less than two checks before the overlay's limit: the
+        # header was gone at the last check, and the limit ends the overlay.
+        before = counts()
+        reading()
+        seen[0] = False
+        clock[0] = overlay._life.started + R.MAX_SECONDS - 0.3
+        overlay.tick()
+        still, clock[0] = overlay.active, clock[0] + 0.5
+        overlay.tick()
+        ended = [line for line in logged if line.startswith("overlay: ended")]
+        if not (still and ended and "limit (header missed at" in ended[-1]
+                and moved(before, [1, 0, 0, 0], -1)):
+            problems.append(f"own card: closed just before the limit gave {ended}, "
+                            f"{before} -> {counts()}")
+
+        # -- every condition alone ---------------------------------------------------
+        def nothing(name, act, texts=take, unnamed=()):
+            before = counts()
+            reading(texts, unnamed)
+            act()
+            if not moved(before, none, 0):
+                problems.append(f"own card: {name} booked {before} -> {counts()}")
+            overlay.hide()
+            cfg.override("overlay.click_to_pick", True)
+            cfg.override("overlay.own_card_when_unclicked", True)
+            overlay.set_listening(True)
+
+        def time_runs_out():
+            clock[0] += 100.0
+            overlay.tick()
+
+        def replaced():
+            overlay.show({"tiles": _OVERLAY_TILES, "best": None, "headline": None,
+                          "lines": [["a"]] * 4}, where, None, test=True)
+
+        def window_unreadable():
+            unreadable[0] = True
+            for _ in range(R.MISSES):
+                clock[0] += 0.5
+                overlay.tick()
+
+        def clicks_off():
+            cfg.override("overlay.click_to_pick", False)
+            overlay.refresh_arming()
+            close()
+
+        def clicks_off_for_a_while():
+            cfg.override("overlay.click_to_pick", False)
+            overlay.refresh_arming()
+            cfg.override("overlay.click_to_pick", True)
+            overlay.refresh_arming()
+            close()
+
+        def reader_failed():
+            overlay.set_listening(False)
+            close()
+
+        def reader_failed_for_a_while():
+            overlay.set_listening(False)
+            overlay.set_listening(True)
+            close()
+
+        def switched_off():
+            cfg.override("overlay.own_card_when_unclicked", False)
+            close()
+
+        def not_a_boolean():
+            cfg.override("overlay.own_card_when_unclicked", "true")
+            close()
+
+        def held_click():
+            seen[0] = False
+            clock[0] += 0.5
+            overlay.tick()
+            overlay.on_click(*point(2))
+            clock[0] += 0.5
+            overlay.tick()
+
+        for name, act in (("the 15 seconds", time_runs_out), ("a replaced overlay", replaced),
+                          ("a hidden overlay", overlay.hide),
+                          ("an unreadable window", window_unreadable),
+                          ("clicks not read", clicks_off),
+                          ("clicks off for a while", clicks_off_for_a_while),
+                          ("a reader that cannot read", reader_failed),
+                          ("a reader that failed once", reader_failed_for_a_while),
+                          ("the switch off", switched_off),
+                          ("a switch that is not true", not_a_boolean),
+                          ("a held click", held_click)):
+            nothing(name, act)
+        nothing("an unrecognised leftmost card", close,
+                ["zzz", "Ash Prime Systems", "c", "d"], (0,))
+
+        # A click on a card the tool could not name is still a click: that card
+        # cannot be booked, and the own one was not the choice.
+        def clicked_an_unnamed_card():
+            overlay.on_click(*point(2))
+            close()
+
+        nothing("a click on an unrecognised card", clicked_an_unnamed_card,
+                ["Gauss Prime Blueprint", "b", "zzz", "d"], (2,))
+
+        # The test button's overlay.
+        before = counts()
+        reading()
+        overlay.hide()
+        overlay.show({"tiles": _OVERLAY_TILES, "best": None, "headline": None,
+                      "lines": [["a"]] * 4}, where, object(), test=True)
+        fake.reward_state.emit({"type": "reward", "shown": True, "reason": "show",
+                                "token": overlay._token})
+        unpicked: list = []
+        overlay.unpicked.connect(unpicked.append)
+        close()
+        if unpicked or not moved(before, none, 0):
+            problems.append(f"own card: the test overlay sent {unpicked!r}, {counts()}")
+
+        # Already booked by the button.
+        before = counts()
+        reading()
+        panel.cards[2].taken.emit(3)
+        close()
+        if not moved(before, [0, 0, 1, 0], -1) \
+                or "no click seen" in panel.pick_feedback.text():
+            problems.append(f"own card: after the button {before} -> {counts()}")
+
+        # A Forma on the left: the relic is spent, no part is counted.
+        before = counts()
+        reading(["Forma Blueprint", "b", "c", "d"], (0,))
+        close()
+        if not moved(before, none, -1) \
+                or "no click seen" not in panel.pick_feedback.text():
+            problems.append(f"own card: Forma left {counts()} "
+                            f"{panel.pick_feedback.text()!r}")
+
+        # -- the checkbox ------------------------------------------------------------
+        page = OverlaysView(cfg, fake, rewards=overlay)
+        widgets.append(page)
+        page.show()
+        _settle(app)
+        page.own_box.setChecked(False)
+        written = settings_io.target_config_path().read_text()
+        if "own_card_when_unclicked = false" not in written \
+                or cfg.get("overlay.own_card_when_unclicked") is not False:
+            problems.append("own card: the checkbox was not saved")
+        page.own_box.setChecked(True)
+        if cfg.get("overlay.own_card_when_unclicked") is not True:
+            problems.append("own card: the checkbox did not apply when switched on")
+        for box, what in ((page.click_box, "click reading"), (page.rewards_box, "overlay")):
+            box.setChecked(False)
+            if page.own_box.isEnabled():
+                problems.append(f"own card: the checkbox is not grey with the {what} off")
+            box.setChecked(True)
+            if not page.own_box.isEnabled():
+                problems.append(f"own card: the checkbox stays grey with the {what} on")
+
+        # -- the worker says when it cannot read ---------------------------------------
+        if keys.evdev is None:
+            print("own card          : worker skipped, python-evdev is not installed")
+            return
+        import selectors
+
+        patches.set(keys, "pointer_devices", lambda skip=frozenset(): iter(()))
+        worker = PickClickWorker(cfg, R.Arming(), focus=lambda _cls: True,
+                                 pointer=lambda: (1, 1))
+        said: list = []
+        worker.listening.connect(said.append)
+        selector = selectors.DefaultSelector()
+        worker._open(selector)
+        selector.close()
+        if said != [False]:
+            problems.append(f"own card: a worker with no mouse said {said!r}")
+    except Exception as exc:  # noqa: BLE001
+        import traceback
+
+        problems.append(f"own card: raised {type(exc).__name__}: {exc}\n"
+                        f"{traceback.format_exc()}")
+    finally:
+        patches.restore()
+        for widget in widgets:
+            widget.close()
+            widget.deleteLater()
+
+
 def _check_a_click_after_the_screen_closed_is_no_pick(app, problems: list) -> None:
     """A click that arrives once the header is missing is not a pick.
 
@@ -14043,6 +14460,19 @@ def _check_the_overlay_marks_a_moved_pick(app, problems: list) -> None:
     look = {**looks.FIXED["red-green"], "take": "#ffd400", "box": "#201040"}
     words = ["platinum: 90", "15 ducats", "not mastered yet", "MISSING  ·  COMPLETES SET"]
     texts = {"en": ("initial selection", "new pick: platinum price")}
+    # Under a card with all five lines the note reaches into the game's "Endless
+    # Bonus" line (0.706 of the height); the owner accepts that. It still
+    # stands under the lines and ends above the line after that one.
+    for size in ((1920, 1080), (3840, 2160)):
+        width, height = size
+        tiles = _OVERLAY_TILES[:2]
+        blocks = drawing.info_blocks(width, height, tiles, [words + ["vaulted"]] * 2)
+        for note, block in zip(drawing.note_blocks(width, height, tiles, blocks,
+                                                   list(texts["en"])), blocks):
+            if note is None or note["box"].top() <= block["box"].bottom() \
+                    or note["box"].bottom() > 0.725 * height:
+                problems.append(f"move {size}: the note under five lines is {note} "
+                                f"under {block['box']}")
     texts["de"] = tuple(de.TEXTS[key] for key in texts["en"])
     for size in ((1920, 1080), (3840, 2160)):
         width, height = size
@@ -14715,8 +15145,9 @@ def _check_the_reward_prices(app, problems: list) -> None:
         controller.handle({"cmd": "reward_lines", "token": 4, "lines": [["b"]] * 4})
         expect(window.lines == [["a"]] * 4 and not messages,
                f"the helper took another token's lines: {window.lines}, {messages}")
-        controller.handle({"cmd": "reward_lines", "token": 5, "lines": [list("bcdef")] * 4})
-        expect(window.lines == [list("bcde")] * 4 and window.best == 2 and window.picked == 1
+        # One line more than a card takes: the helper cuts it off.
+        controller.handle({"cmd": "reward_lines", "token": 5, "lines": [list("bcdefg")] * 4})
+        expect(window.lines == [list("bcdef")] * 4 and window.best == 2 and window.picked == 1
                and [m.get("reason") for m in messages] == ["lines"],
                f"reward_lines gave {window.lines}, best {window.best}, "
                f"picked {window.picked}, {messages}")
@@ -19044,6 +19475,60 @@ def _check_no_page_runs_sideways_in_a_narrow_window(app, cfg, problems: list) ->
           "window, in 8 languages")
 
 
+def _check_a_wrapping_button_settles_at_every_width(app, problems: list) -> None:
+    """A button that breaks its label breaks it the same way however often it
+    is asked, at every width, in the plain style and in the app's, and on one
+    line it wants the width Qt's own button wants.
+
+    It measured the label two ways that differ by a pixel for some labels, so
+    the room it counted around the label was 44 or 45 pixels by how the label
+    was broken at the moment. At a width just between, each break undid the
+    one before: on the Turkish Ducats page in the smallest window, with
+    "... 0 Ducats (0 set)" on the heading, the layout called itself until
+    Python gave up, and the narrow window check failed with a cut button. In
+    the app's style three of these labels had such widths (167, 190 and 255
+    pixels for the first)."""
+    from PySide6.QtWidgets import QPushButton
+    from ui import theme
+    from ui.widgets.wrap_button import WrapButton
+
+    tried = 0
+    for style in ("", theme.apply()):
+        for label in ("Ustalaşılmış setler — 0 Ducats (0 set)",
+                      "Fazla parçalar — 835 Ducats (19 parça, 17 çeşit)",
+                      "Spare parts — 4580 ducats from 60 parts",
+                      "Mastered sets — 0 ducats (0 sets)", "&Save", "a"):
+            button = WrapButton(label)
+            button.setStyleSheet(style)
+            button.show()
+            _settle(app)
+            button.resize(button.sizeHint())
+            button._break()
+            own = QPushButton.sizeHint(button).width()
+            if button.text() != label or button.sizeHint().width() != own:
+                problems.append(
+                    f"wrapping button: {label!r} on one line wants "
+                    f"{button.sizeHint().width()}px where Qt's own button "
+                    f"wants {own}px ({button.text()!r})")
+            for width in range(1, button.sizeHint().width() + 6):
+                button.resize(width, 40)
+                seen = set()
+                for _ in range(6):
+                    button._break()
+                    seen.add(button.text())
+                tried += 1
+                if len(seen) > 1:
+                    problems.append(
+                        f"wrapping button: {label!r} at {width}px, "
+                        f"{'the app style' if style else 'plain'}, does not "
+                        f"settle: {sorted(seen)}")
+                    break
+            button.deleteLater()
+    _settle(app)
+    print(f"wrapping button    : one way to break a label at each of {tried} "
+          "widths, plain and in the app's style")
+
+
 def _timed(check, *args):
     """Run one `_check_*` and note how long it took (listed at the end of main)."""
     import time
@@ -19210,6 +19695,7 @@ def main() -> int:
     _timed(_check_the_overlay_marks_a_moved_pick, app, problems)
     _timed(_check_every_overlay_colour_lands_on_its_part, app, problems)
     _timed(_check_click_to_pick, app, problems)
+    _timed(_check_no_click_books_the_own_card, app, problems)
     _timed(_check_one_booking_per_screen, app, problems)
     _timed(_check_own_relic_from_the_log, app, problems)
     _timed(_check_the_row_has_a_gap_between_the_cards, problems)
@@ -19296,6 +19782,7 @@ def main() -> int:
         (_check_the_booking_buttons_stay_in_sight_in_the_smallest_window,
          ("app", "cfg")),
         (_check_no_page_runs_sideways_in_a_narrow_window, ("app", "cfg")),
+        (_check_a_wrapping_button_settles_at_every_width, ("app",)),
         (_check_the_ducat_page_counts_a_piece_once, ("cfg",)),
     ]
     if has_data:

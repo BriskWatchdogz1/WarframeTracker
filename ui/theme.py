@@ -1224,6 +1224,21 @@ QRadioButton:disabled, QCheckBox:disabled {{
     color: {TEXT_FAINT};
 }}
 
+/* A box that cannot be pressed loses its colour too: with only the text grey
+   a ticked one still looked like the live switch beside it. */
+QRadioButton::indicator:disabled, QCheckBox::indicator:disabled {{
+    border-color: {BORDER};
+}}
+
+QCheckBox::indicator:checked:disabled {{
+    border-color: {TEXT_FAINT};
+    background: {TEXT_FAINT};
+}}
+
+QRadioButton::indicator:checked:disabled {{
+    border-color: {TEXT_FAINT};
+}}
+
 QSplitter::handle {{
     background-color: {BORDER};
 }}

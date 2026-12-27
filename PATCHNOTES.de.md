@@ -3,6 +3,15 @@
 Die Änderungen, die man wissen sollte, die neuesten zuerst. Wie jetzt alles
 funktioniert, steht in GUIDE.de.pdf.
 
+## 1.7.2 — 2026-12-27
+
+Ersetzt 1.7.1 (2026-12-27).
+
+- **Ein Relikt, das du vor dem Lauf verfeinert hast, wird ohne Rückfrage von seinem Stapel abgezogen, wenn nur einer in Frage kommt.**
+- **Overlay und Belohnungskarten sagen „im Tresor“ bei einem Teil, das kein Relikt mehr fallen lässt.**
+- **Die Platinum-Zeile sagt, ob ein Teil oft oder selten verkauft wird.**
+- **Ein Belohnungsbildschirm, auf dem du nichts anklickst, wird als deine eigene Karte eingetragen, die linke.**
+
 ## 1.7.1 — 2026-12-27
 
 Ersetzt 1.7 (2026-12-26).

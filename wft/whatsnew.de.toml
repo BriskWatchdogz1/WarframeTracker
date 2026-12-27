@@ -2,6 +2,15 @@
 # same number of lines in the same order. The date stands in the English file only.
 
 [[release]]
+version = "1.7.2"
+lines = [
+    "Ein Relikt, das du vor dem Lauf verfeinert hast, wird ohne Rückfrage von seinem Stapel abgezogen, wenn nur einer in Frage kommt",
+    "Overlay und Belohnungskarten sagen „im Tresor“ bei einem Teil, das kein Relikt mehr fallen lässt",
+    "Die Platinum-Zeile sagt, ob ein Teil oft oder selten verkauft wird",
+    "Ein Belohnungsbildschirm, auf dem du nichts anklickst, wird als deine eigene Karte eingetragen, die linke",
+]
+
+[[release]]
 version = "1.7.1"
 lines = [
     "Die Oberfläche auf Französisch, Spanisch, Italienisch, Portugiesisch, Polnisch und Türkisch, maschinell übersetzt und nicht gegengelesen",

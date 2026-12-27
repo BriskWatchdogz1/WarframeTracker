@@ -22,6 +22,10 @@ overlay helper (`ui.overlay.helper`). This module decides *what* is sent and
   turns the pointer position into a card, the last click counts, the tick moves
   to it, and when the overlay ends the open choice goes out as `settling` so
   the Rewards page books it through the path of its "I took this" button.
+* No card clicked: the game then gives the reward of the player's own relic,
+  and the player's own card is the leftmost. An overlay that ends with the
+  reward screen, with the clicks read the whole time and none on a card, goes
+  out as `unpicked`, and the page books that card through the same function.
 
 It reads the game window's header strip and the pointer position, and sends no
 input.
@@ -198,6 +202,10 @@ class RewardOverlay(QObject):
     #: player's last click and nothing booked yet: book it now. Not sent
     #: for the test button's overlay.
     settling = Signal(int, int)
+    #: The overlay of this token ends because the reward screen is gone, the
+    #: clicks were read the whole time and none was on a card: the player's own
+    #: card is the reward. Not sent for the test button's overlay.
+    unpicked = Signal(int)
     #: One short line about a click (`click: card 3`, `click: outside the
     #: cards`) or about the overlay's life (`overlay: ended, header gone ...`),
     #: for the Rewards page's log. No coordinates.
@@ -231,6 +239,13 @@ class RewardOverlay(QObject):
         self.picked: int | None = None
         #: The running overlay is the test button's: ticks, never books.
         self._test = False
+        #: Whether the click worker has the mouse open (`set_listening`). False
+        #: until it says so: with no worker nothing is known about clicks.
+        self._listening = False
+        #: Clicks were wanted and readable for the whole running overlay.
+        self._listened = False
+        #: The last header check could not read the game window at all.
+        self._blind = False
         #: Shared with the click worker: set only while clicks are to be read.
         self.arming = Arming()
         self.last_error = ""
@@ -271,9 +286,24 @@ class RewardOverlay(QObject):
         """The switch on the Overlays page (`[overlay] click_to_pick`)."""
         return bool(self.cfg.get("overlay.click_to_pick", True))
 
+    @property
+    def own_card_enabled(self) -> bool:
+        """The switch on the Overlays page (`[overlay] own_card_when_unclicked`);
+        only a real `true` is on."""
+        return self.cfg.get("overlay.own_card_when_unclicked", True) is True
+
+    def set_listening(self, listening: bool) -> None:
+        """From the click worker: it has the mouse open, or it cannot read it.
+        One failure counts for the whole running overlay."""
+        self._listening = listening
+        if not listening:
+            self._listened = False
+
     def refresh_arming(self) -> None:
         """Clicks are read only while the overlay stands (confirmed by the
         helper, not yet ended) and the switch is on."""
+        if not self.click_enabled:
+            self._listened = False
         if self._life is not None and self._pending is None and self.click_enabled:
             self.arming.set()
         else:
@@ -307,6 +337,8 @@ class RewardOverlay(QObject):
         #: A reading of the same screen as the one before keeps its tick.
         self.picked = command_args.get("picked")
         self._test = test
+        self._listened = self.click_enabled
+        self._blind = False
         now = self._clock()
         self._life = Lifetime(now if started is None else started, seconds)
         self.last_error = ""
@@ -412,8 +444,10 @@ class RewardOverlay(QObject):
         if self._mask is not None and self._where is not None:
             try:
                 present = header.is_present(self._mask, self._grab(self._where))
+                self._blind = False
             except Exception:  # noqa: BLE001 - a window that cannot be read is gone
                 present = False
+                self._blind = True
         now = self._clock()
         first = self._life.first_miss
         keep = self._life.keep(present, now)
@@ -454,12 +488,32 @@ class RewardOverlay(QObject):
             return f"overlay: hidden ({since})"
         return f"overlay: ended, {reason} ({since})"
 
+    def _no_card_clicked(self, reason: str) -> bool:
+        """Whether this end says for certain that no card was clicked: the
+        screen was seen to close (not merely a window that cannot be read), and
+        the clicks were read all along.
+
+        Seen to close is the header gone twice in a row, or gone at the last
+        check when the limit ends the overlay: the game's choice is over by
+        then, and about one overlay in forty ends that way (the header went
+        less than two checks before the limit)."""
+        life = self._life
+        closed = reason == "header" or (
+            reason == "time" and life is not None and life.compared and life.missing)
+        return (closed and not self._blind and self._pending is None
+                and not self._test and self._listened and self._listening
+                and self.picked is None and self._held is None
+                and self.own_card_enabled)
+
     def _end(self, reason: str, hide: bool) -> None:
         self._poll.stop()
         self._confirm.stop()
         if self._life is not None:
             self.note.emit(self.end_line(reason))
+            unpicked = self._no_card_clicked(reason)
             self._settle()
+            if unpicked:
+                self.unpicked.emit(self._token)
         self._pending = None
         self._late_lines = None
         self._late_best = None

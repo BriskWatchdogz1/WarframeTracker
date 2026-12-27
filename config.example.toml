@@ -174,6 +174,14 @@ market_refresh_min_age_hours = 1
 # applies at once.
 market_reward_prices = true
 
+# Whether that lookup also asks how often each part was sold, one request more
+# per part, and the price line says "often sold" or "rarely sold". The number of
+# sales a day, over the last 30 days, from which a part is often sold, and below
+# which it is rarely sold.
+market_trade_counts = true
+market_often_sold_per_day = 37
+market_rarely_sold_per_day = 9
+
 # Seconds one request of that lookup waits for the market to react (the choice
 # timer is about 15). It counts for each step of the request, connecting and
 # reading, so a bad connection can take longer.
@@ -347,6 +355,12 @@ rewards = true
 # and nothing is sent to the game. Needs the 'input' group like the hotkey. true
 # or false. The Overlays page has a checkbox for it; a change applies at once.
 click_to_pick = true
+# When the reward screen closes and no card was clicked, record your own card,
+# the leftmost: that is the reward the game gives then. Only while click_to_pick
+# is on. Switch it off if you choose with the keyboard or a controller, because
+# no click is seen then. true or false. The Overlays page has a checkbox for it;
+# a change applies at once.
+own_card_when_unclicked = true
 # The colours of the overlay. "red-green" (red frame, green text),
 # "blue-orange" (orange frame, sky-blue text; safe with red-green colour
 # blindness), the name of an app theme ("Orokin", "Midnight", "Blue Steel",

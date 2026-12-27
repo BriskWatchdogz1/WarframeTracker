@@ -68,6 +68,8 @@ TEXTS: dict = {
     "OWNED": "TIENES",
     "OWNED ×{count}": "TIENES ×{count}",
     "platinum: {price}": "Platinum: {price}",
+    "{line}  ·  often sold": "{line}  ·  se vende mucho",
+    "{line}  ·  rarely sold": "{line}  ·  se vende poco",
     "waiting": "esperando",
     "no seller": "sin vendedor",
     "not tradable": "no comerciable",
@@ -295,6 +297,8 @@ TEXTS: dict = {
         "¿Cuál elegiste?  ·  presiona “Elegí esto” en su tarjeta",
     "or type what you took": "o escribe lo que elegiste",
     "Which relic was yours?": "¿Cuál era tu reliquia?",
+    "Which {relic} did you refine?": "¿Qué {relic} refinaste?",
+    "Which {relic} was yours?": "¿Qué {relic} era la tuya?",
     '<a href="folder">Picture kept: {name}</a>':
         "<a href=\"folder\">Imagen guardada: {name}</a>",
     "Not ready  ·  {todo}": "Falta preparar  ·  {todo}",
@@ -312,6 +316,8 @@ TEXTS: dict = {
         "no consta que tengas ninguna de las reliquias en juego",
     "{feedback}  ·  no relic taken off the shelf — {reason}":
         "{feedback}  ·  no se restó ninguna reliquia: {reason}",
+    "{feedback}  ·  run as {relic}": "{feedback}  ·  usada como {relic}",
+    "{feedback}  ·  no click seen, taken as your own card": "{feedback}  ·  ningún clic visto, tomada como tu propia tarjeta",
     "RESCAN — {hotkey}": "REESCANEAR — {hotkey}",
     "RESCAN": "REESCANEAR",
     "The last one was never recorded — nothing was added for it. ({name} was the pick.)":
@@ -622,6 +628,10 @@ TEXTS: dict = {
         "Después de presionar la tecla rápida en la pantalla de recompensas, la recomendación se dibuja sobre el propio juego: un marco y ELIGE ESTA en la tarjeta que conviene, y unas líneas bajo los nombres de jugador de cada tarjeta (precio en Platinum, ducados, maestría, lo que falta) sobre un fondo propio. Haz clic en el juego en la tarjeta que eliges y aparece una marca en ella. Desaparece con la pantalla de recompensas, como mucho a los 15 segundos. Mientras se muestra, no se envía la notificación de escritorio. La página Recompensas sigue igual. La vista previa de esta tarjeta muestra el overlay con los colores elegidos.",
     "Show the recommendation over the game": "Mostrar la recomendación sobre el juego",
     "Count the card I click as my pick": "Contar la tarjeta en la que hago clic como mi elección",
+    "Count your own card (the leftmost) when you click none":
+        "Contar tu propia tarjeta (la de la izquierda) si no haces clic en ninguna",
+    "If the reward screen closes and you clicked no card, you get the reward of your own relic, the leftmost card, and it is recorded (undo on the Rewards page). Switch this off if you choose with the keyboard or a controller: the tool sees no click then.":
+        "Si la pantalla de recompensas se cierra sin que hayas hecho clic en una tarjeta, recibes la recompensa de tu propia reliquia, la tarjeta de la izquierda, y se registra (se deshace en la página Recompensas). Desactívalo si eliges con el teclado o un mando: entonces la herramienta no ve ningún clic.",
     "While the overlay is up, left clicks in the game are read to see which card you click. A tick shows on it, the last card you click counts, and it is recorded when the overlay goes away (undo on the Rewards page). Nothing is sent to the game and nothing is stored but the card.":
         "Mientras el overlay está visible, se leen los clics izquierdos en el juego para saber en qué tarjeta haces clic. Aparece una marca en ella, cuenta la última tarjeta en la que hagas clic y se registra cuando el overlay desaparece (se deshace en la página Recompensas). No se envía nada al juego ni se guarda nada salvo la tarjeta.",
     "Colours": "Colores",

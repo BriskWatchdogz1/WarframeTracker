@@ -70,6 +70,8 @@ TEXTS: dict = {
     "OWNED": "POSIADANE",
     "OWNED ×{count}": "POSIADANE ×{count}",
     "platinum: {price}": "Platyna: {price}",
+    "{line}  ·  often sold": "{line}  ·  częsta sprzedaż",
+    "{line}  ·  rarely sold": "{line}  ·  rzadka sprzedaż",
     "waiting": "czekam",
     "no seller": "brak sprzedawcy",
     "not tradable": "nie na handel",
@@ -297,6 +299,8 @@ TEXTS: dict = {
         "Co bierzesz?  ·  naciśnij „Biorę to” na karcie",
     "or type what you took": "albo wpisz, co bierzesz",
     "Which relic was yours?": "Który relikt był Twój?",
+    "Which {relic} did you refine?": "{relic}: który przeszedł rafinację?",
+    "Which {relic} was yours?": "{relic}: który był Twój?",
     '<a href="folder">Picture kept: {name}</a>':
         '<a href="folder">Zachowany obraz: {name}</a>',
     "Not ready  ·  {todo}": "Jeszcze niegotowe  ·  {todo}",
@@ -314,6 +318,8 @@ TEXTS: dict = {
         "żaden z reliktów w grze nie jest zapisany jako posiadany",
     "{feedback}  ·  no relic taken off the shelf — {reason}":
         "{feedback}  ·  nie zdjęto reliktu z zapasów — {reason}",
+    "{feedback}  ·  run as {relic}": "{feedback}  ·  użyty jako {relic}",
+    "{feedback}  ·  no click seen, taken as your own card": "{feedback}  ·  nie widziano kliknięcia, przyjęto Twoją własną kartę",
     "RESCAN — {hotkey}": "PONÓW SKAN — {hotkey}",
     "RESCAN": "PONÓW SKAN",
     "The last one was never recorded — nothing was added for it. ({name} was the pick.)":
@@ -624,6 +630,10 @@ TEXTS: dict = {
         "Po naciśnięciu klawisza skrótu na ekranie nagród rekomendacja jest rysowana bezpośrednio na grze: ramka i WEŹ TO na karcie do wzięcia oraz kilka wierszy pod nazwami graczy przy każdej karcie (cena w Platynie, dukaty, Mistrzostwo, czego brakuje) na własnym tle. Kliknij w grze kartę, którą bierzesz, a pojawi się na niej ptaszek. Nakładka znika razem z ekranem nagród, najpóźniej po 15 sekundach. Gdy jest widoczna, powiadomienie na pulpicie nie jest wysyłane. Strona Nagrody działa bez zmian. Podgląd na tej karcie pokazuje nakładkę w wybranych kolorach.",
     "Show the recommendation over the game": "Pokazuj rekomendację nad grą",
     "Count the card I click as my pick": "Liczyć klikniętą kartę jako mój wybór",
+    "Count your own card (the leftmost) when you click none":
+        "Licz Twoją własną kartę (pierwszą z lewej), gdy żadnej nie klikniesz",
+    "If the reward screen closes and you clicked no card, you get the reward of your own relic, the leftmost card, and it is recorded (undo on the Rewards page). Switch this off if you choose with the keyboard or a controller: the tool sees no click then.":
+        "Jeśli ekran nagród zamknie się, a żadna karta nie została kliknięta, dostajesz nagrodę z własnego reliktu, czyli pierwszą kartę z lewej, i zostaje ona zapisana (cofnięcie na stronie Nagrody). Wyłącz to, jeśli wybierasz klawiaturą lub padem: wtedy program nie widzi żadnego kliknięcia.",
     "While the overlay is up, left clicks in the game are read to see which card you click. A tick shows on it, the last card you click counts, and it is recorded when the overlay goes away (undo on the Rewards page). Nothing is sent to the game and nothing is stored but the card.":
         "Gdy nakładka jest widoczna, program odczytuje lewe kliknięcia w grze, aby wiedzieć, którą kartę klikasz. Pojawia się na niej ptaszek, liczy się ostatnio kliknięta, a zapis następuje po zniknięciu nakładki (cofnięcie na stronie Nagrody). Do gry nic nie jest wysyłane i zapisywana jest tylko karta.",
     "Colours": "Kolory",

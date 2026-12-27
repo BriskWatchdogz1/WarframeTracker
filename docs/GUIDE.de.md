@@ -408,9 +408,10 @@ bedeuten:
 | `GEBAUT` | Du hast den Gegenstand schon gebaut. |
 | `noch nicht gemeistert` / `schon gemeistert` | Ob das Leveln dieses Gegenstands noch Meisterschaftspunkte bringt. |
 | `45 Dukaten` | Was das Teil am Dukaten-Kiosk wert ist. |
-| `Platinum: 15` | Was Verkäufer auf warframe.market, einer Handelsseite, dafür verlangen (siehe unten). |
+| `Platinum: 15` | Was Verkäufer auf warframe.market, einer Handelsseite, dafür verlangen (siehe unten). Dahinter sagt `oft verkauft` oder `selten verkauft`, wie viel das Teil dort gehandelt wird. |
 | `deine Relikte: ~30%` | Die Chance, dass dir das Öffnen der Relikte, die du hast, dieses Teil gibt. |
 | `KNAPP`, `SONST NIRGENDS` | Das Teil ist schwer oder gar nicht auf anderem Weg zu bekommen, zum Beispiel weil seine Relikte im Tresor sind (sie fallen nicht mehr). |
+| `im Tresor` | Kein Relikt, das noch fällt, gibt dieses Teil, ob du es hast oder nicht. |
 
 Auf jedem Bildschirm sind der höchste Platinum-Preis, die meisten Dukaten und
 die kleinste Chance aus deinen Relikten in der Farbe geschrieben, die für den
@@ -449,6 +450,16 @@ Zeile stehen:
 | `Platinum: nicht handelbar` | warframe.market handelt es nicht, zum Beispiel Forma. |
 | `Platinum: Markt nicht erreichbar` | Das Programm hat gefragt und keine brauchbare Antwort bekommen, zum Beispiel weil keine Verbindung besteht. Unten steht, wann ein zweiter Druck hilft. |
 | `Platinum: Abfragen pausiert` | warframe.market hat vor Kurzem eine Anfrage abgelehnt, deshalb fragt das Programm vorerst nichts (siehe **Platinum-Preise**). |
+
+Hinter der Zahl kann die Zeile sagen, wie oft das Teil dort gehandelt wird:
+`Platinum: 7  ·  oft verkauft` für etwa das oberste Viertel der Prime-Teile (37
+Verkäufe am Tag oder mehr), `Platinum: 3  ·  selten verkauft` für etwa das
+unterste Fünftel (weniger als 9 am Tag), dazwischen nichts. Gezählt wird der
+Durchschnitt der letzten 30 Tage, die warframe.market zeigt. Das Programm holt
+diese Zahl erst, wenn alle Preise da sind, mit einer Anfrage je Teil, behält die Zahl so
+lange wie einen Preis, und in der Empfehlung zählt sie nicht. Die Grenzen und
+der Schalter sind `market_often_sold_per_day`, `market_rarely_sold_per_day` und
+`market_trade_counts` im Abschnitt `[sources]` der Konfigurationsdatei.
 
 Nach **Markt nicht erreichbar** kannst du den Hotkey noch einmal drücken,
 solange der Bildschirm da ist, und das Programm fragt noch einmal. Das tut es
@@ -540,8 +551,10 @@ verlassen, kannst du stattdessen **die Karte anklicken, die du nimmst** (siehe
 Belohnungs-Overlay unten): Die Wahl wird festgehalten, wenn die Zeichnung
 verschwindet. Das Programm trägt das Teil dann in dein Inventar ein und zieht
 das benutzte Relikt aus deinem Vorrat ab. Kamen mehrere Relikte dieses Namens in
-Frage, fragt es, welches. Eine Wahl, die du nie bestätigst, lässt dein Inventar
-um eins zu niedrig, und beim nächsten Lauf erinnert dich die Seite daran. Eine
+Frage, fragt es, welches. Klickst du gar keine Karte an, wird deine eigene
+Karte, die linke, festgehalten (siehe Belohnungs-Overlay unten). Eine Wahl, die
+weder bestätigt noch so festgehalten wird, lässt dein Inventar um eins zu
+niedrig, und beim nächsten Lauf erinnert dich die Seite daran. Eine
 per Klick festgehaltene Wahl erscheint auf der Seite wie eine per Knopf, mit
 demselben Weg, sie zurückzunehmen.
 
@@ -1069,15 +1082,17 @@ noch einmal drücken.
 Nachdem du auf einem Belohnungsbildschirm den Hotkey gedrückt hast, zeichnet das
 Programm seine Antwort über das Spiel: einen **Rahmen** um die Karte, die du
 nehmen solltest (sein innerer Rand ist der Rand der Karte, die Karte selbst
-bleibt also unbedeckt) mit **NIMM DAS** darüber, und bis zu 4 Textzeilen unter
+bleibt also unbedeckt) mit **NIMM DAS** darüber, und bis zu 5 Textzeilen unter
 **jeder** Karte (zum Beispiel `Platinum: 15`, `45 Dukaten`, `noch nicht
-gemeistert`, `FEHLT · MACHT SET VOLL`), die Zeilen jeder Karte auf einem
+gemeistert`, `FEHLT · MACHT SET VOLL`, `im Tresor`), die Zeilen jeder Karte auf einem
 halbdurchsichtigen dunklen Kasten, damit man sie auch auf hellem Bild lesen
 kann. Die Schriftfarbe, die von **NIMM DAS**, markiert über alle Karten den
 besten Wert jeder Zeile, auch auf einer Karte, die du nicht nehmen sollst; alle
 anderen Zeilen sind hellgrau. Am besten ist der höchste Platinum-Preis, die
-meisten Dukaten, `noch nicht gemeistert` neben einem `schon gemeistert` und ein
-`FEHLT`-Teil neben einem, das du hast. Liegen in einer Zeile alle Karten gleich,
+meisten Dukaten, `noch nicht gemeistert` neben einem `schon gemeistert`, ein
+`FEHLT`-Teil neben einem, das du hast, und ein Teil `im Tresor` neben einem, das
+noch fällt: Seine Relikte fallen nicht mehr, es ist also schwerer wieder zu
+bekommen. Liegen in einer Zeile alle Karten gleich,
 ist keine farbig. In den Zeilen stehen dieselben Wörter wie auf der Seite
 Belohnungen. Der Preis ist die erste Zeile, damit du die Karten auf
 einer Höhe vergleichen kannst; bis die Antwort kommt, steht dort `Platinum: wird
@@ -1139,13 +1154,19 @@ solche Zeile vor dem Belohnungsbildschirm und zieht genau dieses Relikt aus
 deinem Vorrat ab, ohne Rückfrage, wenn du es in der Verfeinerung hast, die das
 Log zeigt (Intakt, Überragend, Makellos, Strahlend). Gibt es keine solche Zeile,
 nimmt das Programm das Relikt, das das Spiel am Start der Mission für dich
-geladen hat und das das Log mit seiner Verfeinerung nennt. Zeigt das Log die
-Verfeinerung nicht oder hast du das Relikt nur in einer anderen, fragt das
-Programm, welche deiner Verfeinerungen du benutzt hast. Verfeinerst du das Relikt
+geladen hat und das das Log mit seiner Verfeinerung nennt. Das Programm sieht
+nicht, wenn du ein Relikt vor einer Mission verfeinerst, deshalb steht die
+Verfeinerung aus dem Log oft nicht in deinem Vorrat. Ein Relikt wird immer nur
+nach oben verfeinert. Kommt nur einer deiner Stapel in Frage (der einzige, den du
+hast, oder der einzige unter der Verfeinerung aus dem Log), zieht das Programm es
+dort ohne Rückfrage ab und schreibt dazu, als was es gelaufen ist („gelaufen als
+Neo-Relikt: T11 [Strahlend]“). Kommen mehrere in Frage, fragt es, welches du
+verfeinert hast. Hast du es nur über der Verfeinerung aus dem Log, ist dein Vorrat
+veraltet, und es wird nichts abgezogen. Verfeinerst du das Relikt
 bei der Reliktwahl einer laufenden Mission, zwischen den Runden einer endlosen
 Mission, sagt das Log auch das: Hast du das Relikt nicht in der Verfeinerung, die
 am Ende galt, zieht das Programm das ab, aus dem du es verfeinert hast, ohne zu
-fragen, und fragt nur, wenn du keins von beiden hast. Hat das Log keine der
+fragen. Hat das Log keine der
 beiden Zeilen, rät das Programm anhand der Relikte auf dem Bildschirm und der
 linken Karte und fragt, wenn mehr als eine Möglichkeit bleibt. Nimmst du Forma,
 wird das Relikt aus deinem Vorrat abgezogen und sonst nichts gezählt. Das wurde
@@ -1160,10 +1181,21 @@ dieser Karte erscheint ein grüner Haken; änderst du deine Meinung und klickst
 eine andere Karte an, wandert der Haken, und die zuletzt angeklickte Karte zählt.
 Wenn die Zeichnung verschwindet, wird diese Karte als deine Wahl festgehalten,
 genau als hättest du **Genommen** gedrückt, und die Seite Belohnungen zeigt sie
-mit demselben Weg zum Zurücknehmen. Hast du keine Karte angeklickt, wird nichts
-festgehalten, wie bisher. Hast du schon **Genommen** auf der Seite gedrückt, wird
-nichts ein zweites Mal festgehalten. Klicks außerhalb der Karten werden
-ignoriert. Ein Klick, der ankommt, nachdem das Programm bemerkt hat, dass der
+mit demselben Weg zum Zurücknehmen. Klickst du keine Karte an, gibt dir das
+Spiel die Belohnung deines eigenen Relikts, und das ist immer die linke Karte:
+Wenn der Belohnungsbildschirm schließt, hält das Programm diese Karte genauso
+fest, und die Zeile endet mit „kein Klick gesehen, als deine eigene Karte
+genommen“. **Genommen** auf einer anderen Karte verschiebt die Wahl dorthin.
+Ohne Klick wird nichts festgehalten, wenn die Zeichnung nicht zu sehen war,
+nicht mit dem Belohnungsbildschirm endete (sie lief in ihre 15 Sekunden oder
+wurde ersetzt), der Schalter für das Lesen der Klicks oder der für die eigene
+Karte aus ist, die Maus nicht gelesen werden konnte oder die linke Karte nicht
+erkannt wurde. Ein Klick, bevor die Zeichnung da ist, wird nicht gesehen: Klicke
+erst, wenn sie erschienen ist. Wählst du im Spiel mit Tastatur oder Controller,
+schalte **Deine eigene Karte (die linke) zählen, wenn du keine anklickst** aus:
+Dann sieht das Programm keinen Klick. Hast du schon **Genommen** auf der Seite
+gedrückt, wird nichts ein zweites Mal festgehalten. Klicks außerhalb der Karten
+werden ignoriert. Ein Klick, der ankommt, nachdem das Programm bemerkt hat, dass der
 Belohnungsbildschirm weg ist (der nächste Bildschirm), ist keine Wahl; im Log
 steht „click: after the screen closed“. Wird derselbe Belohnungsbildschirm mehr
 als einmal gelesen (der Hotkey noch einmal gedrückt oder von mehr als einem
@@ -1172,10 +1204,14 @@ Wahl: Der Bildschirm wird einmal festgehalten, und ein erneuter Klick oder Druck
 auf **Genommen** verschiebt nur die Wahl. Forma ist auch eine Wahl: Deinem
 Inventar wird nichts hinzugefügt, aber das geöffnete Relikt wird aus deinem
 Vorrat abgezogen, mit demselben Zurücknehmen. Der Schalter dafür ist **Die
-angeklickte Karte als meine Wahl zählen** unter dem ersten (am Anfang an, gilt
+angeklickte Karte als meine Wahl zählen**, der zweite dieser Karte (am Anfang an, gilt
 sofort, grau, während das Overlay aus ist). Der Knopf **Über dem letzten
 Belohnungsbildschirm zeigen** zeigt den Haken, wenn du klickst, hält aber nie
 etwas fest.
+
+Darunter steht **Deine eigene Karte (die linke) zählen, wenn du keine
+anklickst** (am Anfang an, gilt sofort, grau, während keine Klicks gelesen
+werden), der Schalter für den Fall ohne Klick.
 
 Die Seite **Overlays**, Karte **Belohnungs-Overlay**, hat den Schalter
 **Empfehlung über dem Spiel anzeigen** (am Anfang an, gilt sofort) und den Knopf
@@ -1569,7 +1605,7 @@ Programm keine Mausereignisse.
 | Einrichtung **Spieldaten herunterladen**, Einstellungen **Jetzt aktualisieren**; sind die Daten da, auch von selbst höchstens einmal am Tag | `origin.warframe.com`, `content.warframe.com` (öffentliche Daten von Digital Extremes) und die Seite mit den Drop-Tabellen auf `warframe-web-assets.nyc3.cdn.digitaloceanspaces.com` | Daten zu Gegenständen, Rezepten und Relikten und was im Tresor ist |
 | Öffnen der Seite Risse, **Liste neu abrufen** und von selbst, solange diese Seite offen ist | `api.warframestat.us`; schlägt das fehl oder hinkt es dem Spiel hinterher, der Weltzustand des Spiels unter `api.warframe.com/cdn/worldState.php` und die Knotennamen von `raw.githubusercontent.com` | die offenen Risse |
 | Öffnen der Seite Rivens, einmal je Programmlauf | `www-static.warframe.com` | wöchentliche Riven-Handelsdaten |
-| Der Hotkey auf einem Belohnungsbildschirm (oder **Testaufnahme auslösen**), sofern du **Platinum-Preise für den Belohnungsbildschirm nachschlagen** nicht abgehakt hast | `api.warframe.market` | Platinum-Preise der gezeigten Belohnungen (höchstens 4), sofern kein Preis der letzten 7 Tage gespeichert ist; auch die Gegenstandsliste des Markts, wenn eine Belohnung darin fehlt und die Liste älter als einen Tag ist |
+| Der Hotkey auf einem Belohnungsbildschirm (oder **Testaufnahme auslösen**), sofern du **Platinum-Preise für den Belohnungsbildschirm nachschlagen** nicht abgehakt hast | `api.warframe.market` | Platinum-Preise der gezeigten Belohnungen (höchstens 4), sofern kein Preis der letzten 7 Tage gespeichert ist; wie oft jede davon in den letzten 30 Tagen verkauft wurde, sofern danach nicht in den letzten 7 Tagen gefragt wurde; auch die Gegenstandsliste des Markts, wenn eine Belohnung darin fehlt und die Liste älter als einen Tag ist |
 | Dukaten, Ich suche, Ich biete: **Platinum-Preise nachschlagen** | `api.warframe.market` | Platinum-Preise, die fehlen oder älter als 7 Tage sind; zuerst die Gegenstandsliste des Markts, nach derselben Regel |
 | Dukaten, Ich suche, Ich biete: **Alle Preise aktualisieren** | `api.warframe.market` | dasselbe, auch für noch aktuelle Preise, außer für solche, die vor weniger als 1 Stunde geprüft wurden |
 | Import, Karte **Bilder der Gegenstände**: von selbst nach einem übernommenen Import und höchstens einmal am Tag, oder der Knopf mit dem runden Pfeil | `content.warframe.com` | Symbole der Gegenstände |

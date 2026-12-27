@@ -104,7 +104,9 @@ def _ensure_schema(connection: sqlite3.Connection,
     for table, column, definition in (
             ("observations", "before_source", "TEXT"),
             ("market_prices", "sell_median", "INTEGER"),
-            ("market_prices", "sell_median_at", "TEXT")):
+            ("market_prices", "sell_median_at", "TEXT"),
+            ("market_prices", "sold_30d", "INTEGER"),
+            ("market_prices", "sold_at", "TEXT")):
         try:
             existing = {row[1] for row in connection.execute(
                 f"PRAGMA table_info({table})")}

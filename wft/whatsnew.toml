@@ -7,6 +7,16 @@
 # lines    1 to 6 very short lines
 
 [[release]]
+version = "1.7.2"
+date = "2026-12-27"
+lines = [
+    "A relic you refined before the run is taken off its stack without a question when only one stack can be it",
+    "The overlay and the reward cards say vaulted on a part no relic drops any more",
+    "The platinum line says whether a part is often or rarely sold",
+    "A reward screen you click nothing on is recorded as your own card, the leftmost",
+]
+
+[[release]]
 version = "1.7.1"
 date = "2026-12-27"
 lines = [

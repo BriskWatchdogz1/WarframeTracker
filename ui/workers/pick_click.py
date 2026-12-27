@@ -32,6 +32,8 @@ class PickClickWorker(QThread):
     status = Signal(str)
     #: A click that was not counted, as a log line (`click: game not focused`).
     ignored = Signal(str)
+    #: True once a mouse is open, False whenever clicks may be getting lost.
+    listening = Signal(bool)
 
     def __init__(self, cfg, arming, focus=None, pointer=None, parent=None):
         super().__init__(parent)
@@ -70,11 +72,13 @@ class PickClickWorker(QThread):
             self.status.emit(f"cannot list input devices ({exc})")
         if not count:
             self.status.emit("no readable mouse — is this account in the 'input' group?")
+        self.listening.emit(bool(count))
         return count
 
     def run(self) -> None:
         if evdev is None:
             self.status.emit("evdev not installed — clicks cannot be read")
+            self.listening.emit(False)
             return
         selector = selectors.DefaultSelector()
         selector.register(self.arming, selectors.EVENT_READ, data=None)
@@ -100,6 +104,7 @@ class PickClickWorker(QThread):
                                     and event.value == 1):
                                 self._on_left_down()
                     except OSError:
+                        self.listening.emit(False)
                         try:
                             selector.unregister(device)
                         except KeyError:
@@ -118,5 +123,6 @@ class PickClickWorker(QThread):
         try:
             x, y = self._pointer()
         except Exception:  # noqa: BLE001 - no X, no position: no card
+            self.listening.emit(False)
             return
         self.clicked.emit(int(x), int(y))

@@ -15,6 +15,7 @@ Run: python3 tests/test_reward_prices.py
 from __future__ import annotations
 
 import contextlib
+import datetime
 import http.client
 import io
 import json
@@ -77,7 +78,9 @@ class _Response:
 def fake_urlopen(request, timeout=None, **_kw):
     path = request.full_url.removeprefix(market.BASE)
     calls.append((path, timeout, time.monotonic()))
-    answer = answers[path]
+    # Sales figures no check scripted: an everyday part, which gets no word.
+    answer = (answers.get(path, sales(USUAL)) if path.endswith("/statistics")
+              else answers[path])
     if callable(answer):
         answer = answer()
     if isinstance(answer, Exception):
@@ -103,6 +106,33 @@ def fresh_start() -> None:
 
 def top(slug: str) -> str:
     return f"/orders/item/{slug}/top"
+
+
+#: The 30 days' sales of a part neither often nor rarely sold.
+USUAL = 600
+
+
+#: The day the statistics are asked on, for every check that does not set one.
+TODAY = datetime.date(2001, 4, 1)
+market.today = lambda: TODAY
+
+
+def stats(slug: str) -> str:
+    """The statistics address as `calls` holds it: the whole of it, because it
+    is not below the API the others are."""
+    return f"{market.STATISTICS_BASE}/items/{slug}/statistics"
+
+
+def sales(*volumes, ago=()) -> dict:
+    """A statistics answer: one row per volume, `ago[i]` days before the newest
+    (by default one a day, the last one the newest), ascending as the market's.
+    The newest is the day before `TODAY`, as in an answer of the market."""
+    newest = TODAY - datetime.timedelta(days=1)
+    ago = ago or range(len(volumes) - 1, -1, -1)
+    return {"payload": {"statistics_closed": {"90days": [
+        {"datetime": f"{newest - datetime.timedelta(days=days)}T00:00:00.000+00:00",
+         "volume": volume, "median": 6.0}
+        for days, volume in zip(ago, volumes)]}}}
 
 
 def orders(*sells, buys=()) -> dict:
@@ -613,8 +643,9 @@ def paths() -> list[str]:
     return [call[0] for call in calls]
 
 
-def priced(platinum: int) -> RP.RewardPrice:
-    return RP.RewardPrice(RP.PRICED, platinum)
+def priced(platinum: int, sold: int | None = USUAL,
+           pace: str | None = None) -> RP.RewardPrice:
+    return RP.RewardPrice(RP.PRICED, platinum, sold, pace)
 
 
 UNREACHABLE = RP.RewardPrice(RP.UNREACHABLE)
@@ -642,13 +673,14 @@ got = RP.look_up(cfg, 7, uniques, value=seen.append)
 check(got.press == 7
       and got.prices == {"P:a": priced(10), "P:b": priced(20), "P:c": priced(30)},
       f"three parts on four cards: {got}")
-check(paths() == [top("a"), top("b"), top("c")],
+check(paths() == [top("a"), top("b"), top("c"),
+                  stats("a"), stats("b"), stats("c")],
       f"three parts on four cards asked {paths()}")
 check([sum(p.state == RP.PRICED for p in answer.prices.values())
-       for answer in seen] == [0, 1, 2, 3]
+       for answer in seen] == [0, 1, 2, 3, 3, 3, 3]
       and all(answer.press == 7 for answer in seen),
       f"the prices did not come one by one: {seen}")
-check([call[1] for call in calls] == [market.REWARD_TIMEOUT] * 3,
+check([call[1] for call in calls] == [market.REWARD_TIMEOUT] * 6,
       f"the lookup's timeouts: {[call[1] for call in calls]}")
 calls.clear()
 seen.clear()
@@ -675,7 +707,7 @@ conn.commit()
 answers[top("chassis")] = orders(15)
 got = ask(cfg, "P:component", "P:blueprint")
 check(got == {"P:component": priced(15), "P:blueprint": priced(15)}
-      and paths() == [top("chassis")],
+      and paths() == [top("chassis"), stats("chassis")],
       f"two names of one listing: {got}, asked {paths()}")
 conn.close()
 
@@ -691,7 +723,8 @@ answers[top("known")] = orders(1)
 answers[top("new")] = orders()
 answers[top("newer")] = orders(3)
 got = ask(cfg, "P:new", "P:quest", "P:known", "P:newer")
-check(paths() == [top("known"), "/items", top("new"), top("newer")],
+check(paths() == [top("known"), "/items", top("new"), top("newer"),
+                  stats("known"), stats("newer")],
       f"the order of the requests: {paths()}")
 check(got == {"P:new": RP.RewardPrice(RP.NO_SELLER), "P:quest": UNTRADED,
               "P:known": priced(1), "P:newer": priced(3)},
@@ -705,7 +738,7 @@ cfg, conn = shelf(("P:requiem", "requiem"), items=(
 answers[top("requiem")] = orders(9)
 got = ask(cfg, "P:kuva", "P:requiem")
 check(got == {"P:kuva": UNTRADED, "P:requiem": priced(9)}
-      and paths() == [top("requiem")],
+      and paths() == [top("requiem"), stats("requiem")],
       f"Kuva and a Requiem mod with an old list: {got}, asked {paths()}")
 conn.close()
 fresh_start()
@@ -715,7 +748,7 @@ answers["/items"] = {"data": [{"gameRef": "P:requiem", "slug": "requiem"}]}
 answers[top("requiem")] = orders(9)
 got = ask(cfg, "P:kuva", "P:requiem")
 check(got == {"P:kuva": UNTRADED, "P:requiem": priced(9)}
-      and paths() == ["/items", top("requiem")],
+      and paths() == ["/items", top("requiem"), stats("requiem")],
       f"the same with an empty list: {got}, asked {paths()}")
 conn.close()
 
@@ -809,7 +842,8 @@ cfg, conn = shelf(("P:a", "a"), ("P:b", "b"))
 answers[top("a")] = http_error(404)
 answers[top("b")] = orders(8)
 got = ask(cfg, "P:a", "P:b")
-check(got == {"P:a": UNREACHABLE, "P:b": priced(8)} and len(calls) == 2,
+check(got == {"P:a": UNREACHABLE, "P:b": priced(8)}
+      and paths() == [top("a"), top("b"), stats("b")],
       f"404: {got}, asked {paths()}")
 # The same rewards on the next screen: the listing is left alone for the pause.
 calls.clear()
@@ -818,7 +852,8 @@ check(ask(cfg, "P:a", "P:b") == got and not calls,
 answers[top("a")] = orders(3)
 RP._turned_down["a"] -= (market.PAUSE_HOURS + 1) * 3600
 check(ask(cfg, "P:a", "P:b") == {"P:a": priced(3), "P:b": priced(8)}
-      and paths() == [top("a")], f"404, after the pause: asked {paths()}")
+      and paths() == [top("a"), stats("a")],
+      f"404, after the pause: asked {paths()}")
 conn.close()
 for code in (401, 404, 410):
     fresh_start()
@@ -842,8 +877,10 @@ answers["/items"] = {"data": [{"gameRef": "P:a", "slug": "a"},
 market.fetch_price(conn, "a")
 aged(conn, "a", 100)
 calls.clear()
-check(ask(cfg, "P:a", "P:new") == {"P:a": priced(1), "P:new": UNTRADED} and not calls,
+check(ask(cfg, "P:a", "P:new") == {"P:a": priced(1), "P:new": UNTRADED}
+      and paths() == [stats("a")],          # no price: only the sales figure
       f"with the defaults: asked {paths()}")
+calls.clear()
 stamped(conn, market.REFUSED_STAMP, 3)
 for key, value in (("market_price_max_age_hours", 72), ("market_pause_hours", 2),
                    ("market_catalogue_max_age_hours", 5),
@@ -852,7 +889,7 @@ for key, value in (("market_price_max_age_hours", 72), ("market_pause_hours", 2)
 got = ask(cfg, "P:a", "P:new")
 check(got == {"P:a": priced(1), "P:new": priced(2)}
       and [call[:2] for call in calls]
-      == [(top("a"), 3), ("/items", 3), (top("new"), 3)],
+      == [(top("a"), 3), ("/items", 3), (top("new"), 3), (stats("new"), 3)],
       f"with other settings: {got}, asked {[call[:2] for call in calls]}")
 conn.close()
 
@@ -866,7 +903,8 @@ ask(cfg, "P:a", "P:b", value=seen.append, cancel=lambda: bool(calls))
 check(paths() == [top("a")] and len(seen) == 1
       and seen[0].prices == {"P:a": WAITING, "P:b": WAITING},
       f"cancelled: asked {paths()}, said {seen}")
-check(ask(cfg, "P:a") == {"P:a": priced(1)} and len(calls) == 1,
+check(ask(cfg, "P:a") == {"P:a": priced(1)}
+      and paths() == [top("a"), stats("a")],
       "the answer of a cancelled lookup was not stored")
 conn.close()
 
@@ -906,8 +944,10 @@ fresh_start()
 cfg, conn = shelf(("P:a", "a"), ("P:b", "b"))
 answers[top("b")] = urllib.error.URLError("down")
 got = behind_another(cfg, ["P:a", "P:b"], orders(45))
-check(got == {"P:a": priced(45), "P:b": UNREACHABLE}
-      and paths() == [top("a"), top("b")],
+# Whether the other one's sales figure was there when this one gave up is open.
+check(got["P:a"] in (priced(45), priced(45, None)) and got["P:b"] == UNREACHABLE
+      and [path for path in paths() if path != stats("a")]
+      == [top("a"), top("b")] and paths().count(stats("a")) == 1,
       f"behind another lookup, then no answer: {got}, asked {paths()}")
 conn.close()
 # Cancelled while it waited: it asks nothing any more.
@@ -916,13 +956,15 @@ cfg, conn = shelf(("P:a", "a"), ("P:b", "b"))
 answers[top("b")] = orders(1)
 gone = threading.Event()
 behind_another(cfg, ["P:b"], orders(45), gone.set, cancel=gone.is_set)
-check(paths() == [top("a")], f"cancelled while it waited: asked {paths()}")
+check(paths() == [top("a"), stats("a")],
+      f"cancelled while it waited: asked {paths()}")
 conn.close()
 
 # --- two lookups at once ask for one thing once -----------------------------
 for label, uniques_, first_path, want in (
-        ("a part", ["P:a"], top("a"), [top("a")]),
-        ("the item list", ["P:new"], "/items", ["/items", top("new")])):
+        ("a part", ["P:a"], top("a"), [top("a"), stats("a")]),
+        ("the item list", ["P:new"], "/items",
+         ["/items", top("new"), stats("new")])):
     fresh_start()
     cfg, conn = shelf(("P:a", "a"), items=(("P:new", "warframe"),),
                       list_age=None)
@@ -957,6 +999,209 @@ for label, uniques_, first_path, want in (
           f"overlap, {label}: {during} while the first ran, asked {paths()}, "
           f"got {results}")
     conn.close()
+
+# --- how often a part is sold --------------------------------------------------
+fresh_start()
+conn = database()
+listed(conn, "P:a", "a")
+answers[top("a")] = orders(7)
+market.fetch_price(conn, "a")
+later = datetime.timedelta
+for label, answer, asked_on, total in (
+        ("thirty days of one", sales(*[1] * 40), TODAY, 30),
+        ("days without a row count as none",
+         sales(100, 5, 7, ago=(30, 29, 0)), TODAY, 12),
+        ("the day of the request is not waited for",
+         sales(3, 4, ago=(1, 0)), TODAY - later(days=1), 7),
+        ("sold eleven and thirty-one days ago",
+         sales(9, 4, ago=(20, 0)), TODAY + later(days=10), 4),
+        ("last sold six weeks ago", sales(4, ago=(0,)), TODAY + later(days=42), 0),
+        ("a clock that is a year behind", sales(4, 2, ago=(30, 0)),
+         TODAY - later(days=365), 2),
+        ("never sold", sales(), TODAY, 0)):
+    answers[stats("a")] = answer
+    market.today = lambda day=asked_on: day
+    got = market.fetch_sold(conn, "a")
+    market.today = lambda: TODAY
+    check(got == total == market.cached_sold(conn, "a"),
+          f"{label}: {got}, stored {market.cached_sold(conn, 'a')}, not {total}")
+conn.execute("UPDATE market_prices SET sold_at = datetime('now', '-200 hours')")
+conn.commit()
+check(market.cached_sold(conn, "a") is None
+      and market.cached_sold(conn, "a", 201) is not None,
+      "a sales figure older than a price may be is current")
+# An older release writes the price again and leaves the figure as it was.
+market.fetch_sold(conn, "a")
+conn.execute("INSERT INTO market_prices(slug, sell_min) VALUES('a', 9) "
+             "ON CONFLICT(slug) DO UPDATE SET sell_min=excluded.sell_min")
+market.fetch_price(conn, "a")
+check(market.cached_sold(conn, "a") == 0, "a new price took the sales figure away")
+conn.close()
+
+# A database from before the columns gets them, and keeps its rows.
+older = home / "before-sales.sqlite"
+old = sqlite3.connect(older)
+old.executescript("""
+    CREATE TABLE market_prices (
+        slug TEXT PRIMARY KEY, sell_min INTEGER, buy_max INTEGER,
+        sell_count INTEGER, fetched_at TEXT NOT NULL DEFAULT (datetime('now')),
+        sell_median INTEGER, sell_median_at TEXT);
+    INSERT INTO market_prices(slug, sell_min) VALUES('old_part', 12);
+""")
+old.close()
+conn = dbq.connect(older)
+row = market.stored_price(conn, "old_part")
+check({"sold_30d", "sold_at"} <= set(row.keys()) and row["sell_min"] == 12
+      and row["sold_30d"] is None and market.cached_sold(conn, "old_part") is None,
+      f"an old database and the sales columns: {dict(row)}")
+conn.close()
+
+# The words, at their limits: 37 a day and up, under 9 a day.
+check([RP.pace(total, 37, 9) for total in (1110, 1109, 270, 269, 0)]
+      == [RP.OFTEN, None, None, RP.RARELY, RP.RARELY],
+      "often and rarely do not start where they are set")
+for total, words in ((1110, "  ·  often sold"), (1109, ""), (270, ""),
+                     (269, "  ·  rarely sold")):
+    fresh_start()
+    cfg, conn = shelf(("P:a", "a"))
+    answers[top("a")] = orders(7)
+    answers[stats("a")] = sales(total)
+    part = S.Reward(position=1, raw_text="x", part_unique="P:a", name="x",
+                    item_name="I")
+    got = ask(cfg, "P:a")
+    check(RP.line(part, got) == f"platinum: 7{words}" and got["P:a"].sold == total
+          and RP.reserve(part, got) == "platinum: waiting",
+          f"{total} sales: {RP.line(part, got)!r}, {got}")
+    # The figure is stored, shown before any request, and not asked again.
+    calls.clear()
+    check(RP.initial(S.Verdict([part], None, None, ""), cfg) == got
+          and ask(cfg, "P:a") == got and not calls,
+          f"a current sales figure was asked again: {paths()}")
+    cfg.override("sources.market_trade_counts", False)
+    check(RP.line(part, ask(cfg, "P:a")) == "platinum: 7" and not calls,
+          "switched off, and a word about the sales all the same")
+    conn.close()
+
+# No word without a number: nobody sells it, so nothing is asked about its sales.
+fresh_start()
+cfg, conn = shelf(("P:a", "a"))
+answers[top("a")] = orders()
+ask(cfg, "P:a")
+check(paths() == [top("a")], f"a part without a seller: asked {paths()}")
+conn.close()
+
+# Every price before the first sales figure.
+fresh_start()
+cfg, conn = shelf(*((f"P:{slug}", slug) for slug in "abcd"))
+for slug in "abcd":
+    answers[top(slug)] = orders(5)
+    answers[stats(slug)] = sales(2000)
+seen.clear()
+got = ask(cfg, *(f"P:{slug}" for slug in "abcd"), value=seen.append)
+check(paths() == [top(s) for s in "abcd"] + [stats(s) for s in "abcd"]
+      and all(price == priced(5, 2000, RP.OFTEN) for price in got.values()),
+      f"the order with sales figures: {paths()}, {got}")
+check([sum(p.sold is not None for p in answer.prices.values())
+       for answer in seen] == [0, 0, 0, 0, 0, 1, 2, 3, 4],
+      f"the words did not come one by one: {seen}")
+# The same prices rank the same, with and without the words.
+def ranking(prices):
+    rewards = [reward(i + 1, f"P:{slug}") for i, slug in enumerate("abcd")]
+    ranked = RP.ranked_with(S.rank(rewards), prices)
+    return [(r.position, r.platinum) for r in ranked.rewards]
+
+
+check(ranking(got) == ranking({u: priced(5, None) for u in got}),
+      f"the sales figures changed the ranking: {ranking(got)}")
+conn.close()
+
+# Switched off: no request. Only a real true counts.
+for value in (False, "false", "true", 1, 0, None):
+    fresh_start()
+    cfg, conn = shelf(("P:a", "a"))
+    cfg.override("sources.market_trade_counts", value)
+    answers[top("a")] = orders(5)
+    got = ask(cfg, "P:a")
+    check(paths() == [top("a")] and got == {"P:a": priced(5, None)},
+          f"market_trade_counts = {value!r}: asked {paths()}, {got}")
+    conn.close()
+cfg = config_mod.load()
+check(cfg.get("sources.market_trade_counts") is True and RP.counts(cfg),
+      "the sales figures are not on by default")
+check((cfg.get("sources.market_often_sold_per_day"),
+       cfg.get("sources.market_rarely_sold_per_day"))
+      == (market.OFTEN_SOLD_PER_DAY, market.RARELY_SOLD_PER_DAY)
+      == market.sold_thresholds(cfg) == market.sold_thresholds(None),
+      f"the limits of the words: {market.sold_thresholds(cfg)}")
+for often, rarely, want in (
+        (50, 5, (50, 5)), (37.5, 0, (37.5, 0)), (-1, 5, (37, 5)),
+        (50, -1, (50, 9)), ("50", True, (37, 9)), (math.inf, math.nan, (37, 9)),
+        (9, 9, (37, 9)), (5, 20, (37, 9)), (5, None, (37, 9))):
+    cfg.override("sources.market_often_sold_per_day", often)
+    cfg.override("sources.market_rarely_sold_per_day", rarely)
+    check(market.sold_thresholds(cfg) == want,
+          f"limits {often!r} and {rarely!r}: {market.sold_thresholds(cfg)}")
+
+# A statistics address that is gone, or an answer of no use, costs no price and
+# is not asked again for the pause.
+for label, answer in (("404", http_error(404)), ("410", http_error(410)),
+                      ("no JSON", b"<html>"), ("a list", [1]),
+                      ("another shape", {"payload": {}}),
+                      ("no number", sales("many")),
+                      ("no date", {"payload": {"statistics_closed": {"90days": [
+                          {"datetime": "soon", "volume": 1}]}}})):
+    fresh_start()
+    cfg, conn = shelf(("P:a", "a"), ("P:b", "b"))
+    answers[top("a")] = orders(5)
+    answers[top("b")] = orders(6)
+    answers[stats("a")] = answers[stats("b")] = answer
+    said = []
+    got = ask(cfg, "P:a", "P:b", report=said.append)
+    check(got == {"P:a": priced(5, None), "P:b": priced(6, None)}
+          and paths() == [top("a"), top("b"), stats("a")] and len(said) == 1,
+          f"statistics, {label}: {got}, asked {paths()}, said {said}")
+    calls.clear()
+    check(ask(cfg, "P:a", "P:b") == got and not calls and not market.paused(conn),
+          f"statistics, {label}: the next lookup asked {paths()}")
+    stamped(conn, market.STATISTICS_FAILED_STAMP, market.PAUSE_HOURS + 1)
+    answers[stats("a")] = answers[stats("b")] = sales(1)
+    got = ask(cfg, "P:a", "P:b")
+    check(paths() == [stats("a"), stats("b")] and got["P:b"].pace == RP.RARELY,
+          f"statistics, {label}: after the pause {paths()}, {got}")
+    conn.close()
+
+# No answer, or a fault of the server: the lookup ends, nothing is remembered.
+for label, answer in (("network", urllib.error.URLError("down")),
+                      ("500", http_error(500))):
+    fresh_start()
+    cfg, conn = shelf(("P:a", "a"), ("P:b", "b"))
+    answers[top("a")] = orders(5)
+    answers[top("b")] = orders(6)
+    answers[stats("a")] = answer
+    got = ask(cfg, "P:a", "P:b")
+    check(got == {"P:a": priced(5, None), "P:b": priced(6, None)}
+          and paths() == [top("a"), top("b"), stats("a")]
+          and not market.statistics_failed(conn),
+          f"statistics, {label}: {got}, asked {paths()}")
+    conn.close()
+
+# A refusal there pauses everything, and takes no price with it.
+fresh_start()
+cfg, conn = shelf(("P:a", "a"), ("P:b", "b"), ("P:c", "c"))
+answers[top("a")] = orders(5)
+answers[top("b")] = orders(6)
+answers[stats("a")] = http_error(429)
+got = ask(cfg, "P:a", "P:b")
+check(got == {"P:a": priced(5, None), "P:b": priced(6, None)}
+      and paths() == [top("a"), top("b"), stats("a")] and market.paused(conn),
+      f"statistics refused: {got}, asked {paths()}")
+calls.clear()
+said = []
+check(ask(cfg, "P:a", "P:b", report=said.append) == got and not calls and not said,
+      f"after a refusal of the statistics: asked {paths()}, said {said}")
+check(ask(cfg, "P:c") == {"P:c": PAUSED} and not calls,
+      f"a new part after that refusal: asked {paths()}")
+conn.close()
 
 # --- the words, and which rewards get any -----------------------------------
 part = reward(1, "P:a")
@@ -1429,6 +1674,49 @@ check([text for text, _key in plain] == [text for text, _key in marked]
       and [key for _text, key in plain] == ["text", "good", "dim", "dim"]
       and [key for _text, key in marked] == ["text", "good", "best", "best"],
       f"best line: the card's lines are {plain} and {marked}")
+
+# -- "vaulted": out of the drop tables, whatever the player holds --------
+from ui.widgets.reward_card import is_vaulted, overlay_ahead, overlay_lines, vault_line  # noqa: E402
+
+gone = {"reach": "scarce", "active_relics": 0, "owned_count": 2}
+drops = {"reach": "farmable", "active_relics": 3, "owned_count": 1}
+pair = cards(gone, drops, {"owned_count": 1})
+check([is_vaulted(r) for r in pair] == [True, False, None],
+      f"vaulted: known, known and unknown give {[is_vaulted(r) for r in pair]}")
+check(vault_line(pair[0]) == ("vaulted", "dim") and vault_line(pair[1]) is None
+      and vault_line(pair[2]) is None, "vaulted: the line stands on the wrong cards")
+got = ahead(pair)
+check(of("vaulted", got) == [0], f"vaulted: beside a part that still drops gives {got}")
+got = ahead(cards(gone, gone))
+check(of("vaulted", got) == [], f"vaulted: two vaulted parts give {got}")
+# A card whose vault status is not known is no "still drops": nobody is marked.
+got = ahead(cards(gone, {"owned_count": 1}))
+check(of("vaulted", got) == [], f"vaulted: beside an unknown status gives {got}")
+# The overlay: its own line, the last, so the other lines keep their height; an
+# owned part gets it too, Forma and an unread card do not.
+lines_of = overlay_lines(pair[0], {pair[0].part_unique: RP.RewardPrice(RP.PRICED, 7)})
+check(lines_of[0].startswith("platinum") and lines_of[-1] == "vaulted"
+      and lines_of.count("vaulted") == 1 and "OWNED" in lines_of[-2],
+      f"vaulted: the overlay's lines are {lines_of}")
+check("vaulted" not in overlay_lines(pair[1]), "vaulted: a part that drops got the line")
+leads = line_leaders(pair, {})
+check(overlay_ahead(pair[0], {}, leads[pair[0].position])
+      == [len(overlay_lines(pair[0], {})) - 1],
+      f"vaulted: the overlay marks {overlay_ahead(pair[0], {}, leads[pair[0].position])}")
+forma = cards({**gone, "item_name": "Forma Blueprint", "name": "Forma Blueprint"})[0]
+check("vaulted" not in overlay_lines(forma) and details_for(forma) == [],
+      "vaulted: Forma got the line")
+most = cards({**gone, "ducats": 45, "item_mastered": True, "set_owned": 3, "set_total": 4,
+              "owned_count": 0, "reach": "unreachable"})[0]
+check(len(overlay_lines(most, {most.part_unique: RP.RewardPrice(RP.PRICED, 7)})) == 5,
+      "vaulted: the fullest card has not five lines: "
+      f"{overlay_lines(most, {most.part_unique: RP.RewardPrice(RP.PRICED, 7)})}")
+# The card of the page: with the line of how it can still be had, in four lines.
+card = details_for(cards({**gone, "ducats": 45, "own_chance": 0.3})[0])
+check(len(card) == 4 and card[-1] == ("vaulted  ·  your relics give ~30%", "dim"),
+      f"vaulted: the card's lines are {card}")
+card = details_for(cards({**gone, "ducats": 45})[0], frozenset({"vaulted"}))
+check(card[-1] == ("vaulted", "best"), f"vaulted: marked, the card's lines are {card}")
 
 if problems:
     print("FAILED")

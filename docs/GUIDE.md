@@ -370,9 +370,10 @@ card per reward with the reasons. The words on the cards mean:
 | `BUILT` | You have already built the item. |
 | `not mastered yet` / `already mastered` | Whether levelling this item still gives mastery points. |
 | `45 ducats` | What the part is worth at the ducat kiosk. |
-| `platinum: 15` | What sellers on warframe.market, a trading site, ask for it (see below). |
+| `platinum: 15` | What sellers on warframe.market, a trading site, ask for it (see below). Behind it, `often sold` or `rarely sold` says how much the part is traded there. |
 | `your relics give ~30%` | The chance that opening the relics you hold gives you this part. |
 | `SCARCE`, `NO OTHER SOURCE` | The part is hard or impossible to get another way, for example because its relics are vaulted (they no longer drop). |
+| `vaulted` | No relic that still drops gives this part, whether you have it or not. |
 
 On each screen the highest platinum price, the most ducats and the lowest
 chance from your relics are written in the colour set for the best value of a
@@ -410,6 +411,16 @@ can say:
 | `platinum: not tradable` | warframe.market does not trade it, for example Forma. |
 | `platinum: market unreachable` | The tool asked and got no usable answer, for example because there is no connection. See below for when pressing again helps. |
 | `platinum: lookups paused` | warframe.market refused a request a short while ago, so the tool asks nothing for now (see **Platinum prices**). |
+
+Behind the number the line can say how often the part is traded there:
+`platinum: 7  ·  often sold` for about the top quarter of the Prime parts (37
+sales a day or more), `platinum: 3  ·  rarely sold` for about the bottom fifth
+(fewer than 9 a day), and nothing in between. The count is the average of the
+last 30 days that warframe.market shows. The tool asks for it after all the
+prices, one request for each part, keeps it as long as a price, and it does not
+count in the recommendation. The limits and the switch are
+`market_often_sold_per_day`, `market_rarely_sold_per_day` and
+`market_trade_counts` in the `[sources]` part of the configuration file.
 
 After **market unreachable** you can press the hotkey again while the screen is up,
 and the tool asks once more. It does not when the site answered with an error for
@@ -489,9 +500,10 @@ can also type the name into the field under the cards. Without leaving the game
 you can instead **click the card you take** (see Reward overlay below): the
 pick is recorded when the drawing goes away. The tool then adds the
 part to your inventory and takes the relic you used off your shelf. If several
-relics of that name were possible, it asks which one. A pick that you never
-confirm leaves your inventory one short, and the page reminds you on the next
-run. A pick recorded from a click shows on the page like one from the button,
+relics of that name were possible, it asks which one. If you click no card at
+all, your own card, the leftmost, is recorded (see Reward overlay below). A pick
+that is neither confirmed nor recorded this way leaves your inventory one short,
+and the page reminds you on the next run. A pick recorded from a click shows on the page like one from the button,
 with the same way to take it back.
 
 ### Only if the names come out wrong: calibrate
@@ -970,13 +982,15 @@ button again.
 After you press the hotkey on a reward screen, the tool draws its answer over
 the game: a **frame** round the card to take (its inner edge is the edge of
 the card, so the card itself stays uncovered) with **TAKE THIS** above it, and up
-to 4 lines of text under **every** card (for example `platinum: 15`, `45 ducats`,
-`not mastered yet`, `MISSING · COMPLETES SET`), each card's lines on a
+to 5 lines of text under **every** card (for example `platinum: 15`, `45 ducats`,
+`not mastered yet`, `MISSING · COMPLETES SET`, `vaulted`), each card's lines on a
 half-transparent dark box so they can be read on a light picture too. The text
 colour, the one of **TAKE THIS**, marks the best value of each line across the
 cards, also on a card that is not the one to take; every other line is light
 grey. The best is the highest platinum price, the most ducats, `not mastered
-yet` beside an `already mastered`, and a `MISSING` part beside one you have.
+yet` beside an `already mastered`, a `MISSING` part beside one you have, and a
+`vaulted` part beside one that still drops: its relics no longer drop, so it is
+the harder one to get again.
 When all cards are level in a line, none of them is coloured. The lines say the
 same words as on the Rewards page. The price is the first line, so you can
 compare the cards at one height; it reads `platinum: waiting` until the answer comes
@@ -1033,13 +1047,18 @@ its name into `EE.log`. The tool reads the last such line before the reward
 screen and takes exactly that relic off your shelf, with no question when you
 hold it at the refinement the log shows (Intact, Exceptional, Flawless,
 Radiant). If there is no such line, the tool takes the relic the game loaded for
-you at the start of the mission, which the log names with its refinement. If the
-log does not show the refinement, or you hold the relic only at another one, the
-tool asks you which of your refinements of it you used. If you refine the relic
+you at the start of the mission, which the log names with its refinement. The
+tool does not see you refine a relic before a mission, so the refinement in the
+log is often not on your shelf. A relic is only ever refined upwards. If just one
+of your stacks can be the one it came from (the only one you hold, or the only
+one below the refinement in the log), the tool takes it there without a question
+and adds what it was run as ("run as Neo T11 Relic [Radiant]"). If several can,
+it asks which one you refined. If you hold it only above the refinement in the
+log, your shelf is out of date and nothing is taken off. If you refine the relic
 in the relic choice of a running mission, between the rounds of an endless
 mission, the log says that too: when you do not hold the relic at the
 refinement it ended up at, the tool takes the one you refined it from off your
-shelf without a question, and asks only if you hold neither. If the log has neither
+shelf without a question. If the log has neither
 line, the tool falls back to guessing from the relics of the screen and the
 leftmost card, and asks when that leaves more than one. Taking Forma takes the
 relic off your shelf and counts nothing else. This was
@@ -1052,9 +1071,19 @@ notes which card you click with the left mouse button in the game. A green tick
 appears on that card; if you change your mind and click another card, the tick
 moves, and the last card you clicked counts. When the drawing goes away, that
 card is recorded as your pick, exactly as if you had pressed **I took this**,
-and the Rewards page shows it with the same undo. If you did not click a card,
-nothing is recorded, as before. If you already pressed **I took this** on the
-page, nothing is recorded a second time. Clicks outside the cards are ignored.
+and the Rewards page shows it with the same undo. If you click no card, the game
+gives you the reward of your own relic, which is always the leftmost card: when
+the reward screen closes, the tool records that card the same way and the line
+ends in "no click seen, taken as your own card". **I took this** on another card
+moves the pick there. Nothing is recorded without a click if the drawing was not
+shown, did not end with the reward screen (it ran into its 15 seconds or was
+replaced), the switch for reading clicks or the one for your own card is off,
+the mouse could not be read, or the leftmost card was not recognised. A click
+made before the drawing is there is not seen, so click after it has appeared.
+If you choose in the game with the keyboard or a controller, switch **Count your
+own card (the leftmost) when you click none** off: the tool sees no click then.
+If you already pressed **I took this** on the page, nothing is recorded a second
+time. Clicks outside the cards are ignored.
 A click that arrives after the tool has noticed the reward screen is gone (the
 next screen) is not a pick; the log says "click: after the screen closed".
 If the same reward screen is read more than once (the hotkey pressed again, or
@@ -1062,10 +1091,14 @@ sent by more than one of your devices) within 20 seconds, it still counts as one
 pick: the screen is recorded once, and clicking or pressing **I took this**
 again only moves the pick. Forma is a pick too: nothing is added to your
 inventory, but the relic you opened is taken off your shelf, with the same undo.
-The switch for this is **Count the card I click as my pick** below the first
-one (on at the start, applies at once, grey while the overlay is off). The
+The switch for this is **Count the card I click as my pick**, the second on
+this card (on at the start, applies at once, grey while the overlay is off). The
 button **Show over the last reward screen** shows the tick when you click, but
 never records anything.
+
+Below it, **Count your own card (the leftmost) when you click none** (on at the
+start, applies at once, grey while clicks are not read) is the switch for the
+case without a click.
 
 The page **Overlays**, card **Reward overlay**, has the switch **Show the
 recommendation over the game** (on at the start, applies at once) and the
@@ -1416,7 +1449,7 @@ reads no mouse events at all.
 | Setup **Download game data**, Settings **Update now**; once the data is there, also by itself at most once a day | `origin.warframe.com`, `content.warframe.com` (Digital Extremes' public data) and the drop-table page on `warframe-web-assets.nyc3.cdn.digitaloceanspaces.com` | item, recipe and relic data, and what is vaulted |
 | Opening Fissures, **Refresh the board**, and by itself while that page is open | `api.warframestat.us`; if that fails or is behind the game, the game's world state at `api.warframe.com/cdn/worldState.php` and node names from `raw.githubusercontent.com` | the open fissures |
 | Opening Rivens, once per program run | `www-static.warframe.com` | weekly riven trade data |
-| The hotkey on a reward screen (or **Trigger test capture**), unless you cleared **Look up platinum prices for the reward screen** | `api.warframe.market` | platinum prices of the rewards shown (at most 4), unless a price from the last 7 days is stored; also the market's list of items, if a reward is missing from it and the list is more than a day old |
+| The hotkey on a reward screen (or **Trigger test capture**), unless you cleared **Look up platinum prices for the reward screen** | `api.warframe.market` | platinum prices of the rewards shown (at most 4), unless a price from the last 7 days is stored; how often each of them was sold in the last 30 days, unless that was asked in the last 7 days; also the market's list of items, if a reward is missing from it and the list is more than a day old |
 | Ducats, I want, I offer: **Look up platinum prices** | `api.warframe.market` | platinum prices that are missing or older than 7 days; first the market's list of items, by the same rule |
 | Ducats, I want, I offer: **Refresh all prices** | `api.warframe.market` | the same, also for prices still current, except those checked less than 1 hour ago |
 | Import, card **Item pictures**: by itself after an applied import and at most once a day, or the circular-arrow button | `content.warframe.com` | item icons |

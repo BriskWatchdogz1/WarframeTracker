@@ -218,6 +218,26 @@ changed.
 | --- | --- | --- |
 | `/items` | 3840 tradable things: slug, id, tags, ducats, `gameRef` | stored; again on a lookup that meets a part missing from it, at most once a click or key press and only when the list is older than `sources.market_catalogue_max_age_hours` (24) |
 | `/orders/item/{slug}/top` | up to five sell and five buy orders of online users | per part or set, stored; again when the price is no longer current (7 days), or on **Refresh all prices** |
+| `https://api.warframe.market/v1/items/{slug}/statistics` | closed trades by day | reward screen only, per part, stored; again after 7 days |
+
+**The sales figures** come from the older API (`v1`), which counts as deprecated;
+no date for its end is known. The slug is the same as in `v2`. Read from the
+answer: `payload.statistics_closed["90days"]`, one row per day, with `datetime`
+and `volume`. The sum of `volume` over the 30 calendar days before today (UTC)
+is stored; a day without a row counts as 0, and so does a listing without any
+row, so a part nobody bought for weeks does not keep the figure of its last
+busy month. Where the newest row is today's or later, the clock of the computer
+is behind, and the days are counted back from that row. It is asked after every price of a reward screen, for a
+part whose line shows a number. The line says `often sold` from
+`sources.market_often_sold_per_day` sales a day (37) and `rarely sold` below
+`sources.market_rarely_sold_per_day` (9); `sources.market_trade_counts` switches
+it off. It does not count in the recommendation.
+
+An address that is gone, another 4xx or an answer that cannot be read stops
+these requests for `sources.market_pause_hours`
+(`market_statistics_failed_at` in `meta`); no price is lost by it. A refusal
+pauses everything, as for a price. No answer at all, or a 5xx, ends the lookup
+and is not remembered.
 
 No request sends a `Platform` or `Crossplay` header. The API documentation names PC
 and crossplay off as the defaults, so the orders should be those (not compared with
@@ -228,7 +248,7 @@ an answer to a request that has the headers).
 * the buttons **Look up platinum prices** and **Refresh all prices** on the pages
   Ducats, I want and I offer, for the rows of that list;
 * the hotkey on a reward screen (and **Trigger test capture**, which does the same),
-  for the up to four rewards shown. It can be switched off:
+  for the up to four rewards shown, prices and sales figures. It can be switched off:
   `sources.market_reward_prices`, or the box under Settings, Rewards.
 
 **The join is exact.** Every item carries `gameRef`, which is the `/Lotus/...`
@@ -278,7 +298,8 @@ up, and is what the reward screen shows, so that one seller far below the rest d
 not set the number. `sell_median_at` is the time of the answer the median came
 from: release 1.5.2 and older renew a price without it, so a row whose
 `sell_median_at` differs from `fetched_at` does not count as current (unless
-nobody was selling).
+nobody was selling). `sold_30d` is the sales figure and `sold_at` its own time:
+older releases renew a price and leave both as they are.
 
 | Key in `[sources]` | Default | What it sets |
 | --- | --- | --- |
@@ -286,6 +307,9 @@ nobody was selling).
 | `market_refresh_min_age_hours` | 1 | how old a price has to be before **Refresh all prices** asks again; at most the value above |
 | `market_catalogue_max_age_hours` | 24 | how old the item list may be before it is asked for again |
 | `market_reward_prices` | true | whether the hotkey looks up prices |
+| `market_trade_counts` | true | whether it also asks how often each part was sold |
+| `market_often_sold_per_day` | 37 | sales a day from which a part is often sold |
+| `market_rarely_sold_per_day` | 9 | sales a day below which it is rarely sold |
 | `market_reward_timeout_seconds` | 5 | timeout of a request of that lookup, for connecting and for each read; the buttons use 20 |
 | `market_pause_hours` | 6 | the pause after a refusal |
 

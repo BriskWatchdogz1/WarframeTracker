@@ -70,6 +70,8 @@ TEXTS: dict = {
     "OWNED": "POSSEDUTO",
     "OWNED ×{count}": "POSSEDUTO ×{count}",
     "platinum: {price}": "Platinum: {price}",
+    "{line}  ·  often sold": "{line}  ·  venduto spesso",
+    "{line}  ·  rarely sold": "{line}  ·  venduto di rado",
     "waiting": "in attesa",
     "no seller": "nessun venditore",
     "not tradable": "non scambiabile",
@@ -297,6 +299,8 @@ TEXTS: dict = {
         "Quale hai preso?  ·  premi “L'ho preso” sulla sua scheda",
     "or type what you took": "o scrivi cosa hai preso",
     "Which relic was yours?": "Qual era la tua reliquia?",
+    "Which {relic} did you refine?": "Quale {relic} hai rifinito?",
+    "Which {relic} was yours?": "Quale {relic} era la tua?",
     '<a href="folder">Picture kept: {name}</a>':
         "<a href=\"folder\">Immagine conservata: {name}</a>",
     "Not ready  ·  {todo}": "Non pronto  ·  {todo}",
@@ -314,6 +318,8 @@ TEXTS: dict = {
         "nessuna delle reliquie in gioco risulta posseduta",
     "{feedback}  ·  no relic taken off the shelf — {reason}":
         "{feedback}  ·  nessuna reliquia tolta dalle tue — {reason}",
+    "{feedback}  ·  run as {relic}": "{feedback}  ·  usata come {relic}",
+    "{feedback}  ·  no click seen, taken as your own card": "{feedback}  ·  nessun clic visto, presa come la tua scheda",
     "RESCAN — {hotkey}": "RILEGGI — {hotkey}",
     "RESCAN": "RILEGGI",
     "The last one was never recorded — nothing was added for it. ({name} was the pick.)":
@@ -624,6 +630,10 @@ TEXTS: dict = {
         "Dopo che premi il tasto rapido sulla schermata delle ricompense, il consiglio viene disegnato sopra il gioco: una cornice e PRENDI QUESTO sulla scheda da prendere, e alcune righe sotto i nomi dei giocatori di ogni scheda (prezzo in Platinum, ducati, maestria, cosa manca) su uno sfondo proprio. Clicca nel gioco la scheda che prendi e compare una spunta. Sparisce con la schermata delle ricompense, al più tardi dopo 15 secondi. Mentre è visibile, la notifica sul desktop non viene inviata. La pagina Ricompense resta com'è. L'anteprima in questo riquadro mostra l'overlay nei colori scelti.",
     "Show the recommendation over the game": "Mostra il consiglio sopra il gioco",
     "Count the card I click as my pick": "Conta la scheda che clicco come mia scelta",
+    "Count your own card (the leftmost) when you click none":
+        "Conta la tua scheda (quella a sinistra) se non ne clicchi nessuna",
+    "If the reward screen closes and you clicked no card, you get the reward of your own relic, the leftmost card, and it is recorded (undo on the Rewards page). Switch this off if you choose with the keyboard or a controller: the tool sees no click then.":
+        "Se la schermata delle ricompense si chiude senza che tu abbia cliccato una scheda, ricevi la ricompensa della tua reliquia, la scheda a sinistra, e viene registrata (si annulla nella pagina Ricompense). Disattivalo se scegli con la tastiera o un controller: in quel caso lo strumento non vede alcun clic.",
     "While the overlay is up, left clicks in the game are read to see which card you click. A tick shows on it, the last card you click counts, and it is recorded when the overlay goes away (undo on the Rewards page). Nothing is sent to the game and nothing is stored but the card.":
         "Mentre l'overlay è visibile, i clic sinistri nel gioco vengono letti per vedere quale scheda clicchi. Compare una spunta, vale l'ultima scheda cliccata e viene registrata quando l'overlay sparisce (si annulla nella pagina Ricompense). Nulla viene inviato al gioco e non si memorizza altro che la scheda.",
     "Colours": "Colori",

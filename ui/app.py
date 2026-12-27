@@ -675,6 +675,7 @@ def main(argv: list[str] | None = None) -> int:
 
             click_worker = PickClickWorker(cfg, reward_overlay.arming)
             click_worker.clicked.connect(reward_overlay.on_click)
+            click_worker.listening.connect(reward_overlay.set_listening)
             click_worker.status.connect(
                 lambda line: emit_log(f"click reading: {line}", time.time()))
             click_worker.ignored.connect(reward_overlay.note)

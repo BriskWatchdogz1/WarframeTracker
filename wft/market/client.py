@@ -1,6 +1,7 @@
 """Asking warframe.market what a set is worth.
 
-Two calls, and they are not the same kind of call.
+Two calls, and they are not the same kind of call. (The reward screen adds a
+third, how often a part was sold, `fetch_sold`.)
 
 The catalogue — every tradable thing and its market name — is one request for
 about four thousand entries, and it changes when Digital Extremes ships an
@@ -39,6 +40,7 @@ follows deliberately rather than by accident:
 from __future__ import annotations
 
 import contextlib
+import datetime
 import http.client
 import json
 import math
@@ -51,6 +53,9 @@ import urllib.request
 from typing import NamedTuple
 
 BASE = "https://api.warframe.market/v2"
+#: The older API, for the one thing v2 has no address for: how often a listing
+#: was sold, `/items/{slug}/statistics`.
+STATISTICS_BASE = "https://api.warframe.market/v1"
 
 #: The shared agent string, wft.USER_AGENT, sent on every request. The market's
 #: rules ask for a dedicated, descriptive agent that names the project, and
@@ -102,6 +107,17 @@ REFUSED_CODES = (401, 403, 409, 429, 509)
 #: item list (UTC).
 REFUSED_STAMP = "market_refused_at"
 CATALOGUE_FAILED_STAMP = "market_catalogue_failed_at"
+#: And of the last statistics address or answer that was of no use.
+STATISTICS_FAILED_STAMP = "market_statistics_failed_at"
+
+#: The days of the statistics that are added up.
+SOLD_DAYS = 30
+#: Sales a day from which a part is often sold, and below which it is rarely
+#: sold. The defaults of `sources.market_often_sold_per_day` and
+#: `sources.market_rarely_sold_per_day`: about the top quarter and the bottom
+#: fifth of the Prime parts.
+OFTEN_SOLD_PER_DAY = 37
+RARELY_SOLD_PER_DAY = 9
 
 #: The `meta` key with the time the item list was last stored (UTC).
 CATALOGUE_STAMP = "market_catalogue_at"
@@ -129,6 +145,10 @@ class MarketRefused(MarketError):
     """The market answered with one of `REFUSED_CODES`: stop asking."""
 
 
+class MarketUnreachable(MarketError):
+    """No answer came at all: the connection, not what was asked for."""
+
+
 #: The throttle, shared by every thread that asks: the time (monotonic) from
 #: which the next request may start. The lock guards that number only. It is
 #: never held while sleeping or while a request runs, because the interface
@@ -145,6 +165,11 @@ def clock() -> float:
     """Seconds that also pass while the computer sleeps. `time.monotonic` stands
     still then on Linux, and a pause of hours would last for days."""
     return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
+def today() -> datetime.date:
+    """The day it is for the market, whose statistics are by UTC days."""
+    return datetime.datetime.now(datetime.timezone.utc).date()
 
 
 def wait_for_turn() -> None:
@@ -173,13 +198,13 @@ def _wait_for_slot() -> None:
         time.sleep(wait)
 
 
-def _get(path: str, timeout: float = TIMEOUT) -> dict:
+def _get(path: str, timeout: float = TIMEOUT, base: str = BASE) -> dict:
     """One GET against the API, no faster than `MIN_INTERVAL`, from any thread."""
     global _next_slot
 
     _wait_for_slot()
     request = urllib.request.Request(
-        f"{BASE}{path}", headers={"User-Agent": USER_AGENT,
+        f"{base}{path}", headers={"User-Agent": USER_AGENT,
                                   "Accept": "application/json"})
     try:
         with net.recorded(request.full_url, "market") as made, \
@@ -203,7 +228,7 @@ def _get(path: str, timeout: float = TIMEOUT) -> dict:
                           exc.code) from exc
     except (urllib.error.URLError, TimeoutError, OSError,
             http.client.HTTPException) as exc:
-        raise MarketError(net.reason(exc, "warframe.market")) from exc
+        raise MarketUnreachable(net.reason(exc, "warframe.market")) from exc
     finally:
         # The interval counts from the end of a request as well as from its
         # start, so a slow answer is not followed at once by the next question.
@@ -249,7 +274,8 @@ def _stamp_is_young(connection: sqlite3.Connection, key: str,
     return row is not None and bool(row[0])
 
 
-def _ask(connection: sqlite3.Connection, path: str, timeout: float) -> dict:
+def _ask(connection: sqlite3.Connection, path: str, timeout: float,
+         base: str = BASE) -> dict:
     """`_get`, remembering a refusal before passing it on.
 
     The memory of this process first, the database second: a locked database
@@ -258,7 +284,7 @@ def _ask(connection: sqlite3.Connection, path: str, timeout: float) -> dict:
     global _refused_at
 
     try:
-        return _get(path, timeout=timeout)
+        return _get(path, timeout=timeout, base=base)
     except MarketRefused:
         _refused_at = clock()
         _stamp(connection, REFUSED_STAMP)
@@ -288,6 +314,12 @@ def catalogue_failed(connection: sqlite3.Connection,
                      hours: float = PAUSE_HOURS) -> bool:
     """Whether fetching the item list failed less than `hours` ago."""
     return _stamp_is_young(connection, CATALOGUE_FAILED_STAMP, hours)
+
+
+def statistics_failed(connection: sqlite3.Connection,
+                      hours: float = PAUSE_HOURS) -> bool:
+    """Whether the sales statistics were of no use less than `hours` ago."""
+    return _stamp_is_young(connection, STATISTICS_FAILED_STAMP, hours)
 
 
 def refresh_catalogue(connection: sqlite3.Connection,
@@ -388,6 +420,28 @@ def reward_timeout(cfg) -> float:
     """`sources.market_reward_timeout_seconds`, never above `TIMEOUT`."""
     return _positive(cfg, "sources.market_reward_timeout_seconds",
                      REWARD_TIMEOUT, TIMEOUT)
+
+
+def _count(cfg, key: str, default: float) -> float:
+    """A setting that has to be a number from 0 up, else `default`."""
+    value = cfg.get(key, default) if cfg is not None else default
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    if isinstance(value, float) and not math.isfinite(value):
+        return default
+    return value if value >= 0 else default
+
+
+def sold_thresholds(cfg) -> tuple:
+    """(often, rarely) in sales a day: `sources.market_often_sold_per_day` and
+    `sources.market_rarely_sold_per_day`. Both defaults when the first is not
+    above the second, or a part could be both."""
+    often = _count(cfg, "sources.market_often_sold_per_day", OFTEN_SOLD_PER_DAY)
+    rarely = _count(cfg, "sources.market_rarely_sold_per_day",
+                    RARELY_SOLD_PER_DAY)
+    if often <= rarely:
+        return OFTEN_SOLD_PER_DAY, RARELY_SOLD_PER_DAY
+    return often, rarely
 
 
 def hours_words(hours: float, dative: bool = False) -> str:
@@ -617,6 +671,82 @@ def fetch_price(connection: sqlite3.Connection, slug: str,
              len(sells), _median(sells)))
     return connection.execute(
         "SELECT * FROM market_prices WHERE slug = ?", (slug,)).fetchone()
+
+
+def stores_sales(price: sqlite3.Row | None) -> bool:
+    """Whether a stored price has a place for the sales figure. A database that
+    takes no write never got the columns."""
+    return price is not None and "sold_at" in price.keys()
+
+
+def cached_sold(connection: sqlite3.Connection, slug: str,
+                max_age_hours: float = PRICE_MAX_AGE_HOURS) -> int | None:
+    """The sales of the last `SOLD_DAYS` days, if they were fetched recently
+    enough. They have a time of their own (`sold_at`): an older release renews
+    the price beside them and leaves them as they were."""
+    price = stored_price(connection, slug)
+    if not stores_sales(price) or price["sold_at"] is None:
+        return None
+    row = connection.execute(
+        "SELECT sold_30d FROM market_prices WHERE slug = ? "
+        "AND sold_at > datetime('now', ?)",
+        (slug, f"-{float(max_age_hours)} hours")).fetchone()
+    return None if row is None else row["sold_30d"]
+
+
+def _sold_in(payload) -> int:
+    """The sales of the `SOLD_DAYS` calendar days before today in a statistics
+    answer. A day without a row had none, and so had a listing without any: a
+    part nobody bought for weeks does not keep the figure of its last busy
+    month. The newest row is yesterday's as a rule; where it is today's or
+    later, the clock of this computer is behind, and the days are counted back
+    from that row instead."""
+    days = []
+    for row in payload["payload"]["statistics_closed"]["90days"]:
+        volume = row["volume"]
+        if (isinstance(volume, bool) or not isinstance(volume, (int, float))
+                or not 0 <= volume < 1e12):
+            raise ValueError("volume")
+        days.append((datetime.datetime.fromisoformat(row["datetime"]).date(),
+                     volume))
+    if not days:
+        return 0
+    newest = max(day for day, _volume in days)
+    after = max(today(), newest + datetime.timedelta(days=1))
+    return round(sum(volume for day, volume in days
+                     if (after - day).days <= SOLD_DAYS))
+
+
+def fetch_sold(connection: sqlite3.Connection, slug: str,
+               timeout: float = TIMEOUT) -> int:
+    """How often one listing was sold in the last `SOLD_DAYS` days, stored
+    beside its price and returned. Only for a slug that has a stored price.
+
+    An address that is gone, or an answer that cannot be read, is remembered
+    (`statistics_failed`): the next one would fare no better. No answer at all,
+    and a fault of the server, are not.
+    """
+    try:
+        try:
+            payload = _ask(connection, f"/items/{slug}/statistics", timeout,
+                           base=STATISTICS_BASE)
+            sold = _sold_in(payload)
+        except (AttributeError, KeyError, TypeError, ValueError,
+                OverflowError) as exc:
+            # For the log only.
+            raise MarketError("warframe.market sent sales figures that cannot "
+                              "be read") from exc
+    except (MarketRefused, MarketUnreachable):
+        raise
+    except MarketError as exc:
+        if exc.code is None or exc.code < 500:
+            _stamp(connection, STATISTICS_FAILED_STAMP)
+        raise
+    with connection:                     # no transaction left open on an error
+        connection.execute(
+            "UPDATE market_prices SET sold_30d = ?, sold_at = datetime('now') "
+            "WHERE slug = ?", (sold, slug))
+    return sold
 
 
 def price_for(connection: sqlite3.Connection, unique_name: str,

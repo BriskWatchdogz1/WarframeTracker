@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from ui import notify
+from ui.widgets.filter_chips import FlowRow
 from ui.widgets.name_suggest import suggest_on_typing
 from ui.widgets.stack_row import StackRow
 from ui.overlay import looks
@@ -37,7 +38,7 @@ from ui.widgets.reward_card import (RewardCard, badges_for, jump_notes,
 from wft.data.db import UNCOUNTED_CATEGORIES
 from wft.i18n import before_capitals, capitals, msg, shown, t
 from wft.market import reward_prices
-from wft.relic.score import is_forma, looks_like_forma
+from wft.relic.score import OWN_POSITION, is_forma, looks_like_forma
 from ui.workers import reward_lookup
 from ui.workers.relic_trigger import TriggerResult, run_trigger
 from ui.workers.task import TaskWorker
@@ -208,8 +209,11 @@ class RelicPanel(QWidget):
         #: The relic this screen has already been charged, so a change
         #: of mind can put it back.
         self._spent: tuple[str, int, str | None] | None = None
-        #: How the screen on display was booked: "button" or "click", and the
-        #: card (0-based) a booking by the overlay's click took. A reading of
+        #: The refinement the log gave for the relic of the question on display.
+        self._ran_as: str | None = None
+        #: How the screen on display was booked: "button", "click" or "own" (no
+        #: card clicked), and the card (0-based) a booking by the overlay's
+        #: click or of the own card took. A reading of
         #: the same screen carries both on.
         self._booked_via: str | None = None
         self._booked_index: int | None = None
@@ -239,6 +243,7 @@ class RelicPanel(QWidget):
         self.overlay = overlay
         overlay.unavailable.connect(self._overlay_unavailable)
         overlay.settling.connect(self._overlay_settled)
+        overlay.unpicked.connect(self._overlay_unpicked)
         overlay.note.connect(self.log_line)
 
     # -- layout ------------------------------------------------------------
@@ -401,14 +406,16 @@ class RelicPanel(QWidget):
         # which four relics the squad opened, never which one was the user's,
         # so the answer comes from what the player holds - and when two of
         # them are held, one question is cheaper than a wrong guess.
-        self.relic_row = QHBoxLayout()
+        # The question and its buttons go onto further lines where the window
+        # is narrow: in one row, three relics of a name reached 692 pixels and
+        # ran out of a window of 420.
+        self.relic_row = FlowRow()
         self.relic_prompt = QLabel(t("Which relic was yours?"))
         self.relic_prompt.setStyleSheet(
             theme.text("small", theme.TEXT_DIM))
-        self.relic_row.addWidget(self.relic_prompt)
+        self.relic_row.add(self.relic_prompt)
         self.relic_buttons: list[QPushButton] = []
-        self.relic_row.addStretch(1)
-        outer.addLayout(self.relic_row)
+        outer.addWidget(self.relic_row, 0, Qt.AlignLeft)
 
         # Only shown when the last reading was bad (see `_offer_calibration`).
         self.calibrate_row = QWidget()
@@ -682,6 +689,7 @@ class RelicPanel(QWidget):
         self.pick_prompt.setStyleSheet(theme.text("body", theme.TEXT_DIM))
 
     def _set_relic_row_visible(self, visible: bool):
+        self.relic_row.setVisible(visible)
         self.relic_prompt.setVisible(visible)
         for button in self.relic_buttons:
             button.setVisible(visible)
@@ -689,9 +697,10 @@ class RelicPanel(QWidget):
     def _clear_relic_choice(self) -> None:
         """Drop the buttons of a previous screen's question."""
         for button in self.relic_buttons:
-            self.relic_row.removeWidget(button)
+            self.relic_row.flow.removeWidget(button)
             button.deleteLater()
         self.relic_buttons = []
+        self._ran_as = None
         self._set_relic_row_visible(False)
 
     def _logged_relics(self) -> list[str]:
@@ -705,16 +714,26 @@ class RelicPanel(QWidget):
         loader line in the log.
 
         Returns None when the log named none (the caller narrows by the leftmost
-        card), else `(candidates, unasked, name, label)`: the held identifiers it
-        can be, whether a single one may be taken without a question, the
-        relic's printed name, and the text for the panel log. The refinement rule of `_spend_relic` stays: a relic
-        is taken unasked only at the refinement the log gave and the shelf
-        holds; an unknown refinement, or one not held, asks among the held
-        refinements of this relic, even when only one is held (refining turns an
-        Intact into a Radiant without the tool seeing it). Refining in the
-        mission's relic choice is the exception the tool does see: with
-        the log's refinement not held, the refinement it was refined from is
-        taken unasked when held.
+        card), else `(candidates, unasked, name, label, ran_as)`: the held
+        identifiers it can be, whether a single one may be taken without a
+        question, the relic's printed name, the text for the panel log, and the
+        refinement the log gave (a suffix of `REFINEMENTS`, or None).
+
+        A relic held at the refinement the log gave is taken unasked. Refining
+        turns an Intact into a Radiant without the tool seeing it, so the log's
+        refinement is often not on the shelf, or the log gave none. Then:
+
+        * refined in the mission's relic choice, which the tool does see: the
+          refinement it was refined from is taken unasked when held;
+        * one stack is left that it can have come from: it is taken unasked.
+          The relic is known, only its refinement was in doubt, and a question
+          with one answer is no question. Refining only goes up, so with a
+          refinement from the log only the stacks below it count; without
+          one, every held stack does;
+        * several are left: the page asks which;
+        * the relic is held, but only above the refinement the log gave:
+          nothing is offered and the name comes back with that refinement, so
+          the line "no ... is recorded as held" is true.
         """
         from wft.data import db as dbq
         from wft.relic import eelog
@@ -737,16 +756,39 @@ class RelicPanel(QWidget):
             label += f" [{level(refinement)}]"
         held = [u for u in narrowed if dbq.relic_count(connection, u) > 0]
         if refinement and held:
-            return held, True, name, f"{label} ({own.source})"
+            return held, True, name, f"{label} ({own.source})", refinement
         source = getattr(own, "refined_from", None)
         if refinement and source:
             before = [u for u in every if u.endswith(source)
                       and dbq.relic_count(connection, u) > 0]
             if before:
                 return before, True, name, (
-                    f"{label} ({own.source}, refined from {level(source)})")
-        return ([u for u in every if dbq.relic_count(connection, u) > 0], False, name,
-                f"{label} ({own.source})")
+                    f"{label} ({own.source}, refined from {level(source)})"), refinement
+        stacks = [u for u in every if dbq.relic_count(connection, u) > 0]
+        order = list(dbq.REFINEMENTS.values())
+        if refinement in order and stacks:
+            # Refining only goes up: a relic run as Radiant can have come from
+            # any stack below it, one run as Intact from none.
+            levels = list(dbq.REFINEMENTS)
+            lower = [u for u in stacks if levels.index(dbq.refinement_of(u))
+                     < order.index(refinement)]
+            if not lower:
+                # Held, but only at refinements it cannot have come from: the
+                # shelf is out of date, and the line says which one is missing.
+                return [], False, dbq.relic_label(
+                    name, level(refinement), always=True), (
+                    f"{label} ({own.source}, held only above it)"), refinement
+            stacks = lower
+        # The buttons of a question stand in the order of refining, not of
+        # the identifiers (Bronze, Gold, Platinum, Silver).
+        stacks.sort(key=lambda u: (
+            dbq.bare_relic_name(connection, u), u[:-len(dbq.REFINEMENTS[dbq.refinement_of(u)])],
+            list(dbq.REFINEMENTS).index(dbq.refinement_of(u))))
+        if len(stacks) == 1:
+            only = dbq.refinement_of(stacks[0]).title()
+            how = f"refined unseen from {only}" if refinement else f"held only as {only}"
+            return stacks, True, name, f"{label} ({own.source}, {how})", refinement
+        return stacks, False, name, f"{label} ({own.source})", refinement
 
     def _relic_candidates(self, connection) -> list[str]:
         """Which of the opened relics was the user's, narrowed twice.
@@ -825,11 +867,16 @@ class RelicPanel(QWidget):
         self._clear_relic_choice()
         game = dbq.game_names(self.cfg, connection)
         plan = self._own_relic_plan(connection)
+        ran_as = None
+        question = t("Which relic was yours?")
         if plan is not None:
-            candidates, unasked, name, label = plan
+            candidates, unasked, name, label, ran_as = plan
             self.log_line.emit(f"relic: yours is {label}")
             nothing_held = msg("no {name} is recorded as held",
                                name=game(name))
+            # The relic is known here; what is asked is the stack it came from.
+            question = (t("Which {relic} did you refine?", relic=game(name)) if ran_as
+                        else t("Which {relic} was yours?", relic=game(name)))
         else:
             candidates, unasked = self._relic_candidates(connection), False
             self.log_line.emit("relic: the log names no own relic, narrowing "
@@ -843,37 +890,56 @@ class RelicPanel(QWidget):
                 "{feedback}  ·  no relic taken off the shelf — {reason}",
                 feedback=self.pick_feedback.text(), reason=nothing_held))
             return
-        # One candidate is only spent unasked when the log's own refinement is
-        # the one held. A fallback across refinements is a guess about
-        # refining and gets a question, even alone.
+        # With the relic named by the log, the plan says whether one stack is
+        # safe to take. Without it, one candidate is only spent unasked when
+        # it is the very relic the log listed as in play; a fallback across
+        # refinements is a guess and gets a question, even alone.
         exact = [u for u in self._logged_relics()
                  if dbq.relic_count(connection, u) > 0]
         if len(candidates) == 1 and (unasked or (plan is None
                                                  and candidates[0] in exact)):
-            self._take_relic(connection, candidates[0])
+            self._take_relic(connection, candidates[0], ran_as)
             return
+        self._ran_as = ran_as
+        self.relic_prompt.setText(question)
         for unique in candidates:
             name = game(dbq.relic_label(dbq.bare_relic_name(connection, unique),
                                         dbq.refinement_of(unique), always=True))
             button = QPushButton(name)
             button.clicked.connect(
                 lambda _checked, u=unique: self._relic_chosen(u))
-            self.relic_row.insertWidget(
-                self.relic_row.count() - 1, button)
+            self.relic_row.add(button)
             self.relic_buttons.append(button)
         self._set_relic_row_visible(True)
 
-    def _take_relic(self, connection, unique: str) -> None:
+    def _take_relic(self, connection, unique: str, ran_as: str | None = None) -> None:
+        """Take one off the stack `unique` and say so.
+
+        `ran_as` is the refinement the log gave for the relic that was run.
+        Where the stack is another one (the relic was refined before the run,
+        unseen), the line names both, so a count going down on Intact after a
+        Radiant run explains itself.
+        """
         from wft.data import db as dbq
 
         before = dbq.relic_count(connection, unique)
         source = dbq.source_of(connection, "relic", unique)
         dbq.set_relic_count(connection, unique, before - 1, "pick")
         self._spent = (unique, before, source)
-        name = dbq.game_names(self.cfg, connection)(
-            dbq.name_for(connection, "relic", unique))
-        self.pick_feedback.setText(
-            f"{self.pick_feedback.text()}  ·  {name} {before} → {before - 1}")
+        game = dbq.game_names(self.cfg, connection)
+        refined = bool(ran_as) and not unique.endswith(ran_as)
+        if refined:
+            bare = dbq.bare_relic_name(connection, unique)
+            name = game(dbq.relic_label(bare, dbq.refinement_of(unique), always=True))
+            run = game(dbq.relic_label(bare, next(
+                (level for level, suffix in dbq.REFINEMENTS.items() if suffix == ran_as),
+                None), always=True))
+        else:
+            name = game(dbq.name_for(connection, "relic", unique))
+        line = f"{self.pick_feedback.text()}  ·  {name} {before} → {before - 1}"
+        if refined:
+            line = t("{feedback}  ·  run as {relic}", feedback=line, relic=run)
+        self.pick_feedback.setText(line)
 
     def _relic_chosen(self, unique: str) -> None:
         """The user answered which of their relics this screen cost."""
@@ -882,7 +948,7 @@ class RelicPanel(QWidget):
         connection = dbq.connect(self.cfg.db_path)
         try:
             self._give_relic_back(connection)
-            self._take_relic(connection, unique)
+            self._take_relic(connection, unique, self._ran_as)
         finally:
             connection.close()
         self._clear_relic_choice()
@@ -1283,10 +1349,11 @@ class RelicPanel(QWidget):
                 or self._overlay_result is not self._last_result):
             return
         # Booked by the button: that stands. Booked by an earlier click of this
-        # same screen: the last click still decides.
-        if self._answered and self._booked_via != "click":
+        # same screen: the last click still decides. A click also beats
+        # the own card taken for want of one.
+        if self._answered and self._booked_via not in ("click", "own"):
             return
-        if self._booked_via == "click" and self._booked_index == index:
+        if self._booked_via in ("click", "own") and self._booked_index == index:
             return
         verdict = self._last_result.verdict
         if (verdict is None or index >= len(verdict.rewards)
@@ -1295,6 +1362,30 @@ class RelicPanel(QWidget):
         self.log_line.emit(f"picked in the game: card {index + 1}")
         self._confirm_pick(index)
         self._booked_via, self._booked_index = "click", index
+
+    def _overlay_unpicked(self, token: int) -> None:
+        """The reward screen closed with no card clicked: the game gave the
+        reward of the player's own relic, the leftmost card. Booked the way the
+        "I took this" button does, unless this screen is booked already or that
+        card is not recognised."""
+        if (token != self._overlay_token or self._overlay_result is None
+                or self._overlay_result is not self._last_result
+                or self._answered):
+            return
+        verdict = self._last_result.verdict
+        if verdict is None:
+            return
+        for index, reward in enumerate(verdict.rewards):
+            if reward.position == OWN_POSITION and booking_kind(reward) is not None:
+                break
+        else:
+            return
+        self.log_line.emit(f"no card clicked: booked the own card (card {index + 1})")
+        self._confirm_pick(index)
+        self._booked_via, self._booked_index = "own", index
+        self.pick_feedback.setText(t(
+            "{feedback}  ·  no click seen, taken as your own card",
+            feedback=self.pick_feedback.text()))
 
     def _offer_calibration(self) -> None:
         """Offer "Calibrate with this screen" when this press read badly.

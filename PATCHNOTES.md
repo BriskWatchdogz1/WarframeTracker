@@ -3,6 +3,15 @@
 The changes worth knowing about, newest first. How everything works now is in
 GUIDE.pdf.
 
+## 1.7.2 — 2026-12-27
+
+Replaces 1.7.1 (2026-12-27).
+
+- **A relic you refined before the run is taken off its stack without a question when only one stack can be it.**
+- **The overlay and the reward cards say vaulted on a part no relic drops any more.**
+- **The platinum line says whether a part is often or rarely sold.**
+- **A reward screen you click nothing on is recorded as your own card, the leftmost.**
+
 ## 1.7.1 — 2026-12-27
 
 Replaces 1.7 (2026-12-26).

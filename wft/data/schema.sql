@@ -227,7 +227,9 @@ CREATE TABLE IF NOT EXISTS market_prices (
     sell_count  INTEGER,
     fetched_at  TEXT NOT NULL DEFAULT (datetime('now')),
     sell_median INTEGER,                -- median of the sell orders in the answer
-    sell_median_at TEXT                 -- fetched_at of the answer it came from
+    sell_median_at TEXT,                -- fetched_at of the answer it came from
+    sold_30d    INTEGER,                -- sales of the last 30 days
+    sold_at     TEXT                    -- when that was asked
 );
 
 -- Digital Extremes' weekly riven trade data, one snapshot per week.

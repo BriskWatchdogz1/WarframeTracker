@@ -69,6 +69,8 @@ TEXTS: dict = {
     "OWNED": "EM POSSE",
     "OWNED ×{count}": "EM POSSE ×{count}",
     "platinum: {price}": "Platina: {price}",
+    "{line}  ·  often sold": "{line}  ·  vende muito",
+    "{line}  ·  rarely sold": "{line}  ·  vende pouco",
     "waiting": "aguardando",
     "no seller": "sem vendedor",
     "not tradable": "não negociável",
@@ -296,6 +298,8 @@ TEXTS: dict = {
         "Qual você pegou?  ·  clique em “Peguei este” no cartão",
     "or type what you took": "ou digite o que você pegou",
     "Which relic was yours?": "Qual era a sua relíquia?",
+    "Which {relic} did you refine?": "Qual {relic} você refinou?",
+    "Which {relic} was yours?": "Qual {relic} era a sua?",
     '<a href="folder">Picture kept: {name}</a>':
         '<a href="folder">Imagem guardada: {name}</a>',
     "Not ready  ·  {todo}": "Ainda não pronto  ·  {todo}",
@@ -313,6 +317,8 @@ TEXTS: dict = {
         "nenhuma das relíquias em jogo está registrada como em posse",
     "{feedback}  ·  no relic taken off the shelf — {reason}":
         "{feedback}  ·  nenhuma relíquia tirada do estoque — {reason}",
+    "{feedback}  ·  run as {relic}": "{feedback}  ·  usada como {relic}",
+    "{feedback}  ·  no click seen, taken as your own card": "{feedback}  ·  nenhum clique visto, considerado o seu próprio cartão",
     "RESCAN — {hotkey}": "RELER — {hotkey}",
     "RESCAN": "RELER",
     "The last one was never recorded — nothing was added for it. ({name} was the pick.)":
@@ -623,6 +629,10 @@ TEXTS: dict = {
         "Depois que você aperta a tecla de atalho na tela de recompensas, a recomendação é desenhada sobre o próprio jogo: uma moldura e PEGUE ESTE no cartão a pegar, e algumas linhas abaixo dos nomes dos jogadores de cada cartão (preço em Platina, Ducats, maestria, o que falta) com fundo próprio. Clique no jogo no cartão que você pegar e um visto aparece nele. Ela some junto com a tela de recompensas, no máximo depois de 15 segundos. Enquanto está visível, a notificação na área de trabalho não é enviada. A página Recompensas continua como está. A prévia neste cartão mostra o overlay nas cores escolhidas.",
     "Show the recommendation over the game": "Mostrar a recomendação sobre o jogo",
     "Count the card I click as my pick": "Contar o cartão clicado como minha escolha",
+    "Count your own card (the leftmost) when you click none":
+        "Contar o seu próprio cartão (o da esquerda) se não clicar em nenhum",
+    "If the reward screen closes and you clicked no card, you get the reward of your own relic, the leftmost card, and it is recorded (undo on the Rewards page). Switch this off if you choose with the keyboard or a controller: the tool sees no click then.":
+        "Se a tela de recompensas fechar sem você ter clicado em um cartão, você recebe a recompensa da sua própria relíquia, o cartão da esquerda, e ela é registrada (desfazer na página Recompensas). Desative isto se você escolhe com o teclado ou um controle: nesse caso a ferramenta não vê nenhum clique.",
     "While the overlay is up, left clicks in the game are read to see which card you click. A tick shows on it, the last card you click counts, and it is recorded when the overlay goes away (undo on the Rewards page). Nothing is sent to the game and nothing is stored but the card.":
         "Enquanto o overlay está visível, cliques esquerdos no jogo são lidos para ver em qual cartão você clica. Um visto aparece nele, o último cartão clicado vale, e ele é registrado quando o overlay some (desfazer na página Recompensas). Nada é enviado ao jogo e nada além do cartão é guardado.",
     "Colours": "Cores",

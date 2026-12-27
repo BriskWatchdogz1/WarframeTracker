@@ -297,6 +297,20 @@ class OverlaysView(QWidget):
         grid.addWidget(self.click_box, row, 0, 1, 4)
         row += 1
 
+        self.own_box = WrapCheckBox(t(
+            "Count your own card (the leftmost) when you click none"))
+        self.own_box.setToolTip(t(
+            "If the reward screen closes and you clicked no card, you get the "
+            "reward of your own relic, the leftmost card, and it is recorded "
+            "(undo on the Rewards page). Switch this off if you choose with the "
+            "keyboard or a controller: the tool sees no click then."))
+        self.own_box.setChecked(
+            self.cfg.get("overlay.own_card_when_unclicked", True) is True)
+        self._sync_own_box()
+        self.own_box.toggled.connect(self._own_toggled)
+        grid.addWidget(self.own_box, row, 0, 1, 4)
+        row += 1
+
         grid.addWidget(QLabel(t("Colours")), row, 0)
         self.colours_box = QComboBox()
         # May be narrower than its longest entry, which is full in the list.
@@ -541,6 +555,7 @@ class OverlaysView(QWidget):
         except OSError as exc:
             QMessageBox.warning(self, t("Could not save"), plain(str(shown(net.reason(exc)))))
         self.click_box.setEnabled(checked)
+        self._sync_own_box()
         self._sync_custom()
         if not checked and self.rewards is not None:
             self.rewards.hide()
@@ -636,7 +651,21 @@ class OverlaysView(QWidget):
             self.custom_edits[key].setText(picked.name())
             self._custom_edited(key)
 
+    def _sync_own_box(self) -> None:
+        """Grey while no click is read: without that nothing is known about
+        what was clicked."""
+        self.own_box.setEnabled(self.rewards_box.isChecked()
+                                and self.click_box.isChecked())
+
+    def _own_toggled(self, checked: bool) -> None:
+        try:
+            settings_io.save_value(self.cfg, "overlay", "own_card_when_unclicked",
+                                   bool(checked))
+        except OSError as exc:
+            QMessageBox.warning(self, t("Could not save"), plain(str(shown(net.reason(exc)))))
+
     def _click_toggled(self, checked: bool) -> None:
+        self._sync_own_box()
         try:
             settings_io.save_value(self.cfg, "overlay", "click_to_pick", bool(checked))
         except OSError as exc:

@@ -69,6 +69,8 @@ TEXTS: dict = {
     "OWNED": "SENDE VAR",
     "OWNED ×{count}": "SENDE VAR ×{count}",
     "platinum: {price}": "Platinum: {price}",
+    "{line}  ·  often sold": "{line}  ·  sık satılır",
+    "{line}  ·  rarely sold": "{line}  ·  az satılır",
     "waiting": "bekleniyor",
     "no seller": "satıcı yok",
     "not tradable": "takas edilemez",
@@ -296,6 +298,8 @@ TEXTS: dict = {
         "Hangisini aldın?  ·  kartında “Bunu aldım” düğmesine bas",
     "or type what you took": "ya da aldığını yaz",
     "Which relic was yours?": "Hangi relik seninkiydi?",
+    "Which {relic} did you refine?": "{relic}: hangisini geliştirdin?",
+    "Which {relic} was yours?": "{relic}: hangisi seninkiydi?",
     '<a href="folder">Picture kept: {name}</a>':
         '<a href="folder">Saklanan görüntü: {name}</a>',
     "Not ready  ·  {todo}": "Hazır değil  ·  {todo}",
@@ -313,6 +317,8 @@ TEXTS: dict = {
         "oyundaki reliklerin hiçbiri sende kayıtlı değil",
     "{feedback}  ·  no relic taken off the shelf — {reason}":
         "{feedback}  ·  raftan relik düşülmedi — {reason}",
+    "{feedback}  ·  run as {relic}": "{feedback}  ·  {relic} olarak kullanıldı",
+    "{feedback}  ·  no click seen, taken as your own card": "{feedback}  ·  tıklama görülmedi, kendi kartın sayıldı",
     "RESCAN — {hotkey}": "YENİDEN TARA — {hotkey}",
     "RESCAN": "YENİDEN TARA",
     "The last one was never recorded — nothing was added for it. ({name} was the pick.)":
@@ -623,6 +629,10 @@ TEXTS: dict = {
         "Ödül ekranında kısayol tuşuna bastıktan sonra öneri doğrudan oyunun üzerine çizilir: alınacak kartta bir çerçeve ve BUNU AL, her kartın oyuncu adlarının altında da kendi arka planında birkaç satır (Platinum fiyatı, Ducats, ustalık, eksikler). Oyunda aldığın karta tıkla, üzerinde bir onay işareti belirir. Ödül ekranıyla birlikte, en geç 15 saniye sonra kaybolur. Gösterildiği sürece masaüstü bildirimi gönderilmez. Ödüller sayfası olduğu gibi kalır. Bu karttaki önizleme overlay'i seçilen renklerle gösterir.",
     "Show the recommendation over the game": "Öneriyi oyunun üzerinde göster",
     "Count the card I click as my pick": "Tıkladığım kartı seçimim say",
+    "Count your own card (the leftmost) when you click none":
+        "Hiçbirine tıklamazsan kendi kartını (en soldakini) say",
+    "If the reward screen closes and you clicked no card, you get the reward of your own relic, the leftmost card, and it is recorded (undo on the Rewards page). Switch this off if you choose with the keyboard or a controller: the tool sees no click then.":
+        "Ödül ekranı kapanır ve hiçbir karta tıklamamışsan kendi kalıntının ödülünü, yani en soldaki kartı alırsın ve bu kaydedilir (Ödüller sayfasında geri alınabilir). Klavye veya oyun kumandasıyla seçiyorsan bunu kapat: araç o zaman tıklama görmez.",
     "While the overlay is up, left clicks in the game are read to see which card you click. A tick shows on it, the last card you click counts, and it is recorded when the overlay goes away (undo on the Rewards page). Nothing is sent to the game and nothing is stored but the card.":
         "Overlay açıkken hangi karta tıkladığını görmek için oyundaki sol tıklar okunur. Üzerinde bir onay işareti belirir, son tıkladığın kart sayılır ve overlay kaybolunca kaydedilir (Ödüller sayfasında geri alınabilir). Oyuna hiçbir şey gönderilmez ve karttan başka hiçbir şey saklanmaz.",
     "Colours": "Renkler",

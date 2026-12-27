@@ -69,6 +69,8 @@ TEXTS: dict = {
     "OWNED": "POSSÉDÉ",
     "OWNED ×{count}": "POSSÉDÉ ×{count}",
     "platinum: {price}": "platinum\u00a0: {price}",
+    "{line}  ·  often sold": "{line}  ·  souvent vendu",
+    "{line}  ·  rarely sold": "{line}  ·  rarement vendu",
     "waiting": "en attente",
     "no seller": "aucun vendeur",
     "not tradable": "non échangeable",
@@ -296,6 +298,8 @@ TEXTS: dict = {
         "Qu'avez-vous pris\u00a0?  ·  appuyez sur «\u00a0J'ai pris ça\u00a0» sur sa carte",
     "or type what you took": "ou saisissez ce que vous avez pris",
     "Which relic was yours?": "Quelle était votre relique\u00a0?",
+    "Which {relic} did you refine?": "{relic}\u00a0: laquelle avez-vous raffinée\u00a0?",
+    "Which {relic} was yours?": "{relic}\u00a0: laquelle était la vôtre\u00a0?",
     '<a href="folder">Picture kept: {name}</a>':
         '<a href="folder">Image conservée\u00a0: {name}</a>',
     "Not ready  ·  {todo}": "Pas prêt  ·  {todo}",
@@ -313,6 +317,8 @@ TEXTS: dict = {
         "aucune des reliques en jeu n'est enregistrée comme possédée",
     "{feedback}  ·  no relic taken off the shelf — {reason}":
         "{feedback}  ·  aucune relique retirée du stock — {reason}",
+    "{feedback}  ·  run as {relic}": "{feedback}  ·  ouverte comme {relic}",
+    "{feedback}  ·  no click seen, taken as your own card": "{feedback}  ·  aucun clic vu, prise comme votre propre carte",
     "RESCAN — {hotkey}": "RELIRE — {hotkey}",
     "RESCAN": "RELIRE",
     "The last one was never recorded — nothing was added for it. ({name} was the pick.)":
@@ -623,6 +629,10 @@ TEXTS: dict = {
         "Après l'appui sur le raccourci à l'écran de récompense, la recommandation est dessinée sur le jeu lui-même\u00a0: un cadre et À PRENDRE sur la carte à prendre, et quelques lignes sous les noms des joueurs de chaque carte (prix en Platinum, ducats, maîtrise, ce qui manque) sur leur propre fond. Cliquez dans le jeu sur la carte que vous prenez et une coche s'y affiche. Tout disparaît avec l'écran de récompense, au plus tard après 15 secondes. Tant qu'il est affiché, la notification de bureau n'est pas envoyée. La page Récompenses reste telle quelle. L'aperçu de cette carte montre l'overlay avec les couleurs choisies.",
     "Show the recommendation over the game": "Afficher la recommandation sur le jeu",
     "Count the card I click as my pick": "Compter la carte cliquée comme mon choix",
+    "Count your own card (the leftmost) when you click none":
+        "Compter votre propre carte (la plus à gauche) si vous n'en cliquez aucune",
+    "If the reward screen closes and you clicked no card, you get the reward of your own relic, the leftmost card, and it is recorded (undo on the Rewards page). Switch this off if you choose with the keyboard or a controller: the tool sees no click then.":
+        "Si l'écran des récompenses se ferme sans que vous ayez cliqué une carte, vous recevez la récompense de votre propre relique, la carte la plus à gauche, et elle est enregistrée (annulable sur la page Récompenses). Désactivez ceci si vous choisissez au clavier ou à la manette : l'outil ne voit alors aucun clic.",
     "While the overlay is up, left clicks in the game are read to see which card you click. A tick shows on it, the last card you click counts, and it is recorded when the overlay goes away (undo on the Rewards page). Nothing is sent to the game and nothing is stored but the card.":
         "Tant que l'overlay est affiché, les clics gauches dans le jeu sont lus pour voir quelle carte vous cliquez. Une coche s'y affiche, la dernière carte cliquée compte, et elle est enregistrée quand l'overlay disparaît (annulable sur la page Récompenses). Rien n'est envoyé au jeu et rien n'est gardé sauf la carte.",
     "Colours": "Couleurs",

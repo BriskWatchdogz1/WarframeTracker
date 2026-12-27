@@ -68,6 +68,8 @@ TEXTS: dict = {
     "OWNED": "IM BESITZ",
     "OWNED ×{count}": "IM BESITZ ×{count}",
     "platinum: {price}": "Platinum: {price}",
+    "{line}  ·  often sold": "{line}  ·  oft verkauft",
+    "{line}  ·  rarely sold": "{line}  ·  selten verkauft",
     "waiting": "wird geholt",
     "no seller": "kein Verkäufer",
     "not tradable": "nicht handelbar",
@@ -302,6 +304,8 @@ TEXTS: dict = {
         'Was hast du genommen?  ·  drücke „Genommen“ auf der Karte',
     "or type what you took": "oder tippe, was du genommen hast",
     "Which relic was yours?": "Welches Relikt war deins?",
+    "Which {relic} did you refine?": "Welches {relic} hast du verfeinert?",
+    "Which {relic} was yours?": "Welches {relic} war deins?",
     '<a href="folder">Picture kept: {name}</a>':
         '<a href="folder">Bild behalten: {name}</a>',
     "Not ready  ·  {todo}": "Noch nicht bereit  ·  {todo}",
@@ -319,6 +323,8 @@ TEXTS: dict = {
         "keines der Relikte im Spiel ist als vorhanden erfasst",
     "{feedback}  ·  no relic taken off the shelf — {reason}":
         "{feedback}  ·  kein Relikt aus dem Vorrat abgezogen — {reason}",
+    "{feedback}  ·  run as {relic}": "{feedback}  ·  gelaufen als {relic}",
+    "{feedback}  ·  no click seen, taken as your own card": "{feedback}  ·  kein Klick gesehen, als deine eigene Karte genommen",
     "RESCAN — {hotkey}": "NEU LESEN — {hotkey}",
     "RESCAN": "NEU LESEN",
     "The last one was never recorded — nothing was added for it. ({name} was the pick.)":
@@ -629,6 +635,10 @@ TEXTS: dict = {
         "Nachdem du auf dem Belohnungsbildschirm den Hotkey gedrückt hast, wird die Empfehlung direkt über das Spiel gezeichnet: ein Rahmen und NIMM DAS auf der Karte, die du nehmen sollst, und unter den Spielernamen jeder Karte ein paar Zeilen (Platinum-Preis, Dukaten, Meisterschaft, was fehlt) auf eigenem Grund. Klicke im Spiel die Karte an, die du nimmst, und darauf erscheint ein Haken. Das Overlay verschwindet mit dem Belohnungsbildschirm, spätestens nach 15 Sekunden. Solange es zu sehen ist, wird keine Desktop-Benachrichtigung geschickt. Die Seite Belohnungen bleibt, wie sie ist. Die Vorschau in dieser Karte zeigt das Overlay in den gewählten Farben.",
     "Show the recommendation over the game": "Empfehlung über dem Spiel anzeigen",
     "Count the card I click as my pick": "Die angeklickte Karte als meine Wahl zählen",
+    "Count your own card (the leftmost) when you click none":
+        "Deine eigene Karte (die linke) zählen, wenn du keine anklickst",
+    "If the reward screen closes and you clicked no card, you get the reward of your own relic, the leftmost card, and it is recorded (undo on the Rewards page). Switch this off if you choose with the keyboard or a controller: the tool sees no click then.":
+        "Schließt der Belohnungsbildschirm und hast du keine Karte angeklickt, bekommst du die Belohnung deines eigenen Relikts, die linke Karte, und sie wird eingetragen (rückgängig auf der Seite Belohnungen). Schalte das aus, wenn du mit Tastatur oder Controller wählst: Dann sieht das Programm keinen Klick.",
     "While the overlay is up, left clicks in the game are read to see which card you click. A tick shows on it, the last card you click counts, and it is recorded when the overlay goes away (undo on the Rewards page). Nothing is sent to the game and nothing is stored but the card.":
         "Solange das Overlay steht, werden Linksklicks im Spiel gelesen, um zu sehen, welche Karte du anklickst. Darauf erscheint ein Haken, die zuletzt angeklickte Karte zählt, und sie wird eingetragen, sobald das Overlay verschwindet (rückgängig auf der Seite Belohnungen). Ans Spiel wird nichts gesendet, und gespeichert wird nur die Karte.",
     "Colours": "Farben",

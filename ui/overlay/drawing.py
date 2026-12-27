@@ -189,9 +189,11 @@ NAMES_GAP = 0.002
 #: Distance between two info lines, and their font size (pixels).
 INFO_STEP = 0.019
 INFO_FONT = 0.0155
-#: Most lines a card gets. Four end at about 0.665 of the height, above the
-#: game's "Endless Bonus" line at 0.706.
-MAX_LINES = 4
+#: Most lines a card gets: platinum, ducats, mastery, the badges, "vaulted".
+#: Five end at about 0.684 of the height, above the game's "Endless Bonus"
+#: line at 0.706; a note under five lines (`note_blocks`) reaches into that
+#: line, which the owner accepts.
+MAX_LINES = 5
 #: The padding of the dark box behind the lines, as a share of the font, and its look.
 BOX_PAD_X = 0.5
 BOX_PAD_Y = 0.32

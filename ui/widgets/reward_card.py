@@ -67,6 +67,25 @@ def chance_line(reward: Reward) -> tuple[str, str] | None:
     return None
 
 
+def is_vaulted(reward: Reward) -> bool | None:
+    """Whether every relic that drops the part is vaulted; None where the vault
+    status is not known. A fact about the drop tables, whatever the player
+    holds: `reach` asks the other question, whether this player can still get
+    it, and counts the relics on the shelf."""
+    if reward.part_unique is None or reward.reach == "unknown":
+        return None
+    return reward.active_relics == 0
+
+
+def vault_line(reward: Reward) -> tuple[str, str] | None:
+    """(text, colour-key) of "vaulted", or None: for a part no relic in the
+    drop tables gives any more, owned or not. One place for the word: the
+    card's detail lines and the reward overlay both use it."""
+    if is_vaulted(reward):
+        return (t("vaulted"), "dim")
+    return None
+
+
 def _scarcity(reward: Reward) -> tuple[int, int]:
     """What `chance_line` shows, as something to compare: smaller is rarer.
 
@@ -82,8 +101,9 @@ def _scarcity(reward: Reward) -> tuple[int, int]:
 def line_leaders(rewards, prices: dict | None) -> dict[int, frozenset[str]]:
     """Which card of one reward screen is ahead in which line, by position:
     "platinum", "ducats", "chance" (the rarest to the player), "mastery" (not
-    mastered yet beside a mastered one) and "missing" (the part is still wanted
-    beside one that is not).
+    mastered yet beside a mastered one), "missing" (the part is still wanted
+    beside one that is not) and "vaulted" (out of the drop tables beside one
+    that is not).
 
     Only recognised prime parts are compared, and a line is only marked when at
     least two of them have a value and the values differ. Cards that share the
@@ -113,6 +133,8 @@ def line_leaders(rewards, prices: dict | None) -> dict[int, frozenset[str]]:
     compare("mastery", [(r, not r.item_mastered) for r in parts
                         if mastery_line(r)], max)
     compare("missing", [(r, r.is_missing) for r in parts], max)
+    compare("vaulted", [(r, is_vaulted(r)) for r in parts
+                        if is_vaulted(r) is not None], max)
     return {position: frozenset(kinds) for position, kinds in leads.items()}
 
 
@@ -146,16 +168,22 @@ def _overlay_rows(reward: Reward,
               and not (reward.part_unique is None and key == "bad")]
     if badges:
         rows.append(("  ·  ".join(badges), "missing"))
+    rows = rows[:3]
+    # Last, so that the lines every card has stand at one height.
+    vault = vault_line(reward) if reward.tier is not Tier.JUNK else None
+    if vault:
+        rows.append((vault[0], "vaulted"))
     price = reward_prices.line(reward, prices)
-    return ([(shown(price), "platinum")] if price else []) + rows[:3]
+    return ([(shown(price), "platinum")] if price else []) + rows
 
 
 def overlay_lines(reward: Reward, prices: dict | None = None) -> list[str]:
-    """Up to four short lines for the reward overlay, under the card.
+    """Up to five short lines for the reward overlay, under the card.
 
     Not a second formulation: the ducat line and the mastery line are the
     card's own (`ducat_line`, `mastery_line`), the next is the card's badges
-    (`badges_for`) joined, without the ducat badge that the first line repeats.
+    (`badges_for`) joined, without the ducat badge that the first line repeats,
+    the last is "vaulted" on a part out of the drop tables (`vault_line`).
     A reward that is no prime part gets its badge alone ("FORMA").
 
     With `prices` the platinum line comes before them, first so that the prices
@@ -215,6 +243,16 @@ def details_for(reward: Reward,
         if line:
             best = kind in leads and kind != "mastery"
             lines.append((line[0], "best" if best else line[1]))
+    # "vaulted" shares the line of how the part can still be had: both answer
+    # how hard it is to get again, and the card keeps its four lines.
+    vault = vault_line(reward)
+    if vault:
+        chance = chance_line(reward)
+        if chance:
+            lines.pop()
+        text = vault[0] + ("  ·  " + chance[0] if chance else "")
+        best = "vaulted" in leads or (chance is not None and "chance" in leads)
+        lines.append((text, "best" if best else vault[1]))
     return lines[:4]
 
 
