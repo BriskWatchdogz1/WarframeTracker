@@ -61,6 +61,8 @@ license_file = "usr/share/doc/tesseract-ocr/LICENSE"
 # Built by the maker of the AppImage; the rest of its libraries are Debian's.
 covers = ["tesseract/usr/bin/tesseract", "tesseract/usr/lib/libtesseract.so*"]
 
+# One model for each language of the game the tracker reads (`wft/gamelang.py`);
+# tests/test_portable.py holds the two lists against each other.
 [tessdata]
 version = "4.1.0"
 license = "Apache-2.0"
@@ -72,6 +74,30 @@ sha256 = "daa0c97d651c19fba3b25e81317cd697e9908c8208090c94c3905381c23fc047"
 name = "deu.traineddata"
 url = "https://github.com/tesseract-ocr/tessdata/raw/4.1.0/deu.traineddata"
 sha256 = "896b3b4956503ab9daa10285db330881b2d74b70d889b79262cc534b9ec699a4"
+[[tessdata.files]]
+name = "fra.traineddata"
+url = "https://github.com/tesseract-ocr/tessdata/raw/4.1.0/fra.traineddata"
+sha256 = "eac01c1d72540d6090facb7b2f42dd0a2ee8fc57c5be1b20548ae668e2761913"
+[[tessdata.files]]
+name = "spa.traineddata"
+url = "https://github.com/tesseract-ocr/tessdata/raw/4.1.0/spa.traineddata"
+sha256 = "0b0fcbb4665189e01ab8019e591f014dd7260460de072543edd4b2cb4ede7c96"
+[[tessdata.files]]
+name = "ita.traineddata"
+url = "https://github.com/tesseract-ocr/tessdata/raw/4.1.0/ita.traineddata"
+sha256 = "4f7476c611312beb8f8e182888da08ea642d9824ae4402cc6235f61ab1406406"
+[[tessdata.files]]
+name = "por.traineddata"
+url = "https://github.com/tesseract-ocr/tessdata/raw/4.1.0/por.traineddata"
+sha256 = "016c6a371bb1e4c48fe521908cf3ba3d751fade0ab846ad5d4086b563f5c528c"
+[[tessdata.files]]
+name = "pol.traineddata"
+url = "https://github.com/tesseract-ocr/tessdata/raw/4.1.0/pol.traineddata"
+sha256 = "179e91afb3232949288a4e186de44eb0beffb6a295283bebf4af35a36b380b3c"
+[[tessdata.files]]
+name = "tur.traineddata"
+url = "https://github.com/tesseract-ocr/tessdata/raw/4.1.0/tur.traineddata"
+sha256 = "489b9504e80d7184ed1ac9a1976647884ee71149da231ff3c2c1dc15370f2f3d"
 
 # License texts that the downloads themselves do not carry. The Python packages bring
 # their own (dist-info); they are collected by the build.

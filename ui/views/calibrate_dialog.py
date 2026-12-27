@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 from ui import file_dialogs, settings_io, theme
 from ui.widgets import dialog_size
 from ui.widgets.region_picker import BAND, CARD, RegionPicker
-from ui.widgets.messages import plain
+from ui.widgets.messages import ask, plain
 from wft.capture import window as cap
 from wft.i18n import error_text, N_, shown, t
 from wft.relic import last_screen, shape
@@ -62,6 +62,29 @@ def open_dialog(cfg, parent, relic_panel=None) -> None:
         dialog.tested.connect(relic_panel.show_result)
     dialog.exec()
     dialog.deleteLater()
+
+
+def use_measured(cfg, parent) -> bool:
+    """Ask, then take the reward-row keys out of config.toml; True if done.
+
+    The one way back to the measured values, for the calibration and Settings.
+    """
+    from wft.relic import regions as regions_mod
+
+    keys = [key for key, _v, _b in regions_mod.configured_overrides(cfg)]
+    if not keys:
+        return False
+    lines = settings_io.lines_with_keys("regions.reward", keys)
+    if not ask(parent, t("Use the measured values?"), t(
+            "These lines are removed from [regions.reward] in\n"
+            "{path}:\n\n{lines}", path=settings_io.target_config_path(),
+            lines="\n".join(lines)),
+            t("Remove these lines and use the measured values?"),
+            QMessageBox.No):
+        return False
+    settings_io.remove_keys(cfg, "regions.reward", keys)
+    regions_mod.load_overrides(cfg)
+    return True
 
 
 class CalibrateDialog(QDialog):
@@ -215,6 +238,8 @@ class CalibrateDialog(QDialog):
         self.save_btn = QPushButton(t("Save"))
         self.save_btn.setObjectName("Primary")
         self.save_btn.setEnabled(False)
+        #: Why the last "Read the names" found nothing, "" when it did not fail.
+        self._unread = ""
         self.save_btn.clicked.connect(self._save)
         buttons.addWidget(self.save_btn)
         close_btn = QPushButton(t("Close"))
@@ -403,9 +428,18 @@ class CalibrateDialog(QDialog):
         self.picker.update()
         self._restart_marking()
 
+    def _set_unread(self, why: str) -> None:
+        """A probe that read nothing takes the highlight off "Save"; "Save"
+        then asks, with this reason."""
+        self._unread = why
+        self.save_btn.setObjectName("" if why else "Primary")
+        self.save_btn.style().unpolish(self.save_btn)
+        self.save_btn.style().polish(self.save_btn)
+
     # -- marking -------------------------------------------------------------
     def _restart_marking(self):
         self.result.setText("")
+        self._set_unread("")
         self.save_btn.setEnabled(False)
         self.test_btn.setEnabled(False)
         self.back_btn.setEnabled(False)
@@ -457,23 +491,9 @@ class CalibrateDialog(QDialog):
 
     def _use_measured(self) -> None:
         """Take the reward-row keys out of config.toml, after asking."""
-        from wft.relic import regions as regions_mod
-
-        keys = [key for key, _v, _b in regions_mod.configured_overrides(self.cfg)]
-        if not keys:
+        if not use_measured(self.cfg, self):
             self._refresh_overrides()
             return
-        lines = settings_io.lines_with_keys("regions.reward", keys)
-        answer = QMessageBox.question(
-            self, t("Use the measured values?"),
-            plain(t("These lines are removed from [regions.reward] in\n"
-                    "{path}:\n\n{lines}", path=settings_io.target_config_path(),
-                    lines="\n".join(lines))),
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-        if answer != QMessageBox.Yes:
-            return
-        settings_io.remove_keys(self.cfg, "regions.reward", keys)
-        regions_mod.load_overrides(self.cfg)
         self._refresh_overrides()
         # The regions drawn on the picture follow the values now in force.
         if self.picker.marks.card is not None:
@@ -520,6 +540,8 @@ class CalibrateDialog(QDialog):
         self.adjust_band.setChecked(marks.mode == BAND)
         self.adjust_card.blockSignals(False)
         marked = marks.card is not None
+        # What was read, or not, was read with the marks as they were.
+        self._set_unread("")
         self.gap_spin.blockSignals(True)
         self.gap_spin.setMinimum(0 if marked else -1)
         self.gap_spin.setValue(marks.gap if marked else -1)
@@ -642,6 +664,7 @@ class CalibrateDialog(QDialog):
                                   use_log=False)
         except Exception as exc:  # noqa: BLE001 - a failed test is a result
             self.result.setText(t("Could not read: {error}", error=exc))
+            self._set_unread(self.result.text())
             return
         finally:
             for key, value in saved.items():
@@ -649,22 +672,28 @@ class CalibrateDialog(QDialog):
 
         if result.error:
             self.result.setText(shown(result.error))
+            self._set_unread(self.result.text())
             return
         verdict = result.verdict
         seen = "   ·   ".join(
             f"{r.position}: {r.shown_name or r.raw_text.strip() or t('(nothing)')}"
             for r in verdict.rewards) if verdict else t("(nothing)")
         self.result.setText(seen)
+        # "Read nothing" is what `last_screen` says it is, not a second rule.
+        self._set_unread(t("\"Read the names\" recognised no name in these regions.")
+                         if last_screen.reading_of(result).bad else "")
         self.tested.emit(result)
 
     def _save(self):
-        if self.shape_warning:
+        problems = [p for p in (self.shape_warning, self._unread) if p]
+        if problems:
             # Ask, don't forbid: the shape test cannot see everything and a
             # 32:9 monitor is a legitimate window. But the default answer is no.
             answer = QMessageBox.question(
-                self, t("This picture may not be the game window"),
+                self, t("Wrong picture?")
+                if self.shape_warning else t("Nothing was recognised"),
                 plain(t("{problem}\n\nSave these regions anyway?",
-                        problem=self.shape_warning)),
+                        problem="\n\n".join(problems))),
                 QMessageBox.Save | QMessageBox.Cancel, QMessageBox.Cancel)
             if answer != QMessageBox.Save:
                 return

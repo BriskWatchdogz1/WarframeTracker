@@ -30,11 +30,12 @@ from PySide6.QtWidgets import (
 
 from ui import notify
 from ui.widgets.name_suggest import suggest_on_typing
+from ui.widgets.stack_row import StackRow
 from ui.overlay import looks
 from ui.widgets.reward_card import (RewardCard, badges_for, jump_notes,
                                     line_leaders, overlay_ahead, overlay_lines)
 from wft.data.db import UNCOUNTED_CATEGORIES
-from wft.i18n import msg, shown, t
+from wft.i18n import before_capitals, capitals, msg, shown, t
 from wft.market import reward_prices
 from wft.relic.score import is_forma, looks_like_forma
 from ui.workers import reward_lookup
@@ -169,6 +170,10 @@ def notification_for(result: TriggerResult) -> tuple[str, str]:
 class RelicPanel(QWidget):
     log_line = Signal(str)
     result_ready = Signal(object)  # TriggerResult
+    #: One reading has ended, whatever came of it: the reason it failed, or
+    #: None. What waits for a reading listens to this, not to `result_ready`,
+    #: which a reading that raised never sends.
+    reading_over = Signal(object)
     #: Emitted after this panel has written a holding. The main window is a
     #: separate window on a separate monitor and had no way of knowing: taking
     #: a reward here left the Plan page on the screen next to it showing "0
@@ -261,8 +266,9 @@ class RelicPanel(QWidget):
         # there is. It is an instruction for the first day and furniture after
         # it, and it sat above the answer for every run thereafter.
         self.subtitle = QLabel(t(
-            "Press the hotkey on a reward screen and this page comes forward "
-            "with the four options ranked."))
+            "Press the hotkey on a reward screen and the tool switches to this "
+            "page, with the four options ranked. Its window does not come to "
+            "the front by itself."))
         self.subtitle.setObjectName("ViewSubtitle")
         self.subtitle.setWordWrap(True)
         outer.addWidget(self.subtitle)
@@ -297,10 +303,7 @@ class RelicPanel(QWidget):
         # Two columns: what to open, and what it would finish. Together they
         # are the whole answer to "what am I doing this run", which is what
         # this page is for in the minutes either side of the fifteen seconds.
-        self.briefing = QWidget()
-        briefing_row = QHBoxLayout(self.briefing)
-        briefing_row.setContentsMargins(0, 0, 0, 0)
-        briefing_row.setSpacing(theme.px(0.95))
+        self.briefing = briefing_row = StackRow(spacing=theme.px(0.95))
         self.briefing_body = self._briefing_card(
             briefing_row, t("Best on your shelf"))
         self.briefing_needs = self._briefing_card(
@@ -322,6 +325,15 @@ class RelicPanel(QWidget):
         self.verdict_banner.setVisible(False)
         outer.addWidget(self.verdict_banner)
         self.failure_label = self.verdict_banner
+        #: Why the last reading failed, in words, under the banner.
+        self.failure_note = QLabel("")
+        self.failure_note.setTextFormat(Qt.PlainText)
+        self.failure_note.setAlignment(Qt.AlignCenter)
+        self.failure_note.setWordWrap(True)
+        self.failure_note.setStyleSheet(theme.text("body", theme.TEXT_DIM))
+        self.failure_note.setVisible(False)
+        outer.addWidget(self.failure_note)
+        self._failure = None
 
         # Under the verdict, not floating in the middle of the page. The banner
         # is the answer and the cards are why; a gap between them makes the eye
@@ -455,7 +467,7 @@ class RelicPanel(QWidget):
         layout = QVBoxLayout(card)
         layout.setContentsMargins(*theme.card_margins())
         layout.setSpacing(theme.px(0.55))
-        title = QLabel(heading)
+        title = QLabel(before_capitals(heading))
         title.setObjectName("SectionHeader")
         layout.addWidget(title)
         body = QLabel("")
@@ -488,8 +500,15 @@ class RelicPanel(QWidget):
         may be reading or has yet to record, and is not ours to replace.
         """
         self._typed_game_names = None
-        if self._idle:
-            self.set_idle()
+        if not self._idle:
+            return
+        failure = self._failure
+        offered = not self.calibrate_row.isHidden()
+        self.set_idle()
+        # The waiting state is redrawn; that the last reading failed stays.
+        if failure is not None:
+            self._say_failure(failure)
+            self.calibrate_row.setVisible(offered)
 
     def set_idle(self):
         self._idle = True
@@ -497,7 +516,7 @@ class RelicPanel(QWidget):
         if open_:
             todo = str(shown(open_[0].todo))
             self.idle_label.setText(t("Not ready  ·  {todo}",
-                                      todo=todo[:1].upper() + todo[1:]))
+                                      todo=capitals(todo[:1]) + todo[1:]))
         else:
             key = str(self.cfg.get("hotkey.key", "") or "").strip()
             self.idle_label.setText(
@@ -509,6 +528,8 @@ class RelicPanel(QWidget):
         self.subtitle.setVisible(True)
         self.verdict_banner.setVisible(False)
         self.failure_label.setVisible(False)
+        self.failure_note.setVisible(False)
+        self._failure = None
         for card in self.cards:
             card.setVisible(False)
         self._set_pick_row_visible(False)
@@ -922,22 +943,30 @@ class RelicPanel(QWidget):
         self.verdict_banner.setVisible(True)
         self.subtitle.setVisible(False)
 
-    def show_failure(self, message: str):
+    def show_failure(self, message: str, logged: str | None = None):
+        """Say that a reading failed, and why. The waiting state stays as it
+        was. A result that was on show goes: it belongs to the screen before,
+        and under the banner it would read as this one's."""
         self._drop_lookup()
-        self._idle = False
-        self.briefing.setVisible(False)
+        if not self._idle:
+            for card in self.cards:
+                card.setVisible(False)
+            self._set_pick_row_visible(False)
+            self.kept_label.setVisible(False)
+        self._failure = message
+        self._say_failure(message)
+        # `logged` is the reason without the words the page puts before it.
+        self.log_line.emit(f"capture failed: {logged or message}")
+
+    def _say_failure(self, message: str) -> None:
         hotkey = str(self.cfg.get("hotkey.key", "") or "").strip()
-        self.idle_label.setVisible(False)
-        self.setup_row.setVisible(False)
-        self.calibrate_row.setVisible(False)
-        self.kept_label.setVisible(False)
+        introduced = not self.subtitle.isHidden()
         self._show_verdict(t("RESCAN — {hotkey}", hotkey=hotkey) if hotkey
                            else t("RESCAN"),
                            theme.BAD, message)
-        for card in self.cards:
-            card.setVisible(False)
-        self._set_pick_row_visible(False)
-        self.log_line.emit(f"capture failed: {message}")
+        self.subtitle.setVisible(introduced)
+        self.failure_note.setText(shown(message))
+        self.failure_note.setVisible(True)
 
     def show_result(self, result: TriggerResult):
         self._drop_lookup()
@@ -946,6 +975,9 @@ class RelicPanel(QWidget):
         #: a later booking moves it.
         carry = same_screen(self._last_result, result)
         self._last_result = result
+        self._failure = None
+        self.failure_note.setVisible(False)
+        self.subtitle.setVisible(False)
         self.idle_label.setVisible(False)
         self.setup_row.setVisible(False)
         self.calibrate_row.setVisible(False)
@@ -1085,9 +1117,14 @@ class RelicPanel(QWidget):
         worker.start()
 
     def _on_failed(self, message: str):
+        # First, so that nothing below can leave a button waiting.
+        logged = message
+        message = msg("The reading failed: {detail}",
+                      detail=getattr(self._worker, "readable", None) or message)
+        self.reading_over.emit(message)
         if self.overlay is not None:
             self.overlay.settle_now()
-        self.show_failure(message)
+        self.show_failure(message, logged)
         self._offer_calibration()
         if self.overlay is not None:
             self.overlay.hide()
@@ -1107,6 +1144,7 @@ class RelicPanel(QWidget):
         # replaces it on the page: it belongs to that reading.
         # The same screen read again is not a new choice: its tick is handed on
         # and nothing is booked until the end.
+        self.reading_over.emit(result.error)
         same = same_screen(self._last_result, result)
         carried = None
         if self.overlay is not None:

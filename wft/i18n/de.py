@@ -26,29 +26,18 @@ TEXTS: dict = {
     "{page} — under construction": "{page} — noch im Bau",
     "relic & inventory helper": "Helfer für Relikte und Inventar",
     '<b>Version {new} is available</b> (you have {current}). <a href="{page}">Release page</a> - how to install it: <b>{chapter}</b> in the guide ({guide}).':
-        '<b>Version {new} ist da</b> (du hast {current}). <a href="{page}">Release-Seite</a> - so installierst du sie: <b>{chapter}</b> in der Anleitung ({guide}).',
+        '<b>Version {new} ist da</b> (du hast {current}). <a href="{page}">Download-Seite</a> - so installierst du sie: <b>{chapter}</b> in der Anleitung ({guide}).',
     "This is the portable download: take the file with <b>portable</b> in its name.":
         "Das hier ist der portable Download: Nimm die Datei mit <b>portable</b> im Namen.",
-    "No catalogue and no manifests — open Setup and press Download game data.":
-        "Kein Katalog und keine Spieldateien — öffne die Seite Einrichtung und drücke „Spieldaten herunterladen“.",
-    "Building the catalogue from {count} manifest(s) already on disk…":
-        "Katalog wird aus {count} vorhandenen Spieldatei(en) gebaut…",
-    "Could not build the catalogue: {message} — open Setup and press Download game data.":
-        "Der Katalog ließ sich nicht bauen: {message} — öffne die Seite Einrichtung und drücke „Spieldaten herunterladen“.",
-    "Catalogue built — {total} name(s) to match against. Vault status is not in it; Setup fetches that.":
-        "Katalog gebaut — {total} Namen zum Abgleichen. Der Tresor-Status fehlt darin; den holt die Einrichtung.",
     "{count} part(s)": "Teile: {count}",
     "{count} built": "gebaut: {count}",
     "{count} relic(s)": "Relikte: {count}",
     "{mastered} of {total} mastered": "{mastered} von {total} gemeistert",
     "inventory import from today": "Inventar-Import von heute",
-    "inventory import {days} day(s) old": "Inventar-Import {days} Tag(e) alt",
     "inventory never imported": "Inventar nie importiert",
     "mastery import from today": "Meisterschafts-Import von heute",
-    "mastery import {days} day(s) old": "Meisterschafts-Import {days} Tag(e) alt",
     "mastery import not recorded yet": "noch kein Meisterschafts-Import",
     "vault status from today": "Tresor-Status von heute",
-    "vault status {days} day(s) old": "Tresor-Status {days} Tag(e) alt",
     "vault status never fetched": "Tresor-Status nie geholt",
 
     # -- the reward screen --------------------------------------------------
@@ -151,6 +140,7 @@ TEXTS: dict = {
     "All required steps are done. Start a relic mission in Warframe and press {key} on the reward screen; the result appears on the Rewards page.":
         "Alle nötigen Schritte sind erledigt. Starte in Warframe eine Relikt-Mission und drücke {key} auf dem Belohnungsbildschirm; das Ergebnis erscheint auf der Seite Belohnungen.",
     "today": "heute",
+    "yesterday": "gestern",
     "Game data is loaded (last updated {stamp}, {age}).":
         "Die Spieldaten sind geladen (zuletzt aktualisiert {stamp}, {age}).",
     "That is older than {days} days; the button fetches what is new.":
@@ -163,8 +153,6 @@ TEXTS: dict = {
         "Der letzte Versuch ist fehlgeschlagen: {error}. Prüfe die Verbindung und drücke den Knopf noch einmal.",
     "The bundled parts load, and the system has what they borrow from it.":
         "Die mitgelieferten Teile lassen sich laden, und das System hat, was sie von ihm brauchen.",
-    'Something is missing: {detail}. "wf doctor" in a terminal lists every part.':
-        'Etwas fehlt: {detail}. „wf doctor“ im Terminal listet jedes Teil auf.',
     "The tool can read the keyboard, so it hears your hotkey while Warframe is in front.":
         "Das Programm kann die Tastatur lesen und hört deine Taste, auch wenn Warframe im Vordergrund ist.",
     'You are in the "input" group, but this login session started before that. Log out of the desktop and log in again, once. Nothing else is needed.':
@@ -175,8 +163,6 @@ TEXTS: dict = {
         "Das mitgelieferte Python-Paket evdev lädt nicht, deshalb kann das Programm keine Tasten lesen. Entpacke das Archiv neu und starte daraus ./install.sh.",
     "The Python package python-evdev is not installed, so the tool cannot read keys. ./install.sh installs it; so does the package manager (package name: python-evdev).":
         "Das Python-Paket python-evdev ist nicht installiert, deshalb kann das Programm keine Tasten lesen. ./install.sh installiert es, ebenso die Paketverwaltung (Paketname: python-evdev).",
-    'No keyboard device can be read, although the "input" group is active. Is a keyboard connected? "wf doctor" in a terminal lists what the tool sees.':
-        'Kein Tastaturgerät ist lesbar, obwohl die Gruppe „input“ aktiv ist. Ist eine Tastatur angeschlossen? „wf doctor“ im Terminal zeigt, was das Programm sieht.',
     "Copy": "Kopieren",
     "The hotkey is {key}. Press it on the reward screen while Warframe is in front. You can choose another key at any time.":
         "Die Taste ist {key}. Drücke sie auf dem Belohnungsbildschirm, während Warframe im Vordergrund ist. Du kannst jederzeit eine andere wählen.",
@@ -195,7 +181,6 @@ TEXTS: dict = {
         "Das Programm hat das Spiel-Log nicht am eingestellten Pfad (unten) gefunden. Warframe schreibt es beim Laufen, starte das Spiel also 1-mal. Ist das Spiel nicht über Steam installiert oder liegt es an einem ungewöhnlichen Ort, wähle die Datei selbst. Ohne sie geht es auch, die Namen sind dann weniger sicher.",
     "Not found": "Nicht gefunden",
     "Use this file": "Diese Datei nehmen",
-    "Choose file…": "Datei wählen…",
     "Could not save: {error}": "Speichern fehlgeschlagen: {error}",
     "Choose Warframe's EE.log": "EE.log von Warframe wählen",
     "Log files (*.log);;All files (*)": "Log-Dateien (*.log);;Alle Dateien (*)",
@@ -204,8 +189,6 @@ TEXTS: dict = {
     "Start Warframe to check that the tool finds its window. This is only a check, nothing is needed here.":
         "Starte Warframe, um zu prüfen, ob das Programm sein Fenster findet. Das ist nur eine Kontrolle, hier ist nichts zu tun.",
     "Not running": "Läuft nicht",
-    'There is no X display, so the game window cannot be looked for. Warframe runs through XWayland on a Wayland desktop; if this stays, "wf doctor" tells more.':
-        'Es gibt kein X-Display, deshalb lässt sich das Spielfenster nicht suchen. Auf einem Wayland-Desktop läuft Warframe über XWayland; bleibt das so, sagt „wf doctor“ mehr.',
     "No display": "Kein Display",
     "The game window could not be looked for: {detail}":
         "Das Spielfenster ließ sich nicht suchen: {detail}",
@@ -232,7 +215,6 @@ TEXTS: dict = {
     "Import again": "Neu importieren",
 
     # -- what readiness and its helpers find (Setup, `wf doctor` in English) --
-    "not importable ({hint}): {error}": "lässt sich nicht laden ({hint}): {error}",
     "not found ({hint})": "nicht gefunden ({hint})",
     "could not run tesseract --list-langs": "tesseract --list-langs lief nicht",
     "language data present": "Sprachdaten vorhanden",
@@ -253,7 +235,6 @@ TEXTS: dict = {
     "system libraries present": "Systembibliotheken vorhanden",
     "all parts present": "alle Teile vorhanden",
     "{name}: {text}": "{name}: {text}",
-    "see wf doctor": "siehe wf doctor",
     "part of this download: unpack the archive again":
         "Teil dieses Downloads: entpacke das Archiv neu",
     "package {package}": "Paket {package}",
@@ -263,8 +244,8 @@ TEXTS: dict = {
     "not built yet - Setup -> Download game data":
         "noch nicht gebaut - Einrichtung -> Spieldaten herunterladen",
     "built, but no update time recorded": "gebaut, aber ohne Zeitpunkt",
-    "last update {stamp} ({days} days ago)":
-        "letzte Aktualisierung {stamp} (vor {days} Tag(en))",
+    "last update {stamp} ({age})":
+        "letzte Aktualisierung {stamp} ({age})",
     "{detail}, older than the {days}-day reminder":
         "{detail}, älter als die Erinnerung nach {days} Tagen",
     "python-evdev missing": "python-evdev fehlt",
@@ -283,22 +264,27 @@ TEXTS: dict = {
     "choose a hotkey": "wähle eine Taste",
     "{key} (not validated, python-evdev missing)":
         "{key} (ungeprüft, python-evdev fehlt)",
-    "{key} is not a known evdev key name": "{key} ist kein bekannter evdev-Tastenname",
     "choose the hotkey again": "wähle die Taste neu",
     "not found at {path}": "nicht gefunden unter {path}",
-    "found, last written {when} ({days:.0f} days ago)":
-        "gefunden, zuletzt geschrieben {when} (vor {days:.0f} Tag(en))",
+    "found, last written {when} ({age})":
+        "gefunden, zuletzt geschrieben {when} ({age})",
     "no DISPLAY, cannot look": "kein DISPLAY, Suche nicht möglich",
     "not found - game not running?": "nicht gefunden - läuft das Spiel nicht?",
     "nothing imported yet": "noch nichts importiert",
     "import your inventory": "importiere dein Inventar",
     "date unknown": "Datum unbekannt",
-    "{parts} parts, {items} built items, last import {when}":
-        "{parts} Teile, {items} gebaute Gegenstände, letzter Import {when}",
+    '{parts} parts and {items} built items read from a recording, last import {when}':
+        'Aus einer Aufnahme gelesen: {parts} Teile und {items} gebaute Gegenstände, letzter Import {when}',
     'KDE holds notifications back while a fullscreen window has focus, so the recommendation does not appear while the game is in front. To change that: System Settings > Notifications, Do Not Disturb mode, Enable automatically: untick "While a fullscreen application is focused".':
         'KDE hält Benachrichtigungen zurück, solange ein Vollbildfenster den Fokus hat, deshalb erscheint die Empfehlung nicht, während das Spiel vorne ist. So änderst du das: Systemeinstellungen > Benachrichtigungen, Modus „Nicht stören“, automatisch aktivieren: den Haken bei Vollbildanwendungen entfernen.',
     "English": "Englisch",
     "German": "Deutsch",
+    "French": "Französisch",
+    "Spanish": "Spanisch",
+    "Italian": "Italienisch",
+    "Portuguese": "Portugiesisch",
+    "Polish": "Polnisch",
+    "Turkish": "Türkisch",
     "The {language} names of the game are not downloaded yet; update the game data":
         "Die Spielnamen auf {language} sind noch nicht heruntergeladen; aktualisiere die Spieldaten",
     "Tesseract's {language} data is missing ({hint})":
@@ -309,8 +295,6 @@ TEXTS: dict = {
     "click to show": "zum Anzeigen klicken",
 
     # -- the Rewards page ----------------------------------------------------
-    "Press the hotkey on a reward screen and this page comes forward with the four options ranked.":
-        "Drücke die Taste auf einem Belohnungsbildschirm, dann kommt diese Seite nach vorn und ordnet die 4 Möglichkeiten.",
     "Open Setup": "Einrichtung öffnen",
     "Best on your shelf": "Das Beste in deinem Vorrat",
     "Closest to finishing": "Fast vollständig",
@@ -366,13 +350,9 @@ TEXTS: dict = {
     "(not configured)": "(nicht eingestellt)",
     "(not set)": "(nicht gesetzt)",
     "checking…": "wird geprüft…",
-    "window class {window_class}   ·   hotkey {hotkey}":
-        "Fensterklasse {window_class}   ·   Taste {hotkey}",
     "Trigger test capture": "Testaufnahme auslösen",
     "Log": "Log",
     "found, {width}x{height}": "gefunden, {width}x{height}",
-    "not found — nothing matches {window_class}. List what is open with: wf windows":
-        "nicht gefunden — nichts passt zu {window_class}. Was offen ist, zeigt: wf windows",
     "the log names relics this database does not know — run an update":
         "das Log nennt Relikte, die diese Datenbank nicht kennt — aktualisiere die Spieldaten",
     "none in the log yet — matching falls back to every prime part, which still works but is less certain":
@@ -392,7 +372,6 @@ TEXTS: dict = {
     "built": "gebaut",
     "have {held} of {need}": "{held} von {need} da",
     "have {held}": "{held} da",
-    "This relic is not in the catalogue.": "Dieses Relikt steht nicht im Katalog.",
     "vaulted — no more of these will drop": "im Tresor — fällt nirgends mehr",
     "available — still drops": "verfügbar — fällt noch",
     "{count} held": "{count} im Besitz",
@@ -407,7 +386,6 @@ TEXTS: dict = {
     "(unresolved)": "(unbekannt)",
 
     # -- choosing the key ----------------------------------------------------
-    "Choose a key…": "Taste wählen…",
     "Test the key": "Taste testen",
     "Cancelled.": "Abgebrochen.",
     "Cancel": "Abbrechen",
@@ -532,8 +510,6 @@ TEXTS: dict = {
     "Reading...": "Wird gelesen...",
     "Could not read: {error}": "Lesen fehlgeschlagen: {error}",
     "(nothing)": "(nichts)",
-    "This picture may not be the game window":
-        "Dieses Bild ist vielleicht nicht das Spielfenster",
     "{problem}\n\nSave these regions anyway?":
         "{problem}\n\nDie Bereiche trotzdem speichern?",
     "Saved": "Gespeichert",
@@ -569,8 +545,6 @@ TEXTS: dict = {
         "Der Dienst hält seine Antwort 2 Minuten vor; wer öfter fragt, bekommt dieselbe.",
     "Chance: how likely one opening gives you a part you still need. At Radiant: the same chance if the relic were refined to Radiant. Refining raises the chance of the rare part and lowers the common ones, so it helps only when what you need is the rare part.":
         "Chance: wie wahrscheinlich 1 Öffnung ein Teil bringt, das dir noch fehlt. Bei Strahlend: dieselbe Chance, wäre das Relikt auf Strahlend verfeinert. Verfeinern hebt die Chance auf das seltene Teil und senkt die auf die gewöhnlichen, es hilft also nur, wenn dir das seltene fehlt.",
-    "No relic on the shelf drops anything missing. Import your relics under Import if that looks wrong.":
-        "Kein Relikt im Vorrat gibt etwas her, das dir fehlt. Sieht das falsch aus, importiere deine Relikte unter Import.",
     "Held": "Im Besitz",
     "Refinement": "Verfeinerung",
     "At Radiant": "Bei Strahlend",
@@ -587,7 +561,6 @@ TEXTS: dict = {
         "Klicke auf ein Relikt, um alles zu sehen, was es hergibt",
     "no sources.fissures_url is configured": "sources.fissures_url ist nicht eingestellt",
     "{host} answered {code}": "{host} antwortete mit {code}",
-    "could not reach {host}: {error}": "{host} nicht erreichbar: {error}",
     "{host} did not answer with JSON": "{host} hat nicht mit JSON geantwortet",
     "the fissure list came back empty": "die Liste der Risse kam leer zurück",
     "warframestat.us is behind - its board still lists a fissure that ended {minutes} minutes ago, so the fissures opened since are missing from it":
@@ -625,19 +598,16 @@ TEXTS: dict = {
     "Vault": "Tresor",
     "Relics held": "Relikte im Besitz",
     "available": "verfügbar",
-    "Every piece held, nothing built, and the mastery still owed. Building these is the shortest way to move the number at the top of the page.":
-        "Alle Teile da, nichts gebaut, und die Meisterschaft fehlt noch. Diese zu bauen ist der kürzeste Weg, die Zahl oben auf der Seite zu heben.",
     "Category": "Kategorie",
     "Pieces": "Teile",
     "Built it?": "Gebaut?",
-    "Built it": "Gebaut",
+    "Built it": "Habe gebaut",
     "Take the pieces off the shelf and put a copy in the arsenal.":
         "Zieht die Teile aus dem Vorrat ab und legt ein Exemplar ins Arsenal.",
     "Click a set to see its pieces, or a heading to reorder them":
         "Klicke auf ein Set, um seine Teile zu sehen, oder auf eine Überschrift zum Sortieren",
     "No pieces of this set are recorded, so there is nothing for the foundry to take.":
         "Von diesem Set sind keine Teile erfasst, die Schmiede hat also nichts zu nehmen.",
-    "{name} — built it?": "{name} — gebaut?",
     "The foundry takes these:\n\n{listing}\n\n{name} goes into the arsenal. Mastery comes later — a fresh build is rank 0 and the profile import notices when it reaches 30.":
         "Die Schmiede nimmt diese Teile:\n\n{listing}\n\n{name} kommt ins Arsenal. Die Meisterschaft kommt später — frisch gebaut ist Rang 0, und der Profil-Import merkt, wenn Rang 30 erreicht ist.",
 
@@ -737,8 +707,6 @@ TEXTS: dict = {
         "Die Position ließ sich nicht speichern: {error}",
     "Shown, locked at {where}": "Angezeigt, fixiert bei {where}",
     "Shown over the game.": "Über dem Spiel angezeigt.",
-    "Drawings over the game window. They only draw: mouse clicks go through to the game, and nothing is read from the game or sent to it.":
-        "Zeichnungen über dem Spielfenster. Sie zeichnen nur: Mausklicks gehen ans Spiel durch, und aus dem Spiel wird nichts gelesen oder an es gesendet.",
     "Rewards page": "Seite Belohnungen",
     "unavailable: {error}": "nicht verfügbar: {error}",
     "Log files: {folder} (one per week, the last {weeks} are kept)":
@@ -759,10 +727,6 @@ TEXTS: dict = {
         "Die X11-Fenster ließen sich nicht abfragen:\n{error}",
     "No viewable windows found.": "Keine sichtbaren Fenster gefunden.",
     "Not a key name": "Kein Tastenname",
-    "\"{key}\" is not a key name the tool knows (it wants evdev names such as F8, PAUSE or BACKSLASH). Use \"Choose a key…\" and press the key instead.":
-        "„{key}“ ist kein Tastenname, den das Programm kennt (erwartet werden evdev-Namen wie F8, PAUSE oder BACKSLASH). Nimm „Taste wählen…“ und drücke die Taste.",
-    "Written to {path}.\nThe hotkey and the window class are in use from now on; no restart is needed.":
-        "In {path} gespeichert.\nHotkey und Fensterklasse gelten ab sofort; ein Neustart ist nicht nötig.",
     "A piece your collection still needs": "Ein Teil, das deiner Sammlung noch fehlt",
     "Missing from a set you have not mastered yet, against a duplicate or a piece of a set you already mastered. Lines above this one weigh every reward, lines below it tell the two kinds apart as before.":
         "Fehlt in einem Set, das du noch nicht gemeistert hast, im Unterschied zu einem Duplikat oder einem Teil eines schon gemeisterten Sets. Zeilen darüber gewichten jede Belohnung, Zeilen darunter unterscheiden die beiden Arten wie bisher.",
@@ -818,8 +782,8 @@ TEXTS: dict = {
     "The trash was not available; the backup is at\n{path}":
         "Der Papierkorb war nicht verfügbar; die Sicherung liegt unter\n{path}",
     "Inventory deleted": "Inventar gelöscht",
-    "Deleted {parts} part(s), {items} item(s) and {relics} relic(s), and {imports} import(s) from the history.\n\n{where}\n\nThe tracker starts again now.":
-        "Gelöscht: Teile: {parts}, Gegenstände: {items}, Relikte: {relics}, Importe aus dem Verlauf: {imports}.\n\n{where}\n\nDas Programm startet jetzt neu.",
+    'Deleted {holdings}, and {imports} import(s) from the history.\n\n{where}\n\nThe tracker starts again now.':
+        'Gelöscht: {holdings}. Importe aus dem Verlauf: {imports}.\n\n{where}\n\nDas Programm startet jetzt neu.',
     "Update running": "Aktualisierung läuft",
     "The game data is being updated. Wait until it has finished, then delete.":
         "Die Spieldaten werden gerade aktualisiert. Warte, bis das fertig ist, und lösche dann.",
@@ -861,6 +825,7 @@ TEXTS: dict = {
     "Manifests unchanged ({count} in index) — nothing to download.":
         "Spieldateien unverändert ({count} im Verzeichnis) — nichts herunterzuladen.",
     "Automatic (from the game's log)": "Automatisch (aus dem Spiel-Log)",
+    "{language} (not tried on a real game)": "{language} (nicht an einem echten Spiel ausprobiert)",
     "Game language": "Spielsprache",
     "The game is set to": "Das Spiel steht auf",
     "This decides how the reward screen is read and how its rewards are named, not the language of the tracker's own texts. It applies to the next reading. The names of another language come with the next game data update.":
@@ -868,6 +833,8 @@ TEXTS: dict = {
     "Interface language": "Oberflächensprache",
     "The tracker is in": "Die Oberfläche ist auf",
     "Automatic (the system's language)": "Automatisch (Systemsprache)",
+    "{language} (translated by machine, not proofread)":
+        "{language} (maschinell übersetzt, nicht Korrektur gelesen)",
     "This decides the language of the tracker's own window, overlay and messages; the names of things in the game follow the game language below. It is read when the tracker starts.":
         "Davon hängt die Sprache von Fenster, Overlay und Meldungen ab; die Namen der Dinge im Spiel richten sich nach der Spielsprache darunter. Sie wird beim Programmstart gelesen.",
     "Restart now": "Jetzt neu starten",
@@ -894,16 +861,14 @@ TEXTS: dict = {
     "Look for a new version of the tool by itself, once a day":
         "Einmal am Tag von selbst nach einer neuen Version des Programms sehen",
     "This asks GitHub, where the tool is published, for the number of the newest release - one request, nothing is sent about you, nothing is downloaded or installed. When there is a newer one, a notice with a link appears at the top of the window.":
-        "Dafür wird GitHub, wo das Programm veröffentlicht ist, nach der Nummer des neuesten Release gefragt - eine einzige Anfrage, über dich wird nichts gesendet, nichts wird heruntergeladen oder installiert. Gibt es eine neuere, erscheint oben im Fenster ein Hinweis mit Link.",
+        "Dafür wird GitHub, wo das Programm veröffentlicht ist, nach der Nummer der neuesten Version gefragt - eine einzige Anfrage, über dich wird nichts gesendet, nichts wird heruntergeladen oder installiert. Gibt es eine neuere, erscheint oben im Fenster ein Hinweis mit Link.",
     "Check for updates": "Nach Updates suchen",
     "Could not start a check.": "Die Suche ließ sich nicht starten.",
     "Version {version} is available (you have {current}). See the notice at the top of the window.":
         "Version {version} ist da (du hast {current}). Siehe den Hinweis oben im Fenster.",
     "You are up to date: {version}.": "Du bist auf dem neuesten Stand: {version}.",
     "Could not check: {message}.": "Suche fehlgeschlagen: {message}.",
-    "Game window class": "Fensterklasse des Spiels",
     "Detect...": "Erkennen...",
-    "evdev key name, e.g. F8": "evdev, z. B. F8",
     "{language} NAMES NOT UPDATED: {error}":
         "{language} NAMEN NICHT AKTUALISIERT: {error}",
     "Calibrate reward regions...": "Belohnungsbereiche kalibrieren...",
@@ -919,12 +884,10 @@ TEXTS: dict = {
     "Folder": "Ordner",
     "Choose folder...": "Ordner wählen...",
     "Open folder": "Ordner öffnen",
-    "Move pictures older than": "Verschiebe Bilder, die älter sind als",
     "never": "nie",
     " days": " Tage",
     "Applying vault status from DE's drop tables...":
         "Tresor-Status wird aus den Drop-Tabellen von DE übernommen...",
-    "to the trash": "in den Papierkorb",
     "One picture per reading, one folder per day, about 1.3 MB each at 4K. The pictures show the whole game window, so your squad's names are on them. Use them to look back at what was on the screen, or to measure the reading regions. Old day folders are moved to the trash when the program starts, but only those that hold nothing except these pictures.":
         "Ein Bild pro Lesung, ein Ordner pro Tag, bei 4K etwa 1,3 MB je Bild. Die Bilder zeigen das ganze Spielfenster, also auch die Namen deines Teams. Damit siehst du später nach, was auf dem Bildschirm stand, oder misst die Lesebereiche aus. Alte Tagesordner wandern beim Programmstart in den Papierkorb, aber nur solche, die nichts außer diesen Bildern enthalten.",
     "No folder chosen": "Kein Ordner gewählt",
@@ -943,9 +906,7 @@ TEXTS: dict = {
     "The tool updates it by itself once a day.":
         "Das Programm aktualisiert sie einmal am Tag von selbst.",
     "Last updated {stamp} — {age}.": "Zuletzt aktualisiert {stamp} — {age}.",
-    "Vault status refreshed today.": "Tresor-Status heute aktualisiert.",
-    "Vault status refreshed {days} days ago.":
-        "Tresor-Status vor {days} Tag(en) aktualisiert.",
+    "Vault status refreshed {age}.": "Tresor-Status {age} aktualisiert.",
     "No database built yet.": "Noch keine Datenbank gebaut.",
     "automatic": "automatisch",
     "button": "Knopf",
@@ -980,8 +941,6 @@ TEXTS: dict = {
     "No pictures yet. Import an inventory first — pictures are fetched for what you hold, not for the whole game.":
         "Noch keine Bilder. Importiere zuerst ein Inventar — Bilder werden für das geholt, was du hast, nicht für das ganze Spiel.",
     "Automatic fetching is off.": "Das Holen von selbst ist aus.",
-    "Next automatic run: at the next check, if pictures are missing, and after the next import":
-        "Nächster Lauf von selbst: bei der nächsten Prüfung, falls Bilder fehlen, und nach dem nächsten Import",
     "Next automatic run: after {time}, and after the next import":
         "Nächster Lauf von selbst: nach {time}, und nach dem nächsten Import",
     "Fetching pictures...": "Bilder werden geholt...",
@@ -1002,8 +961,6 @@ TEXTS: dict = {
     "Kept copy: {path}": "Gespeicherte Kopie: {path}",
     "Enter your account id to fetch automatically.":
         "Trage deine Account-ID ein, damit von selbst geholt wird.",
-    "Next automatic fetch: at the next check":
-        "Nächster Abruf von selbst: bei der nächsten Prüfung",
     "Next automatic fetch: after {time}": "Nächster Abruf von selbst: nach {time}",
     "{count} requests in the last 24 hours. Many requests in a short time have already made Warframe's server lock an address out of the game's login. Wait before fetching again.":
         "{count} Anfragen in den letzten 24 Stunden. Viele Anfragen in kurzer Zeit haben schon dazu geführt, dass der Warframe-Server eine Adresse vom Login des Spiels ausgesperrt hat. Warte, bevor du erneut abrufst.",
@@ -1011,6 +968,8 @@ TEXTS: dict = {
     "Enter a valid account id first (24 hex characters).":
         "Trage zuerst eine gültige Account-ID ein (24 Hexzeichen).",
     "Enter your account id first.": "Trage zuerst deine Account-ID ein.",
+    "That is not an account id: it has 24 characters, only the digits 0 to 9 and the letters a to f.":
+        "Das ist keine Account-ID: Sie hat 24 Zeichen, nur die Ziffern 0 bis 9 und die Buchstaben a bis f.",
     "Address copied. Open it in a browser, save what it shows as a file, then load that file here.":
         "Adresse kopiert. Öffne sie im Browser, speichere, was er zeigt, als Datei und lade diese Datei dann hier.",
     "The profile page you saved": "Die gespeicherte Profilseite",
@@ -1021,8 +980,6 @@ TEXTS: dict = {
     "{done} of {total} tracked items are marked as mastered.":
         "{done} von {total} erfassten Gegenständen sind als gemeistert markiert.",
     "Mastery from your Warframe profile": "Meisterschaft aus deinem Warframe-Profil",
-    "Marks everything this account has ever levelled to its rank cap, including items levelled and sold long ago. A scan cannot see those — nothing about them is on screen. Once your account id is in, the tool fetches your profile by itself, once a day.":
-        "Markiert alles, was dieser Account je auf Höchstrang gebracht hat, auch längst gelevelte und verkaufte Gegenstände. Ein Scan kann die nicht sehen — von ihnen steht nichts auf dem Bildschirm. Ist deine Account-ID eingetragen, holt das Programm dein Profil einmal am Tag von selbst.",
     "Account id — 24 hex characters": "ID, 24 Hexzeichen",
     "Copy address": "Adresse kopieren",
     "Load saved profile...": "Gespeichertes Profil laden...",
@@ -1063,12 +1020,7 @@ TEXTS: dict = {
     "parts": "Teile",
     "relics": "Relikte",
     "rewards": "Belohnungen",
-    "parts_with_ducats": "Teile mit Dukaten",
-    "set_pieces": "Set-Teile",
-    "unresolved_rewards": "nicht zugeordnete Belohnungen",
     "textures": "Texturen",
-    "decoys": "Köder-Namen",
-    "local_names": "Namen in Spielsprache",
     "{count} component blueprints registered as aliases of their component":
         "{count} Komponenten-Blaupausen als Zweitname ihrer Komponente eingetragen",
     "{count} items built from a single blueprint got that blueprint registered as their one part":
@@ -1130,9 +1082,6 @@ TEXTS: dict = {
     "drop tables kept at {path} (page dated {date})":
         "Drop-Tabellen unter {path} gespeichert (Stand der Seite {date})",
     "drop tables kept at {path}": "Drop-Tabellen unter {path} gespeichert",
-    "page_relics_dropping": "Relikte, die laut Seite fallen",
-    "relic_names_known": "bekannte Reliktnamen",
-    "names_available": "verfügbare Namen",
     "the system's language, {why}": "die Sprache des Systems, {why}",
     "default, {why}": "Standard, {why}",
     "set in Settings": "in den Einstellungen gewählt",
@@ -1143,6 +1092,12 @@ TEXTS: dict = {
     "from the game log": "aus dem Log des Spiels",
     "ENGLISH": "ENGLISCHE",
     "GERMAN": "DEUTSCHE",
+    "FRENCH": "FRANZÖSISCHE",
+    "SPANISH": "SPANISCHE",
+    "ITALIAN": "ITALIENISCHE",
+    "PORTUGUESE": "PORTUGIESISCHE",
+    "POLISH": "POLNISCHE",
+    "TURKISH": "TÜRKISCHE",
     "no OCR backend: 'tesseract' is missing ({hint})":
         "kein OCR-Backend: 'tesseract' fehlt ({hint})",
     "no OCR backend: install 'tesseract' and 'tesseract-data-eng', optionally 'tesserocr' for the faster in-process API":
@@ -1174,16 +1129,16 @@ TEXTS: dict = {
         "{source} hat keinen Abschnitt XPInfo. Es kann ein anderer Warframe-Endpunkt sein, oder das Profil ist privat.",
     "The profile carries no levelling history.":
         "Das Profil enthält keinen Levelverlauf.",
-    "no release is published yet": "es ist noch kein Release veröffentlicht",
+    "no release is published yet": "es ist noch keine Version veröffentlicht",
     "version {version} is available": "Version {version} ist da",
     "up to date (latest release {version})":
-        "auf dem neuesten Stand (neuestes Release {version})",
+        "auf dem neuesten Stand (neueste Version {version})",
     "the answer is not JSON": "die Antwort ist kein JSON",
-    "the answer is not a release": "die Antwort ist kein Release",
+    "the answer is not a release": "die Antwort ist keine Version",
     "the release has no version number as its tag":
-        "das Release hat keine Versionsnummer als Tag",
+        "die Version hat keine Versionsnummer als Tag",
     "the release has no web address of this project":
-        "das Release hat keine Webadresse dieses Projekts",
+        "die Version hat keine Webadresse dieses Projekts",
     "unknown": "unbekannt",
     "Your parts, items, relics and mastery, with the import history and the dismissed readings. Settings, game data, prices and the riven history stay. A backup goes to the trash first, then the tracker starts again.":
         "Deine Teile, Gegenstände, Relikte und die Meisterschaft, dazu der Importverlauf und die verworfenen Lesungen. Einstellungen, Spieldaten, Preise und der Riven-Verlauf bleiben. Zuerst geht eine Sicherung in den Papierkorb, dann startet das Programm neu.",
@@ -1235,10 +1190,6 @@ TEXTS: dict = {
         "Keine Datei gewählt.",
     "Start scan":
         "Scan starten",
-    "No catalogue yet. Every tile would match nothing and the review would come back empty — open Setup and press Download game data first. It reuses what is already downloaded.":
-        "Noch kein Katalog. Keine Kachel würde zu etwas passen und die Prüfung bliebe leer — öffne zuerst die Seite Einrichtung und drücke „Spieldaten herunterladen“. Bereits Geladenes wird weiterverwendet.",
-    "There is nothing to match tiles against yet — build the catalogue first.":
-        "Es gibt noch nichts, womit Kacheln verglichen werden könnten — baue zuerst den Katalog.",
     "No recording has been applied yet — the inventory is empty or hand-entered.":
         "Noch keine Aufnahme übernommen — das Inventar ist leer oder von Hand eingetragen.",
     "Currently recorded from a recording: {parts} part(s) across {kinds} kind(s), {items} built item(s). Applying a new scan replaces these — a recording is a photo of the current state, not an addition to it.":
@@ -1263,8 +1214,6 @@ TEXTS: dict = {
         "schätze…",
     "Cancel scan":
         "Scan abbrechen",
-    "No catalogue yet":
-        "Noch kein Katalog",
     "There are no item names to match tiles against, so this scan would read every tile and recognise none of them.\n\nOpen Setup, press Download game data, then scan.":
         "Es gibt keine Gegenstandsnamen, mit denen Kacheln verglichen werden könnten; dieser Scan würde jede Kachel lesen und keine erkennen.\n\nÖffne die Seite Einrichtung, drücke „Spieldaten herunterladen“ und starte dann den Scan.",
     "This game language cannot be read yet":
@@ -1291,10 +1240,6 @@ TEXTS: dict = {
         "Der Scan ist fertig, aber die Vorbereitung der Prüfung ist fehlgeschlagen:\n\n{error}\n\nDer Scan selbst ist nicht verloren — nichts wurde geschrieben, und ein neuer Lauf nach der Behebung des Fehlers kostet sonst nichts.",
     "No grid found":
         "Kein Raster gefunden",
-    "Could not find a six-column inventory grid in this recording. Notes:\n{notes}":
-        "In dieser Aufnahme wurde kein Inventarraster mit 6 Spalten gefunden. Hinweise:\n{notes}",
-    "(none)":
-        "(keine)",
     "Needs review":
         "Zu prüfen",
     "Accepted":
@@ -1313,8 +1258,6 @@ TEXTS: dict = {
         "Nächste Frage  (Eingabetaste)",
     "Finish review":
         "Prüfung abschließen",
-    "The catalogue is empty, so no tile could match anything — open Setup, press Download game data, and scan again.":
-        "Der Katalog ist leer, deshalb konnte keine Kachel zu etwas passen — öffne die Seite Einrichtung, drücke „Spieldaten herunterladen“ und scanne erneut.",
     "No tile in the recording could be read. Check that the capture shows the inventory screen and that the names are legible in it.":
         "Keine Kachel der Aufnahme konnte gelesen werden. Prüfe, ob die Aufnahme den Inventarbildschirm zeigt und die Namen darin lesbar sind.",
     "Nothing was recognised. {reason}":
@@ -1327,10 +1270,6 @@ TEXTS: dict = {
         "Offene Fragen: {left}  ·  angezeigte Zeilen: {rows}",
     "Every question answered  ·  {rows} row(s) shown":
         "Alle Fragen beantwortet  ·  angezeigte Zeilen: {rows}",
-    "The whole inventory was recorded":
-        "Das ganze Inventar wurde aufgenommen",
-    "This import shows the tab {tab}, which lists your whole inventory. The tool does not track most of what is on it, and the review will ask you many questions. Better record one tab at a time: the first step on this page lists them.":
-        "Dieser Import zeigt den Reiter {tab}, der dein ganzes Inventar auflistet. Das meiste darin erfasst das Programm nicht, und in der Prüfung kommen viele Rückfragen. Nimm besser je Reiter eine Aufnahme auf: Der erste Schritt auf dieser Seite nennt die Reiter.",
     "Choose again":
         "Neu auswählen",
     "Review anyway":
@@ -1480,8 +1419,6 @@ TEXTS: dict = {
         "Meisterschaft",
     "Item, e.g. Rhino Prime":
         "Gegenstand, z. B. Rhino Prime",
-    "Clear":
-        "Zurücksetzen",
     "Mastery is kept when an item is sold, so an import can set this but never take it back. Anything levelled and sold before the first scan has to be entered here.":
         "Meisterschaft bleibt, wenn ein Gegenstand verkauft wird; ein Import kann sie deshalb setzen, aber nie zurücknehmen. Alles, was vor dem ersten Scan gelevelt und verkauft wurde, musst du hier eintragen.",
     "Mastery for items you levelled and sold is imported from your Warframe profile — on the Import page.":
@@ -1504,25 +1441,21 @@ TEXTS: dict = {
         "Sicherung (*.json);;Alle Dateien (*)",
     "Could not write it: {error}":
         "Konnte nicht geschrieben werden: {error}",
-    "Saved {parts} part(s), {items} item(s), {relics} relic(s) and {dismissed} dismissed reading(s) to {path}.":
-        "Gespeichert nach {path}. Teile: {parts}, Gegenstände: {items}, Relikte: {relics}, verworfene Lesungen: {dismissed}.",
+    'Saved {holdings} and {dismissed} dismissed reading(s) to {path}.':
+        'Gespeichert nach {path}. {holdings}. Verworfene Lesungen: {dismissed}.',
     "A backup written by this tool":
         "Eine von diesem Programm geschriebene Sicherung",
     "at an unknown time":
         "zu unbekannter Zeit",
-    "Replace what is recorded?":
-        "Das Erfasste ersetzen?",
-    "Recorded now: {parts} part(s), {items} item(s), {relics} relic(s).":
-        "Jetzt erfasst: Teile: {parts}, Gegenstände: {items}, Relikte: {relics}.",
-    "In the backup: {parts} part(s), {items} item(s), {relics} relic(s), written {time}.":
-        "In der Sicherung: Teile: {parts}, Gegenstände: {items}, Relikte: {relics}, geschrieben: {time}.",
-    "Restoring replaces what is recorded. Mastery cannot be re-scanned, so save a backup first if you are unsure.":
-        "Beim Wiederherstellen wird das Erfasste ersetzt. Meisterschaft lässt sich nicht neu einlesen, speichere also zuerst eine Sicherung, wenn du unsicher bist.",
+    'Recorded now: {holdings}.':
+        'Jetzt erfasst: {holdings}.',
+    'In the backup: {holdings}, written {time}.':
+        'In der Sicherung: {holdings}, geschrieben: {time}.',
     "Nothing was restored. {reason}":
         "Nichts wurde wiederhergestellt. {reason}",
-    "Restored {parts} part(s), {items} item(s), {relics} relic(s) and {dismissed} dismissed reading(s).":
-        "Wiederhergestellt: Teile: {parts}, Gegenstände: {items}, Relikte: {relics}, verworfene Lesungen: {dismissed}.",
-    "Type an item name first.":
+    'Restored {holdings} and {dismissed} dismissed reading(s).':
+        'Wiederhergestellt: {holdings}. Verworfene Lesungen: {dismissed}.',
+    "Type the name of an item first.":
         "Gib zuerst den Namen eines Gegenstands ein.",
     "No item called {name}.":
         "Kein Gegenstand namens {name}.",
@@ -1538,14 +1471,6 @@ TEXTS: dict = {
         "gebauter Gegenstand",
     ("kind", "relic"):
         "Relikt",
-    ("source", "manual"):
-        "von Hand",
-    ("source", "video"):
-        "Video",
-    ("source", "pick"):
-        "Auswahl",
-    ("source", "test"):
-        "Test",
     "{name} is not counted: Forma, Kuva and the like are not inventory.":
         "{name} wird nicht gezählt: Forma, Kuva und Ähnliches gehören nicht zum Inventar.",
     "Did you mean: {names}?":
@@ -1560,14 +1485,12 @@ TEXTS: dict = {
         "{label}: gebaut x{count}",
     "On record: {label} ({kind}) — {held}. Save writes the number on the right, so use the arrow to add one.":
         "Erfasst: {label} ({kind}) — {held}. Speichern schreibt die Zahl rechts; mit dem Pfeil kommt also eines dazu.",
-    "Confirm":
-        "Bestätigen",
-    "Remove every part and item recorded with source {source}?":
-        "Alle Teile und Gegenstände mit der Herkunft {source} entfernen?",
+    'Remove everything listed as {where}?':
+        'Alles mit der Herkunft {where} entfernen?',
     "Removed":
         "Entfernt",
-    "Removed {parts} part record(s) and {items} item record(s).":
-        "Entfernte Teil-Einträge: {parts}, Gegenstands-Einträge: {items}.",
+    'Removed {holdings}.':
+        'Entfernt: {holdings}.',
     "Nothing recorded yet.":
         "Noch nichts erfasst.",
     "read from a recording":
@@ -1618,12 +1541,10 @@ TEXTS: dict = {
         "(zurückgenommen)",
     "{tiles} tile(s) read, {questions} needed review. From {source}.":
         "Gelesene Kacheln: {tiles}, davon zu prüfen: {questions}. Quelle: {source}.",
-    "Already taken back.":
-        "Schon zurückgenommen.",
+    "Already taken back. The table still shows what the import wrote.":
+        "Schon zurückgenommen. Die Tabelle zeigt weiter, was der Import geschrieben hatte.",
     "Take import #{id} back?":
         "Import #{id} zurücknehmen?",
-    "Every number this import wrote goes back to what stood there before it — {changed} of {rows} rows actually changed.\n\nAnything altered since, by hand or by a later import, is left alone.":
-        "Jede Zahl, die dieser Import geschrieben hat, geht auf den Stand davor zurück — tatsächlich geändert haben sich {changed} von {rows} Zeilen.\n\nWas seitdem von Hand oder durch einen späteren Import geändert wurde, bleibt unberührt.",
     "Import taken back":
         "Import zurückgenommen",
     "read as \"{reading}\"":
@@ -1798,8 +1719,6 @@ TEXTS: dict = {
         "Das Set ist gebaut, und gebaute Gegenstände werden nicht gehandelt, deshalb wird nichts zurückgehalten. Meisterschaft bringt das Leveln des gebauten Exemplars.",
     "Its set is mastered, so nothing is kept back. Check you will not want to build one for its own sake.":
         "Das Set ist gemeistert, deshalb wird nichts zurückgehalten. Prüfe, ob du nicht doch eines für dich selbst bauen willst.",
-    "Every piece held, nothing built, and the mastery already banked. Building these earns no points, so the pieces are worth more at the kiosk than in the foundry — and the whole set is worth more to another player than to the kiosk.":
-        "Alle Teile da, nichts gebaut und die Meisterschaft schon gutgeschrieben. Der Bau bringt keine Punkte, deshalb sind die Teile am Kiosk mehr wert als in der Schmiede — und das ganze Set ist einem anderen Spieler mehr wert als dem Kiosk.",
     "No mastered set is sitting complete on the shelf.":
         "Kein gemeistertes Set liegt vollständig im Vorrat.",
     "Click a set to see it, a heading to reorder, or the last column once it has left the shelf":
@@ -1810,26 +1729,18 @@ TEXTS: dict = {
         "Fertige Gegenstände, die du mehrfach hast. Ob eines übrig ist, hängt davon ab, was es sonst noch verbraucht; das steht in der rechten Spalte.",
     "Click an item to see it, a heading to reorder, or the last column once one has left the shelf":
         "Klicke auf einen Gegenstand, um ihn zu sehen, auf eine Überschrift zum Sortieren oder auf die letzte Spalte, sobald eines weg ist",
-    "The {count} its recipe asks for stay on the shelf.":
-        "Die {count}, die das Rezept braucht, bleiben im Vorrat.",
     "Nothing is kept back: its set is already built, and a built item is not traded. Building another would earn no mastery.":
         "Nichts wird zurückgehalten: Das Set ist schon gebaut, und gebaute Gegenstände werden nicht gehandelt. Ein weiterer Bau brächte keine Meisterschaft.",
     "Nothing is kept back: its set is already mastered, so the recipe has no further claim. Building one again would mean farming the pieces afresh.":
         "Nichts wird zurückgehalten: Das Set ist schon gemeistert, das Rezept hat keinen Anspruch mehr. Für einen neuen Bau müsstest du die Teile neu farmen.",
     "Nothing is kept back — this is the whole holding.":
         "Nichts wird zurückgehalten — das ist der ganze Bestand.",
-    "{count} spare for {ducats} ducats. {fate}":
-        "{count} übrig für {ducats} Dukaten. {fate}",
     "It’s gone":
         "Ist weg",
     "Gone?":
         "Weg?",
-    "{name} — gone?":
-        "{name} — weg?",
     "Careful: {names} is built out of this. Selling one may cost you that set.":
         "Vorsicht: {names} wird daraus gebaut. Verkaufst du eines, kann dir das Set fehlen.",
-    "{name} — one gone?":
-        "{name} — eines weg?",
     "Mastery is kept.":
         "Die Meisterschaft bleibt.",
     "No pieces of this set are recorded, so there is nothing to take off the shelf.":
@@ -1868,8 +1779,6 @@ TEXTS: dict = {
         "Relikte suchen, z. B. Axi H3...",
     "Select a relic to see what it drops and whether it is vaulted.":
         "Wähle ein Relikt, um zu sehen, was es hergibt und ob es im Tresor ist.",
-    "No relics recorded yet.":
-        "Noch keine Relikte erfasst.",
     "(vaulted)":
         "(im Tresor)",
     "({count} different relics share this name)":
@@ -2024,8 +1933,6 @@ TEXTS: dict = {
         "Klicke auf einen Gegenstand, um sein Set zu sehen, auf eine Überschrift zum Sortieren oder auf die letzte Spalte, um es zu buchen",
     "{price}p · {age}":
         "{price}p · {age}",
-    "1 of the {count} spare. What its set still needs stays on the shelf.":
-        "1 der {count} übrigen. Was das Set noch braucht, bleibt im Vorrat.",
     "Could not write {path}: {error}":
         "{path} konnte nicht geschrieben werden: {error}",
     "Save the list as CSV":
@@ -2108,8 +2015,6 @@ TEXTS: dict = {
         "warframe.market wird gefragt… {done} von {total}",
     "No refresh for {age}.":
         "{age} lang kein Aktualisieren.",
-    "The lookup failed: {kind}: {error}":
-        "Die Abfrage ist gescheitert: {kind}: {error}",
     "warframe.market has not been asked yet.":
         "warframe.market wurde noch nicht gefragt.",
     "Prices from warframe.market, checked {dates}.":
@@ -2122,8 +2027,6 @@ TEXTS: dict = {
         "warframe.market hat die Anfrage abgelehnt ({code}).",
     "warframe.market answered {code}":
         "warframe.market antwortete mit {code}",
-    "could not reach warframe.market: {error}":
-        "warframe.market nicht erreichbar: {error}",
     "warframe.market sent something that is not JSON":
         "warframe.market schickte etwas, das kein JSON ist",
     "the item list came back empty":
@@ -2162,9 +2065,258 @@ TEXTS: dict = {
         "braucht {n}x {item}",
     "{path} is not a folder of your own that only you can open":
         "{path} ist kein eigener Ordner, den nur du öffnen kannst",
+    # -- added with the fixes of the click-through of 1.7 -------------------
+    '{total} part(s) across {rows} kind(s)':
+        'Teile: {total}, verschiedene: {rows}',
+    '{total} built item(s) across {rows} kind(s)':
+        'Gebaute Gegenstände: {total}, verschiedene: {rows}',
+    '{total} relic(s) across {rows} kind(s)':
+        'Relikte: {total}, verschiedene: {rows}',
+    '{rows} item(s) marked as mastered':
+        'Als gemeistert markiert: {rows}',
+    '{total} relic(s) across {rows} kind(s) — {where}':
+        'Relikte: {total}, verschiedene: {rows} — {where}',
+    'the inventory has been deleted since':
+        'das Inventar wurde seitdem gelöscht',
+    'The reading failed: {detail}':
+        'Die Lesung ist fehlgeschlagen: {detail}',
+    '"Read the names" recognised no name in these regions.':
+        '„Namen lesen“ hat in diesen Bereichen keinen Namen erkannt.',
+    'Nothing was recognised':
+        'Nichts erkannt',
+    'No weapon matches the filter.':
+        'Keine Waffe passt zum Filter.',
+    'Warframe probably uses this key itself. A key the game leaves alone, such as a function key, is safer.':
+        'Diese Taste benutzt Warframe vermutlich selbst. Eine Taste, die das Spiel nicht belegt, etwa eine Funktionstaste, ist sicherer.',
+    # -- words for a first-time user --
+    'parts with ducats':
+        'Teile mit Dukatenwert',
+    'set pieces':
+        'Set-Teile',
+    'rewards not matched':
+        'nicht zugeordnete Belohnungen',
+    'look-alike names':
+        'Verwechslungsnamen',
+    "names in the game's language":
+        'Namen in der Spielsprache',
+    'relics the page lists as dropping':
+        'Relikte, die laut der Seite droppen',
+    'relic names known':
+        'bekannte Reliktnamen',
+    'names available':
+        'erhältliche Namen',
+    'could not reach {host}; check your internet connection':
+        '{host} ist nicht erreichbar; prüfe deine Internetverbindung',
+    'could not reach the server; check your internet connection':
+        'der Server ist nicht erreichbar; prüfe deine Internetverbindung',
+    'something went wrong inside the tracker; the log file says more':
+        'im Programm ist etwas schiefgegangen; Näheres steht in der Logdatei',
+    'create a report: Settings, tab Rewards':
+        'erstelle einen Bericht: Einstellungen, Reiter Belohnungen',
+    '{key} is not a known key name':
+        '{key} ist kein bekannter Tastenname',
+    'does not load ({hint})':
+        'lädt nicht ({hint})',
+    'Building the item list from {count} downloaded file(s)…':
+        'Die Gegenstandsliste wird aus {count} heruntergeladenen Datei(en) gebaut…',
+    'Item list built — {total} name(s) to match against. Vault status is not in it; Setup fetches that.':
+        'Gegenstandsliste fertig — {total} Name(n) zum Abgleichen. Der Tresor-Status ist nicht dabei; den holt die Einrichtung.',
+    'No game data yet — open Setup and press Download game data.':
+        'Noch keine Spieldaten — öffne die Einrichtung und drücke „Spieldaten herunterladen“.',
+    'Could not build the item list: {message} — open Setup and press Download game data.':
+        'Die Gegenstandsliste ließ sich nicht bauen: {message} — öffne die Einrichtung und drücke „Spieldaten herunterladen“.',
+    'Remove these lines and use the measured values?':
+        'Diese Zeilen entfernen und die gemessenen Werte verwenden?',
+    'Wrong picture?':
+        'Falsches Bild?',
+    'The kiosk pays {ducats} ducats. You have {held} now and {after} afterwards. {fate}':
+        'Der Kiosk zahlt {ducats} Dukaten. Du hast jetzt {held}, danach {after}. {fate}',
+    'You have {held} now and {after} afterwards. Mastery is kept.':
+        'Du hast jetzt {held}, danach {after}. Die Meisterschaft bleibt.',
+    'Every piece held and the mastery already banked. Building these earns no points, so the pieces are worth more at the kiosk than in the foundry — and the whole set is worth more to another player than to the kiosk.':
+        'Alle Teile da und die Meisterschaft schon gutgeschrieben. Der Bau bringt keine Punkte, deshalb sind die Teile am Kiosk mehr wert als in der Schmiede — und das ganze Set ist einem anderen Spieler mehr wert als dem Kiosk.',
+    'Marked as gone: {count} × {name}. You now have {after}.':
+        'Als weg eingetragen: {count} × {name}. Du hast jetzt {after}.',
+    'Marked as gone: 1 {name} set.':
+        'Als weg eingetragen: 1 Set {name}.',
+    'Mark as gone?':
+        'Als weg eintragen?',
+    'Mark 1 built {name} as gone?':
+        '1 gebautes {name} als weg eintragen?',
+    'Mark set as gone?':
+        'Set als weg eintragen?',
+    'Mark 1 {name} set as gone?':
+        '1 Set {name} als weg eintragen?',
+    'The first figure is the lowest asking price; "bid" is the highest offer of a buyer.':
+        'Die erste Zahl ist der niedrigste verlangte Preis; „Gebot“ ist das höchste Angebot eines Käufers.',
+    'No open fissure matches the buttons above.':
+        'Kein offener Riss passt zu den Knöpfen darüber.',
+    'No relic of yours is of the era you picked.':
+        'Keins deiner Relikte gehört zur gewählten Ära.',
+    'No relics are recorded yet. Record your relics on the Import page, or add them under Collection → Add and correct.':
+        'Noch sind keine Relikte erfasst. Erfasse sie auf der Seite Import oder füge sie unter Sammlung → Hinzufügen und korrigieren ein.',
+    'None of your relics drops a part you are missing.':
+        'Keins deiner Relikte lässt ein Teil fallen, das dir fehlt.',
+    'The letter and the number after a part: how rare it is in this relic, and the chance to get it from one opening.':
+        'Buchstabe und Zahl hinter einem Teil: wie selten es in diesem Relikt ist und wie groß die Chance ist, es bei einem Öffnen zu bekommen.',
+    'No game data yet. Every tile would match nothing and the review would come back empty — open Setup and press Download game data first. It reuses what is already downloaded.':
+        'Noch keine Spieldaten. Keine Kachel würde passen und die Prüfung bliebe leer — öffne zuerst die Einrichtung und drücke „Spieldaten herunterladen“. Schon Heruntergeladenes wird wiederverwendet.',
+    'Whole inventory recorded':
+        'Ganzes Inventar aufgenommen',
+    'This import shows the tab {tab}, which lists your whole inventory. The tool does not track most of what is on it, and the review will ask you many questions. Better record one tab at a time: the first step on this page lists them.\n\nReview it anyway?':
+        'Dieser Import zeigt den Reiter {tab}, der dein ganzes Inventar auflistet. Das meiste darin erfasst das Programm nicht, und in der Prüfung kommen viele Rückfragen. Nimm besser je Reiter eine Aufnahme auf: Der erste Schritt auf dieser Seite nennt die Reiter.\n\nTrotzdem prüfen?',
+    'Discard the scan?':
+        'Scan verwerfen?',
+    'There is nothing to match tiles against yet — open Setup and press Download game data first.':
+        'Es gibt noch nichts, womit Kacheln abgeglichen werden können — öffne zuerst die Einrichtung und drücke „Spieldaten herunterladen“.',
+    'No game data yet':
+        'Noch keine Spieldaten',
+    'There is no game data yet, so no tile could match anything — open Setup, press Download game data, and scan again.':
+        'Es gibt noch keine Spieldaten, deshalb konnte keine Kachel passen — öffne die Einrichtung, drücke „Spieldaten herunterladen“ und scanne erneut.',
+    'No inventory was found in this recording. Record one tab of the inventory per recording or screenshot, as the guide says under "Record your inventory".':
+        'In dieser Aufnahme wurde kein Inventar gefunden. Nimm je Aufnahme oder Bildschirmfoto einen Reiter des Inventars auf, wie in der Anleitung unter „Dein Inventar erfassen“ beschrieben.',
+    'Continue without them?':
+        'Ohne sie weitermachen?',
+    'Mark as not mastered':
+        'Als nicht gemeistert',
+    'Restore this backup?':
+        'Sicherung einspielen?',
+    'Replace what is recorded with the backup?':
+        'Den erfassten Bestand durch die Sicherung ersetzen?',
+    '{label}: removed':
+        '{label}: entfernt',
+    'Remove this source?':
+        'Quelle entfernen?',
+    'Mastery cannot be re-scanned, so save a backup first if you are unsure.':
+        'Die Meisterschaft lässt sich nicht neu einscannen, speichere also vorher eine Sicherung, wenn du unsicher bist.',
+    'No relics yet. Use the Import page.':
+        'Noch keine Relikte. Nutze die Seite Import.',
+    'No game data yet. Open Setup.':
+        'Noch keine Spieldaten. Öffne die Einrichtung.',
+    'Drawings over the game window. Mouse clicks go through them to the game, and nothing is sent to it. While the reward overlay is up, the tool looks at the heading of the reward screen to know when to take it away, and at your left clicks if it counts your pick.':
+        'Zeichnungen über dem Spielfenster. Mausklicks gehen durch sie ins Spiel, und an das Spiel wird nichts gesendet. Solange das Belohnungs-Overlay steht, sieht das Programm auf die Überschrift des Belohnungsbildschirms, um zu wissen, wann es das Overlay wegnimmt, und auf deine Linksklicks, falls es deine Wahl mitzählt.',
+    "All back to the theme's colours":
+        'Alle auf die Farben des Designs',
+    "Back to the theme's colour":
+        'Farbe des Designs',
+    'No piece matches the filter and the buttons above.':
+        'Kein Teil passt zum Filter und zu den Knöpfen darüber.',
+    'Every piece held and the mastery still owed. Building these is the shortest way to move the number at the top of the page.':
+        'Alle Teile da, und die Meisterschaft fehlt noch. Diese zu bauen ist der kürzeste Weg, die Zahl oben auf der Seite zu heben.',
+    'Marked as built: 1 {name}. The parts it took came off your inventory.':
+        'Als gebaut eingetragen: 1 {name}. Die verbauten Teile sind von deinem Inventar abgezogen.',
+    'Mark as built?':
+        'Als gebaut eintragen?',
+    'Mark 1 {name} as built?':
+        '1 {name} als gebaut eintragen?',
+    'game window name {window_class}   ·   hotkey {hotkey}':
+        'Fenstername des Spiels {window_class}   ·   Hotkey {hotkey}',
+    'not found — nothing matches {window_class}. "Detect..." (Settings, tab Capture) lists what is open.':
+        'nicht gefunden — nichts passt zu {window_class}. Was offen ist, zeigt „Erkennen...“ (Einstellungen, Reiter Aufnahme).',
+    'Press the hotkey on a reward screen and the tool switches to this page, with the four options ranked. Its window does not come to the front by itself.':
+        'Drücke die Taste auf einem Belohnungsbildschirm, dann wechselt das Programm auf diese Seite und ordnet die 4 Möglichkeiten. Sein Fenster kommt nicht von selbst nach vorn.',
+    'Key name, e.g. F8':
+        'Tastenname, z. B. F8',
+    'Game window name':
+        'Fenstername des Spiels',
+    'Move pictures to the trash after':
+        'Bilder in den Papierkorb nach',
+    'No window name':
+        'Kein Fenstername',
+    'Written to {path}.\nThe hotkey and the window name are in use from now on; no restart is needed.':
+        'Nach {path} geschrieben.\nHotkey und Fenstername gelten ab sofort; ein Neustart ist nicht nötig.',
+    '"{key}" is not a key name the tool knows (it wants names such as F8, PAUSE or BACKSLASH). Use "Choose a key..." and press the key instead.':
+        '„{key}“ ist kein Tastenname, den das Programm kennt (erwartet werden Namen wie F8, PAUSE oder BACKSLASH). Nimm „Taste wählen...“ und drücke die Taste.',
+    'Game window name is empty, so nothing was saved. It is the name the desktop knows the game\'s window by, and without it no screen can be read. With Warframe running, "Detect..." lists the open windows: double-click the game\'s.':
+        'Der Fenstername des Spiels ist leer, deshalb wurde nichts gespeichert. Unter diesem Namen kennt der Desktop das Spielfenster, und ohne ihn lässt sich kein Bildschirm lesen. Läuft Warframe, listet „Erkennen...“ die offenen Fenster: Doppelklicke das des Spiels.',
+    'Delete your inventory now?':
+        'Dein Inventar jetzt löschen?',
+    'Delete everything now?':
+        'Jetzt alles löschen?',
+    'Restart now?':
+        'Jetzt neu starten?',
+    'Something is missing: {detail}. "Create report" (Settings, tab Rewards) lists every part.':
+        'Etwas fehlt: {detail}. „Bericht erstellen“ (Einstellungen, Reiter Belohnungen) listet jedes Teil auf.',
+    'Choose file...':
+        'Datei wählen...',
+    'There is no X display, so the game window cannot be looked for. Warframe runs through XWayland on a Wayland desktop; if this stays, "Create report" (Settings, tab Rewards) tells more.':
+        'Es gibt kein X-Display, deshalb lässt sich das Spielfenster nicht suchen. Auf einem Wayland-Desktop läuft Warframe über XWayland; bleibt das so, sagt „Bericht erstellen“ (Einstellungen, Reiter Belohnungen) mehr.',
+    'No keyboard device can be read, although the "input" group is active. Is a keyboard connected? "Create report" (Settings, tab Rewards) lists what the tool sees.':
+        'Kein Tastaturgerät ist lesbar, obwohl die Gruppe „input“ aktiv ist. Ist eine Tastatur angeschlossen? „Bericht erstellen“ (Einstellungen, Reiter Belohnungen) zeigt, was das Programm sieht.',
+    'The message and the web page are written in English, because other players read them.':
+        'Die Nachricht und die Webseite sind auf Englisch, weil andere Spieler sie lesen.',
+    'Booked: 1 × {name}. You now have {count}.':
+        'Eingetragen: 1 × {name}. Du hast jetzt {count}.',
+    'Undone. You have {count} × {name} again.':
+        'Rückgängig gemacht. Du hast wieder {count} × {name}.',
+    'You are not missing a part of any Prime set.':
+        'Dir fehlt kein Teil eines Prime-Sets.',
+    'No spare Prime part: every part you hold is still needed by a set of yours.':
+        'Kein Prime-Teil übrig: Jedes deiner Teile braucht noch eins deiner Sets.',
+    'Nothing was undone: the number of {name} has changed since.':
+        'Nichts rückgängig gemacht: Die Anzahl von {name} hat sich inzwischen geändert.',
+    'You have {held} now and {after} afterwards.':
+        'Du hast jetzt {held}, danach {after}.',
+    'Mark 1 {name} as gone?':
+        '1 {name} als weg eintragen?',
+    'Adds 1 of this part to your stock; Undo above takes it back.':
+        'Fügt deinem Bestand 1 dieses Teils hinzu; „Rückgängig“ oben nimmt es zurück.',
+    'Undo':
+        'Rückgängig',
+    'Takes this one booking back':
+        'Nimmt diese eine Buchung zurück',
+    'Nothing to show yet: the game data is not downloaded. Open Setup (bottom left) and press Download game data.':
+        'Noch nichts zu zeigen: Die Spieldaten sind nicht heruntergeladen. Öffne die Einrichtung (unten links) und drücke „Spieldaten herunterladen“.',
+    'Nothing to show yet: no inventory is recorded. Record it on the Import page, or add items by hand under Collection → Add and correct.':
+        'Noch nichts zu zeigen: Es ist kein Inventar erfasst. Erfasse es auf der Seite Import oder trage Dinge von Hand unter Sammlung → Hinzufügen und korrigieren ein.',
+    'Take import back?':
+        'Import zurücknehmen?',
+    'Choose a key...':
+        'Taste wählen...',
+    'The lookup failed: {error}':
+        'Die Abfrage ist fehlgeschlagen: {error}',
+    'Next automatic run: within {minutes} minutes if pictures are missing, and after the next import':
+        'Nächster automatischer Lauf: innerhalb von {minutes} Minuten, falls Bilder fehlen, und nach dem nächsten Import',
+    'Marks everything this account has ever levelled to its rank cap, including items levelled and sold long ago. A scan cannot see those — nothing about them is on screen. With your account id in and the switch below on, the tool fetches your profile by itself, once a day.':
+        'Markiert alles, was dieser Account je auf Höchstrang gebracht hat, auch längst gelevelte und verkaufte Gegenstände. Ein Scan kann die nicht sehen — von ihnen steht nichts auf dem Bildschirm. Steht deine Konto-ID drin und ist der Schalter darunter an, holt das Programm dein Profil von selbst, einmal am Tag.',
+    'Next automatic fetch: within {minutes} minutes':
+        'Nächster automatischer Abruf: innerhalb von {minutes} Minuten',
+    'This relic is not in the game data.':
+        'Dieses Relikt steht nicht in den Spieldaten.',
+    ('riven', 'Rifle'):
+        'Gewehr',
+    ('riven', 'Shotgun'):
+        'Schrotgewehr',
+    ('riven', 'Pistol'):
+        'Pistole',
+    ('riven', 'Melee'):
+        'Nahkampf',
+    ('riven', 'Archgun'):
+        'Archgewehr',
+    ('riven', 'Companion Weapon'):
+        'Begleiterwaffe',
+    ('mission', 'Capture'):
+        'Gefangennahme',
+    ('mission', 'Extermination'):
+        'Auslöschung',
 }
 
 PLURALS: dict = {
+    ("{n} row(s) will be put back as they were.",
+     "{n} row(s) will be put back as they were."):
+        ("{n} Zeile wird wiederhergestellt.", "{n} Zeilen werden wiederhergestellt."),
+    ("{n} row(s) will be left alone: changed since this import.",
+     "{n} row(s) will be left alone: changed since this import."):
+        ("{n} Zeile bleibt, wie sie ist: seit diesem Import geändert.",
+         "{n} Zeilen bleiben, wie sie sind: seit diesem Import geändert."),
+    ("{n} row(s) already stand as before this import.",
+     "{n} row(s) already stand as before this import."):
+        ("{n} Zeile steht schon wie vor diesem Import.",
+         "{n} Zeilen stehen schon wie vor diesem Import."),
+    ("{n} mastery mark(s) will be kept: another import recorded them too.",
+     "{n} mastery mark(s) will be kept: another import recorded them too."):
+        ("{n} Meisterschaftsmarke bleibt: Ein anderer Import hat sie auch erfasst.",
+         "{n} Meisterschaftsmarken bleiben: Ein anderer Import hat sie auch erfasst."),
     ("{n} day ago", "{n} days ago"): ("vor {n} Tag", "vor {n} Tagen"),
     ("{n} relic still drops it", "{n} relics still drop it"):
         ("noch in {n} Relikt", "noch in {n} Relikten"),
@@ -2188,9 +2340,6 @@ PLURALS: dict = {
     ("{n} screenshot", "{n} screenshots"):
         ("{n} Bildschirmfoto",
          "{n} Bildschirmfotos"),
-    ("{n} reading(s) were never opened and will be skipped rather than guessed at. Continue?", "{n} reading(s) were never opened and will be skipped rather than guessed at. Continue?"):
-        ("{n} Lesung wurde nie geöffnet und wird übersprungen statt geraten. Fortfahren?",
-         "{n} Lesungen wurden nie geöffnet und werden übersprungen statt geraten. Fortfahren?"),
     ("{n} piece(s) went into the foundry: this capture shows finished items the last one did not, and a build consumes its recipe. Uncheck any you had a spare of.", "{n} piece(s) went into the foundry: this capture shows finished items the last one did not, and a build consumes its recipe. Uncheck any you had a spare of."):
         ("{n} Teil ging in die Schmiede: Diese Aufnahme zeigt fertige Gegenstände, die die letzte nicht zeigte, und ein Bau verbraucht sein Rezept. Wähle ab, was du doppelt hattest.",
          "{n} Teile gingen in die Schmiede: Diese Aufnahme zeigt fertige Gegenstände, die die letzte nicht zeigte, und ein Bau verbraucht sein Rezept. Wähle ab, was du doppelt hattest."),
@@ -2245,4 +2394,29 @@ PLURALS: dict = {
     ("dative", "{count} hour", "{count} hours"):
         ("{count} Stunde",
          "{count} Stunden"),
+    # -- added with the fixes of the click-through of 1.7 -------------------
+    ('{n} row(s) left alone: changed since this import.', '{n} row(s) left alone: changed since this import.'):
+        ('{n} Zeile unverändert gelassen: seit diesem Import geändert.',
+         '{n} Zeilen unverändert gelassen: seit diesem Import geändert.'),
+    ('{n} row(s) already stood as before this import.', '{n} row(s) already stood as before this import.'):
+        ('{n} Zeile stand schon wie vor diesem Import.',
+         '{n} Zeilen standen schon wie vor diesem Import.'),
+    ('{n} mastery mark(s) kept: another import recorded them too.', '{n} mastery mark(s) kept: another import recorded them too.'):
+        ('{n} Meisterschaftsmarke bleibt: ein anderer Import hat sie auch erfasst.',
+         '{n} Meisterschaftsmarken bleiben: ein anderer Import hat sie auch erfasst.'),
+    # -- words for a first-time user --
+    ('inventory import {n} day old', 'inventory import {n} days old'):
+        ('Inventar-Import {n} Tag alt', 'Inventar-Import {n} Tage alt'),
+    ('mastery import {n} day old', 'mastery import {n} days old'):
+        ('Meisterschafts-Import {n} Tag alt', 'Meisterschafts-Import {n} Tage alt'),
+    ('vault status {n} day old', 'vault status {n} days old'):
+        ('Tresor-Status {n} Tag alt', 'Tresor-Status {n} Tage alt'),
+    ('{n} copy stays for its recipe.', '{n} copies stay for its recipe.'):
+        ('{n} Stück bleibt fürs Rezept.', '{n} Stück bleiben fürs Rezept.'),
+    ('Mark {n} spare {name} as gone?', 'Mark all {n} spare {name} as gone?'):
+        ('{n} übriges {name} als weg eintragen?', 'Alle {n} übrigen {name} als weg eintragen?'),
+    ('{n} reading was never opened and will be skipped rather than guessed at.', '{n} readings were never opened and will be skipped rather than guessed at.'):
+        ('{n} Lesung wurde nie geöffnet und wird übersprungen, statt geraten zu werden.', '{n} Lesungen wurden nie geöffnet und werden übersprungen, statt geraten zu werden.'),
+    ('It is your only spare copy. What its set still needs stays on the shelf.', '1 of your {n} spare copies goes. What its set still needs stays on the shelf.'):
+        ('Es ist dein einziges übriges Stück. Was sein Set noch braucht, bleibt im Regal.', '1 deiner {n} übrigen Stücke geht. Was das Set noch braucht, bleibt im Regal.'),
 }

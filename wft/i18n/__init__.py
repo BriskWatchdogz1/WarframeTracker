@@ -1,7 +1,11 @@
 """The language of the tracker's own interface: a small catalogue of texts.
 
-The English text in the source is the key; the German one is in `wft.i18n.de`.
-Where a German text is missing the English one appears. Which names the game's
+The English text in the source is the key; the texts of another language are
+in its catalogue `wft/i18n/<code>.py` (TEXTS and PLURALS), imported when that
+language is activated. Where a text or a whole catalogue is missing the English
+one appears. What else differs between the languages - the plural rule, numbers,
+dates, quotation marks, Qt's own translation - is in `DESCRIPTIONS`, one entry
+per language. Which names the game's
 things have is a different question with its own answer (`wft.gamelang`,
 `db.GameNames`); nothing here translates a name of the game.
 
@@ -27,18 +31,76 @@ it is English. No Qt here, and nothing outside the standard library.
 from __future__ import annotations
 
 import datetime
+import importlib
 import os
 import re
 import string
+from collections.abc import Callable
+from dataclasses import dataclass
+from functools import lru_cache
 
-LANGUAGES = ("en", "de")
+
+def _one(n) -> int:
+    """2 forms: the singular for 1 alone."""
+    return 0 if n == 1 else 1
+
+
+def _none_or_one(n) -> int:
+    """2 forms: the singular for 0 and 1."""
+    return 0 if n in (0, 1) else 1
+
+
+def _polish(n) -> int:
+    """3 forms, as gettext has them: 1; 2 to 4 but not 12 to 14; the rest."""
+    if n == 1:
+        return 0
+    return 1 if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14) else 2
+
+
+@dataclass(frozen=True)
+class Language:
+    """What the catalogue needs to know about a language besides its texts."""
+
+    name: str                       # in itself, as the list in Settings shows it
+    plural: Callable[[int], int]    # n -> the index of the plural form
+    forms: int                      # how many plural forms a catalogue gives
+    thousands: str
+    decimal: str
+    date: str | None                # None: as stored, "2026-10-14"
+    quotes: tuple[str, str] | None  # None: as `repr` writes a string
+    qt: str                         # Qt's own translation; "" for none
+    groups: bool = True             # a whole number gets the thousands mark
+    untried: bool = False           # translated by machine, not proofread
+    capitals: tuple = ()            # (small, capital) where `str.upper` errs
+
+
+DESCRIPTIONS = {
+    "en": Language("English", _one, 2, ",", ".", None, None, "", groups=False),
+    "de": Language("Deutsch", _one, 2, ".", ",", "{day}.{month}.{year}",
+                   ("\u201e", "\u201c"), "de"),
+    "fr": Language("Fran\u00e7ais", _none_or_one, 2, "\u202f", ",",
+                   "{day}/{month}/{year}", ("\u00ab\u00a0", "\u00a0\u00bb"), "fr",
+                   untried=True),
+    "es": Language("Espa\u00f1ol", _one, 2, ".", ",", "{day}/{month}/{year}",
+                   ("\u201c", "\u201d"), "es", untried=True),
+    "it": Language("Italiano", _one, 2, ".", ",", "{day}/{month}/{year}",
+                   ("\u201c", "\u201d"), "it", untried=True),
+    "pt": Language("Portugu\u00eas", _one, 2, ".", ",", "{day}/{month}/{year}",
+                   ("\u201c", "\u201d"), "pt_BR", untried=True),
+    "pl": Language("Polski", _polish, 3, "\u00a0", ",", "{day}.{month}.{year}",
+                   ("\u201e", "\u201d"), "pl", untried=True),
+    "tr": Language("T\u00fcrk\u00e7e", _one, 2, ".", ",", "{day}.{month}.{year}",
+                   ("\u201c", "\u201d"), "tr", untried=True,
+                   capitals=(("i", "\u0130"), ("\u0131", "I"))),
+}
+LANGUAGES = tuple(DESCRIPTIONS)
 DEFAULT = "en"
 AUTO = "auto"
-#: Each language's name in itself, as the list in Settings shows it.
-NAMES = {"en": "English", "de": "Deutsch"}
+#: Each language's name in itself.
+NAMES = {code: language.name for code, language in DESCRIPTIONS.items()}
 #: The languages a user can get. A translation in the making stays out of this
 #: until the whole interface has its texts; the variable below selects it.
-RELEASED = ("en", "de")
+RELEASED = LANGUAGES
 #: Wins over the setting and may name a language that is not released: for the
 #: tests and for the work on a translation.
 ENVIRONMENT = "WFT_UI_LANGUAGE"
@@ -81,9 +143,24 @@ def resolve(setting: str | None) -> str:
     return choice(setting)[0]
 
 
+@lru_cache(maxsize=None)
+def catalogue(code: str) -> tuple[dict, dict]:
+    """(TEXTS, PLURALS) of a language's catalogue; empty without one."""
+    name = f"{__name__}.{code}"
+    try:
+        module = importlib.import_module(name)
+    except ModuleNotFoundError as exc:
+        if exc.name != name:
+            raise
+        return {}, {}
+    return module.TEXTS, module.PLURALS
+
+
 def activate(language: str) -> None:
     global _active
     _active = language if language in LANGUAGES else DEFAULT
+    if _active != DEFAULT:
+        catalogue(_active)
 
 
 def configure(cfg) -> str:
@@ -96,17 +173,24 @@ def active() -> str:
     return _active
 
 
+def _language() -> Language:
+    return DESCRIPTIONS[_active]
+
+
 def _template(one: str, other: str | None, n, context: str | None) -> str:
     """The template in the active language."""
     english = one if other is None or n == 1 else other
     if _active == DEFAULT:
         return english
-    from wft.i18n import de
-
+    texts, plurals = catalogue(_active)
     if other is None:
-        return de.TEXTS.get(one if context is None else (context, one), english)
-    forms = de.PLURALS.get((one, other) if context is None else (context, one, other))
-    return english if forms is None else forms[0 if n == 1 else 1]
+        return texts.get(one if context is None else (context, one), english)
+    forms = plurals.get((one, other) if context is None else (context, one, other))
+    if forms is None:
+        return english
+    index = _language().plural(n)
+    # A catalogue in the making may still lack a form.
+    return forms[index] if index < len(forms) else english
 
 
 def _fill(template: str, fallback: str, values: dict) -> str:
@@ -120,24 +204,24 @@ def _fill(template: str, fallback: str, values: dict) -> str:
 
 
 #: Placeholders that hold a place or a size in pixels, written without the
-#: thousands point in every language.
+#: thousands mark in every language.
 UNGROUPED = frozenset({"width", "height", "full_width", "full_height", "w", "h",
                        "x", "y", "gap", "band_y", "band_height"})
 
 
 class _Grouped(int):
-    """A whole number that writes itself with the thousands point, where the
+    """A whole number that writes itself with the thousands mark, where the
     template asks for no format of its own."""
 
     def __format__(self, spec: str) -> str:
         if spec:
             return int.__format__(int(self), spec)
-        return int.__format__(int(self), ",").replace(",", ".")
+        return int.__format__(int(self), ",").replace(",", _language().thousands)
 
 
 def _value(key: str, value):
     """What a placeholder gets in the active language."""
-    if _active == "de" and type(value) is int and key not in UNGROUPED:
+    if _language().groups and type(value) is int and key not in UNGROUPED:
         return _Grouped(value)
     return shown(value)
 
@@ -238,17 +322,33 @@ def error_text(exc: BaseException):
 
 
 def figure(value, spec: str) -> Text:
-    """A number formatted by `spec`, with the decimal comma and the thousands
-    point where the interface's language writes them so."""
+    """A number formatted by `spec`, with the decimal and the thousands mark of
+    the interface's language."""
     return Text(format(value, spec), ("number", value, spec))
 
 
 def grouped(number: int) -> Text:
     """A whole number that stands alone, in a cell or a list: as it is in
-    English, with the thousands point where the language writes one. Numbers
+    English, with the thousands mark where the language writes one. Numbers
     that fill a placeholder get theirs by themselves; years, identifiers and
     pixels never go through here."""
     return Text(str(number), ("grouped", number))
+
+
+def before_capitals(text: str) -> str:
+    """`text` for a place that sets it in capitals itself, as the theme does
+    with headings: the letters that would come out wrong there are capitals
+    already, the rest is as it was. Nothing changes in most languages."""
+    text = str(text)
+    for small, capital in _language().capitals:
+        text = text.replace(small, capital)
+    return text
+
+
+def capitals(text: str) -> str:
+    """`text` in capitals as the interface's language writes them: Turkish has
+    a dotted capital for i and a plain one for the dotless i."""
+    return before_capitals(text).upper()
 
 
 def quoted(value: str) -> Text:
@@ -264,7 +364,7 @@ _DATE = re.compile(r"(\d{4})-(\d\d)-(\d\d)(?: (\d\d:\d\d)(?::\d\d)?)?( UTC)?")
 
 def dated(value, time: bool = False):
     """A date in the interface's order: as English writes it (2026-10-14
-    12:00), in German 14.10.2026 12:00.
+    12:00), in German 14.10.2026 12:00, else as `DESCRIPTIONS` has it.
 
     `value` is a `date` or `datetime`, whose time of day is written when `time`
     asks for it, or a stored text "YYYY-MM-DD" with or without "HH:MM[:SS]" and
@@ -298,21 +398,22 @@ def shown(value):
         return separator.join(str(shown(part)) for part in parts)
     if kind == "number":
         _kind, number, spec = value._recipe
-        written = format(number, spec)
-        if _active == "de":
-            written = written.translate(str.maketrans(",.", ".,"))
-        return written
+        language = _language()
+        return format(number, spec).translate(str.maketrans(
+            {",": language.thousands, ".": language.decimal}))
     if kind == "grouped":
-        # `format`, not `str`: the point is written by `__format__`.
+        # `format`, not `str`: the mark is written by `__format__`.
         return format(_value("", value._recipe[1]), "")
     if kind == "date":
-        if _active != "de":
+        order = _language().date
+        if order is None:
             return str.__str__(value)
         _kind, year, month, day, clock, zone = value._recipe
-        return (f"{day}.{month}.{year}" + (f" {clock}" if clock else "")
-                + (zone or ""))
+        return (order.format(year=year, month=month, day=day)
+                + (f" {clock}" if clock else "") + (zone or ""))
     if kind == "quoted":
-        if _active == "de":
-            return f"„{shown(value._recipe[1])}“"
-        return str.__str__(value)
+        marks = _language().quotes
+        if marks is None:
+            return str.__str__(value)
+        return f"{marks[0]}{shown(value._recipe[1])}{marks[1]}"
     return _words(*value._recipe[1:])

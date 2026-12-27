@@ -68,9 +68,9 @@ def check_detection():
     check(gamelang.from_log("Process Command-line: -language:en\n"
                             "Using language: _de") == "de",
           "the language in use does not count before the command line")
-    LOG.write_text("3.0 Sys [Info]: Using language: _fr\n")
+    LOG.write_text("3.0 Sys [Info]: Using language: _ja\n")
     found = gamelang.current(cfg)
-    check(found.code == "en" and "'fr'" in found.source,
+    check(found.code == "en" and "'ja'" in found.source,
           f"an unknown language gave {found}")
     LOG.write_text("nothing about it\n")
     check(gamelang.current(cfg).code == "en", "a silent log is not English")
@@ -146,6 +146,38 @@ def fill(connection):
             "INSERT OR REPLACE INTO relic_rewards(relic_unique,part_unique,"
             "rarity) VALUES('/T/Relic',?,'COMMON')", (unique,))
     connection.commit()
+
+
+def check_a_name_that_ends_another():
+    """Nine pairs of prime names are one name with letters before it (Bronco and
+    Akbronco). A stray letter from the card's picture before the short name
+    made the long one win, with a score that looked sure, in every language."""
+    pairs = (("Bronco Prime", "Akbronco Prime"), ("Lex Prime", "Aklex Prime"),
+             ("Fang Prime", "Sarofang Prime"), ("Bo Prime", "Limbo Prime"))
+    shapes = {"en": "{item} Blueprint", "pl": "{item} \u2014 Schemat",
+              "pt": "{item} (Diagrama)", "es": "Plano de {item}"}
+    for code, shape in shapes.items():
+        listed = [M.Candidate(f"/{item}/{part}", f"{item} {part}",
+                              read_as=None if code == "en" else
+                              (shape.format(item=item) if part == "Blueprint"
+                               else f"{item} {part}"))
+                  for pair in pairs for item in pair
+                  for part in ("Blueprint", "Barrel")]
+        for short, long in pairs:
+            for item, noise, expected in (
+                    (short, "A ", short), (short, "AZ ' ", short),
+                    (short, "", short), (long, "", long),
+                    (long, "| ", long)):
+                written = noise + shape.format(item=item)
+                found = M.match(written, listed, language=code)
+                check(found.name == f"{expected} Blueprint",
+                      f"{code}: {written!r} -> {found.name!r} ({found.score:.0f})")
+            # The long name read with a gap in it stays the long name.
+            gap = len(long.split()[0]) - len(short.split()[0])
+            split = shape.format(item=f"{long[:gap]} {long[gap:]}")
+            found = M.match(split, listed, language=code)
+            check(found.name == f"{long} Blueprint",
+                  f"{code}: {split!r} -> {found.name!r} ({found.score:.0f})")
 
 
 def check_fetch_and_build():
@@ -283,6 +315,9 @@ def check_game_names():
         connection.execute(f"CREATE TABLE {table}(unique_name TEXT, name TEXT)")
     connection.execute("CREATE TABLE local_names(unique_name TEXT, "
                        "language TEXT, name TEXT)")
+    connection.execute("CREATE TABLE relics(unique_name TEXT, name TEXT)")
+    connection.executemany("INSERT INTO relics VALUES(?,?)", [
+        ("/R/MesoD8", "Meso D8 Relic"), ("/R/Eterna", "Requiem Eterna Relic")])
     for unique, (english, german) in G.NAMES.items():
         table = "items" if english.endswith(("Prime", "Forma")) else "parts"
         connection.execute(f"INSERT INTO {table} VALUES(?,?)", (unique, english))
@@ -321,6 +356,12 @@ def check_game_names():
         check(game.english(text) == "Meso D8 Relic [Radiant]",
               f"typed {text!r} -> {game.english(text)!r}")
     check(game.english(bare) == "Meso D8 Relic", "typed relic without level")
+    # A code that is a word comes back as the database spells it.
+    eterna = game("Requiem Eterna Relic")
+    for text in (eterna, eterna.lower(), f"{eterna} [{radiant}]"):
+        want = "Requiem Eterna Relic" + (" [Radiant]" if "[" in text else "")
+        check(game.english(text) == want,
+              f"typed {text!r} -> {game.english(text)!r}")
     check(dbq.name_suggestions(stock.split()[-1][:-1], ["Braton Prime Stock"],
                                game=game) == [stock],
           "the German name is not suggested")
@@ -664,11 +705,141 @@ def check_an_unreadable_language_is_refused():
         connection.close()
 
 
+#: The six languages built from the game's tables alone: a blueprint's name,
+#: a warframe's part, a weapon's part, a refined relic as the screen shows them,
+#: and one of them as a reading without its accents gives it. The umlauts are
+#: escaped: only the files of German test data hold them.
+_NEW = {
+    "fr": ("Braton Prime (Sch\u00e9ma)", "Rhino Prime - Ch\u00e2ssis",
+           "Braton Prime - Canon", "Relique Lith A1 [\u00c9clatante]",
+           "RHINO PRIME CHASSIS"),
+    "es": ("Plano de Braton Prime", "Chasis de Rhino Prime",
+           "Ca\u00f1\u00f3n de Braton Prime", "Reliquia Lith A1 [Radiante]",
+           "Canon de Braton Prime"),
+    "it": ("Braton Prime (Schema)", "Rhino Prime - Chassis",
+           "Braton Prime - Canna", "Reliquia Lith A1 [Radiante]",
+           "Braton Prime Sch\u00e8ma"),
+    "pt": ("Braton Prime (Diagrama)", "Rhino Prime: Chassi",
+           "Braton Prime: Cano", "Rel\u00edquia Lith A1 [Radiante]",
+           "Reliquia Lith A1"),
+    "pl": ("Braton Prime \u2014 SCHEMAT", "Rhino Prime: Pow\u0142oka",
+           "Braton Prime: Lufa", "Relikt Lith A1 [Promienny]",
+           "Rhino Prime Powloka"),
+    "tr": ("Braton Prime Kal\u0131p", "Rhino Prime G\u00f6vde",
+           "Braton Prime Namlu", "Lith A1 Relik [G\u00f6z Al\u0131c\u0131]",
+           "Rhino Prime Govde"),
+}
+#: The title of the tab that lists everything, where a picture showed it.
+_WHOLE_TAB = {"fr": "TOUT", "es": "TODOS", "it": "", "pt": "",
+              "pl": "WSZYSTKO", "tr": "T\u00dcM\u00dc"}
+_NEW_PARTS = (("/N/Blueprint", "Braton Prime Blueprint", "/N/Braton", 1),
+              ("/N/Chassis", "Rhino Prime Chassis", "/N/Rhino", 0),
+              ("/N/Barrel", "Braton Prime Barrel", "/N/Braton", 0))
+_NEW_ITEMS = (("/N/Braton", "Braton Prime"), ("/N/Rhino", "Rhino Prime"))
+
+
+def check_new_languages():
+    check(gamelang.RELEASED == tuple(gamelang.LANGUAGES)
+          and gamelang.SETTINGS == ("auto", *gamelang.LANGUAGES),
+          "a language the tracker reads is not offered")
+    for code, (blueprint, chassis, barrel, relic, unaccented) in _NEW.items():
+        entry = gamelang.LANGUAGES[code]
+        check(entry.untried and entry.base_letters, f"{code} is not marked")
+        # Read off pictures where one showed it; nothing is made up for the rest.
+        check(entry.whole_tab == _WHOLE_TAB[code] and "/" in entry.reward_header
+              and (entry.equip_sentence, entry.refine_sentence) == (None, None),
+              f"{code}: a word nobody saw is filled in, or one seen is gone")
+        check(not eelog.reads_dialogs(code), f"{code} has dialog sentences")
+        check(not scan_mod.shows_whole_inventory(
+            [pm.Word("", 0.0, 0.0, 1.0, 1.0, 90.0, 0)], {}, {0: 1449}, {}, code),
+            f"{code}: a tab without a known title was found")
+
+        LOG.write_text(f"3.0 Sys [Info]: Using language: _{code}\n")
+        check(gamelang.current(cfg).code == code, f"{code} is not taken from the log")
+        cfg.override("game.language", code)
+        check(gamelang.current(cfg).code == code, f"{code} cannot be set")
+        cfg.override("game.language", "auto")
+
+        connection = dbq.connect(Path(tempfile.mkdtemp()) / "new.sqlite")
+        for unique, name, item, is_blueprint in _NEW_PARTS:
+            connection.execute(
+                "INSERT INTO parts(unique_name,name,item_unique,count_needed,"
+                "is_blueprint) VALUES(?,?,?,1,?)",
+                (unique, name, item, is_blueprint))
+            connection.execute(
+                "INSERT INTO relic_rewards(relic_unique,part_unique,rarity) "
+                "VALUES('/N/Relic',?,'COMMON')", (unique,))
+        for unique, name in _NEW_ITEMS:
+            connection.execute("INSERT INTO items(unique_name,name,category) "
+                               "VALUES(?,?,'weapon')", (unique, name))
+        connection.execute("INSERT INTO relics(unique_name,name) "
+                           "VALUES('/N/Relic','Lith A1 Relic')")
+        shown = localnames.compose(
+            [(u, i, None, b) for u, _n, i, b in _NEW_PARTS],
+            [u for u, _n in _NEW_ITEMS], {"/N/Blueprint": "/N/Braton"},
+            {**dict(_NEW_ITEMS), "/N/Chassis": chassis, "/N/Barrel": barrel},
+            code)
+        check(shown.get("/N/Blueprint") == blueprint,
+              f"{code}: blueprint shown as {shown.get('/N/Blueprint')!r}")
+        connection.executemany(
+            "INSERT INTO local_names(unique_name,language,name) VALUES(?,?,?)",
+            [(unique, code, name) for unique, name in shown.items()])
+
+        game = dbq.GameNames(connection, code)
+        lookup = scan_mod.screen_lookup(connection, code)
+        names = scan_mod._names_of(lookup)
+        candidates_ = M.all_prime_parts(connection, code)
+        for _u, english, item, _b in _NEW_PARTS:
+            written = game(english)
+            found = M.match(written, candidates_, language=code)
+            got = scan_mod.decide_cell([written], names, [], set())
+            check(found.name == english and (got.name, got.doubt) == (english, None),
+                  f"{code}: {written!r} -> {found.name!r}, {got.name!r} {got.doubt}")
+            check(game.english(written) == english,
+                  f"{code}: typed {written!r} -> {game.english(written)!r}")
+            short = game.short(english, dict(_NEW_ITEMS)[item])
+            check(short and "Prime" not in short and short in written,
+                  f"{code}: short of {written!r} is {short!r}")
+        reward = S.load_reward(connection, "/N/Barrel", 1, "raw", language=code)
+        check(reward.shown_name == barrel, f"{code}: reward {reward.shown_name!r}")
+
+        got = scan_mod.decide_cell([relic], names, [], set())
+        check((got.name, got.refinement, got.doubt)
+              == ("Lith A1 Relic", "RADIANT", None),
+              f"{code}: {relic!r} -> {got.name!r} {got.refinement} {got.doubt}")
+        check(game("Lith A1 Relic [Radiant]") == relic
+              and game.english(relic) == "Lith A1 Relic [Radiant]",
+              f"{code}: relic {game('Lith A1 Relic [Radiant]')!r}, "
+              f"{game.english(relic)!r}")
+        check(scan_mod.decide_cell([unaccented], names, [], set()).name is not None,
+              f"{code}: {unaccented!r} is not read")
+        # The word that tells a name apart is the item's, wherever it stands.
+        for key in names:
+            if "Rhino" in key or "Braton" in key:
+                check(names.heads[key] in ("Rhino", "Braton"),
+                      f"{code}: {key!r} is told apart by {names.heads[key]!r}")
+        word = entry.blueprint
+        check(scan_mod._judge_built_item("Gara", [gamelang.fold(word, code)],
+                                         word, code) is not None
+              and scan_mod._judge_built_item("Gara", ["Gara [30]"], word,
+                                             code) is None,
+              f"{code}: the proof of a built item")
+        check(scan_mod._is_fragment(M.normalise(word, code), code)
+              and M.match(word, candidates_, language=code).part_unique is None,
+              f"{code}: the word for blueprint alone names something")
+        connection.close()
+    check(dbq.GameNames(sqlite3.connect(":memory:"), "en").short(
+        "Braton Prime Barrel", "Braton Prime") == "Barrel", "English short name")
+    check(gamelang.era_shown("Requiem", "es") == "R\u00e9quiem"
+          and gamelang.era_english("R\u00e9quiem") == "Requiem", "the Requiem era")
+
+
 def main() -> int:
     check_detection()
     check_folding()
     check_names()
     check_matching()
+    check_a_name_that_ends_another()
     check_fetch_and_build()
     check_log_dialogs()
     check_game_names()
@@ -678,6 +849,7 @@ def main() -> int:
     check_the_tab_that_lists_everything()
     check_command_line_language()
     check_an_unreadable_language_is_refused()
+    check_new_languages()
     for problem in PROBLEMS:
         print(f"FAIL  {problem}")
     print("OK" if not PROBLEMS else f"{len(PROBLEMS)} problem(s)")

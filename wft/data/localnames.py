@@ -6,8 +6,8 @@ in the table `local_names`, from the manifests of that language, for the reading
 of the reward screen and for showing a name the way the player sees it.
 
 What the reward screen shows is not always a name of the manifests: a blueprint
-has none there, and is shown as the name of what it builds followed by the
-language's word for blueprint. `compose` is the one place that puts it together.
+has none there, and is shown as the name of what it builds with the language's
+word for blueprint. `compose` is the one place that puts it together.
 
 With the game in English nothing here does anything.
 """
@@ -66,10 +66,9 @@ def compose(parts, items, recipes: dict[str, str], names: dict[str, str],
     unique names, `recipes` maps a blueprint to what it builds, `names` the
     manifests' names of that language by unique name. A part with a name of its
     own is shown under it; a blueprint under the name of what it builds and the
-    word for blueprint. Nothing is made up: a thing the manifests cannot name
+    word for blueprint, put together as the language does it. Nothing is made up: a thing the manifests cannot name
     gets no entry, and is shown in English.
     """
-    word = gamelang.of(language).blueprint
     shown = {unique: names[unique] for unique in items if unique in names}
     for unique, item_unique, alias_of, is_blueprint in parts:
         if unique in names:
@@ -77,7 +76,7 @@ def compose(parts, items, recipes: dict[str, str], names: dict[str, str],
         elif is_blueprint:
             for built in (recipes.get(unique), alias_of, item_unique):
                 if built in names:
-                    shown[unique] = f"{names[built]} {word}"
+                    shown[unique] = gamelang.blueprint_name(names[built], language)
                     break
     return shown
 
@@ -112,7 +111,7 @@ def build(cfg, connection: sqlite3.Connection, language: str,
     # recognised and dismissed. A tracked thing's name among them does no harm,
     # the scan drops those.
     known = {name for name in names.values() if len(name) >= _SHORTEST_DECOY}
-    known |= {f"{name} {gamelang.of(language).blueprint}" for name in known}
+    known |= {gamelang.blueprint_name(name, language) for name in known}
     connection.execute("DELETE FROM local_decoys WHERE language = ?", (language,))
     connection.executemany(
         "INSERT INTO local_decoys(name, language) VALUES(?,?)",

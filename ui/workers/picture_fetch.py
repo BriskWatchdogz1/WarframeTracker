@@ -15,6 +15,7 @@ from __future__ import annotations
 from PySide6.QtCore import QObject, Signal
 
 from ui.workers.task import TaskWorker
+from wft import net
 from wft.data import db as dbq
 from wft.data import pictures
 from wft.i18n import msg
@@ -107,7 +108,7 @@ class PictureFetcher(QObject):
         self._settle(counts or {})
 
     def _broke(self, message: str) -> None:
-        self._settle({"fetched": 0, "stopped": message})
+        self._settle({"fetched": 0, "stopped": net.UNEXPECTED})
 
     def _settle(self, counts: dict) -> None:
         worker, self._worker = self._worker, None

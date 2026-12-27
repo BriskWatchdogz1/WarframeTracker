@@ -2701,6 +2701,145 @@ def _check_the_collection_marks_mastery(app, cfg, problems: list) -> None:
     print(f"collection mastery : {banked['name']} marked, "
           f"{open_['name']} left open")
 
+def _check_save_stays_in_sight_in_a_narrow_window(app, cfg, problems: list) -> None:
+    """Collection, "Add and correct", in the window a player has: 700 pixels
+    wide and the smallest it goes, in every language. Save, the two mastery
+    buttons and the rest stay inside the page with their label whole, both
+    fields keep room for a name, and the page does not scroll sideways.
+
+    The line for a typed name is one long sentence; unwrapped it made the page
+    wider than a narrow window. And as plain rows the buttons kept their width
+    while the fields gave way: at 700 pixels the mastery field was 75 pixels
+    wide and Save was cut, in the smallest window Save was gone. This check
+    used to give the page 700 pixels of its own, which the window never does:
+    the sidebar takes its share first."""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QLineEdit, QPushButton
+    from ui import app as app_mod
+    from wft import i18n
+    from wft.data import db as dbq
+
+    cfg = _own_copy(cfg)
+    connection = dbq.connect(cfg.db_path)
+    longest = connection.execute(
+        "SELECT name FROM parts ORDER BY LENGTH(name) DESC LIMIT 1").fetchone()[0]
+    connection.close()
+    running, patches, looked = i18n.active(), _Patches(), 0
+    try:
+        for language in ("en", "de", "fr", "es", "it", "pt", "pl", "tr"):
+            patches.env("WFT_UI_LANGUAGE", language)
+            _app, window = app_mod.build_application(cfg, page="Collection")
+            window.remember_geometry = False
+            window.show()
+            _settle(app)
+            collection = window._pages["Collection"]
+            inventory = collection._inventory
+            area = inventory.manage_page
+            collection.tabs.setCurrentWidget(area)
+            for wanted in (700, 1):
+                window.resize(wanted, 900)
+                _settle(app)
+                where = f"narrow add, {language}, window {window.width()}px"
+                inventory.name_edit.setText(longest)
+                _settle(app)
+                if not inventory.holding_label.text():
+                    problems.append(f"{where}: no line for {longest!r}")
+                if area.horizontalScrollBar().maximum() > 0:
+                    problems.append(
+                        f"{where}: the page is "
+                        f"{area.horizontalScrollBar().maximum()}px too wide")
+                edge = area.viewport().mapTo(
+                    window, QPoint(area.viewport().width(), 0)).x()
+                for button in area.widget().findChildren(QPushButton):
+                    if not button.isVisibleTo(window):
+                        continue
+                    looked += 1
+                    right = button.mapTo(window, QPoint(button.width(), 0)).x()
+                    if right > edge:
+                        problems.append(
+                            f"{where}: {button.text()!r} ends at {right}, "
+                            f"the page at {edge}")
+                    text = max(button.fontMetrics().horizontalAdvance(line)
+                               for line in button.text().replace("&", "").split("\n"))
+                    if text > button.width():
+                        problems.append(
+                            f"{where}: the button {button.text()!r} is cut")
+                least = inventory.fontMetrics().horizontalAdvance(
+                    "Meso B9 Relic [Radiant]")
+                for field in area.widget().findChildren(QLineEdit):
+                    if (field in (inventory.name_edit, inventory.mastery_edit)
+                            and field.width() < least):
+                        problems.append(
+                            f"{where}: a name field is {field.width()}px wide, "
+                            f"a relic's name needs {least}")
+                inventory.name_edit.clear()
+            window.close()
+            window.deleteLater()
+            _settle(app)
+    finally:
+        patches.restore()
+        i18n.activate(running)
+    if looked < 8 * 2 * 6:
+        problems.append(f"narrow add: only {looked} button(s) looked at")
+    print(f"narrow add         : {looked} button(s) and both name fields stay "
+          "in sight at 700 pixels and in the smallest window, in 8 languages")
+
+
+def _check_the_language_lists_show_their_entries_whole(app, cfg, problems: list) -> None:
+    """The two language lists in Settings carry a note behind six languages.
+    The box shows its longest entry whole where the window has the room, the
+    opened list is wide enough for every entry, and in a narrow window the box
+    gives way instead of holding the window wide."""
+    from PySide6.QtWidgets import QStyle, QStyleOptionComboBox
+
+    from ui import theme
+    from ui.views.settings_view import SettingsView
+    from wft import i18n
+
+    running = i18n.active()
+    try:
+        for language in ("en", "de", "fr"):
+            i18n.activate(language)
+            page = SettingsView(cfg)
+            page.resize(1200, 760)
+            page.show()
+            _settle(app)
+            for name in ("interface_box", "language_box"):
+                box = getattr(page, name)
+                widest = max(box.fontMetrics().horizontalAdvance(box.itemText(i))
+                             for i in range(box.count()))
+                option = QStyleOptionComboBox()
+                box.initStyleOption(option)
+                field = box.style().subControlRect(
+                    QStyle.ComplexControl.CC_ComboBox, option,
+                    QStyle.SubControl.SC_ComboBoxEditField, box).width()
+                if field < widest:
+                    problems.append(
+                        f"language lists, {language}: {name} shows {field} of "
+                        f"the {widest} pixels of its longest entry")
+                box.showPopup()
+                _settle(app)
+                view = box.view()
+                if view.width() < view.sizeHintForColumn(0):
+                    problems.append(
+                        f"language lists, {language}: the opened {name} is "
+                        f"{view.width()} wide, its longest entry "
+                        f"{view.sizeHintForColumn(0)}")
+                box.hidePopup()
+                _settle(app)
+                if box.minimumSizeHint().width() > theme.px(12):
+                    problems.append(
+                        f"language lists, {language}: {name} holds the window "
+                        f"{box.minimumSizeHint().width()} pixels wide")
+            page.hide()
+            page.deleteLater()
+            _settle(app)
+    finally:
+        i18n.activate(running)
+    print("language lists     : longest entry whole in the box and in the "
+          "opened list, in 3 languages")
+
+
 def _check_the_interface_language_is_chosen(app, cfg, problems: list) -> None:
     """The card "Interface language": a choice is written to the config in
     the test's folder, another language than the running one is offered with a
@@ -2746,7 +2885,11 @@ def _check_the_interface_language_is_chosen(app, cfg, problems: list) -> None:
         page._restart = lambda: restarted.append(True)
         entries = [page.interface_box.itemText(i)
                    for i in range(page.interface_box.count())]
-        if entries != ["Automatic (the system's language)", "English", "Deutsch"]:
+        note = " (translated by machine, not proofread)"
+        if entries != ["Automatic (the system's language)", "English", "Deutsch",
+                       *(name + note for name in (
+                           "Français", "Español", "Italiano", "Português",
+                           "Polski", "Türkçe"))]:
             problems.append(f"interface language: the list offers {entries}")
         if offered():
             problems.append("interface language: a restart is offered at once")
@@ -3179,6 +3322,23 @@ def _check_the_fissure_page_shows_a_board(app, cfg, problems: list) -> None:
                         f"{visible()}")
     page._era_chips._buttons[ALL_KEY].click()
 
+    # A new answer of the board builds the buttons again; the choice stays.
+    page._era_chips._buttons["Meso"].click()
+    page._board_chips._buttons["hard"].click()
+    page._got_board(board)
+    app.processEvents()
+    if (page._era_chips.active() != {"Meso"}
+            or page._board_chips.active() != {"hard"} or visible() != {"Meso"}):
+        problems.append(f"fissures: a new board shows {visible()} with "
+                        f"{page._era_chips.active()} chosen")
+    page._board_failed("no route to host")
+    page._got_board(board)
+    app.processEvents()
+    if page._era_chips.active() != {"Meso"}:
+        problems.append("fissures: the era is forgotten over a failed reading")
+    page._era_chips._buttons[ALL_KEY].click()
+    page._board_chips._buttons[ALL_KEY].click()
+
     # And the half that must not depend on the network at all.
     page._board_failed("no route to host")
     if page._openings_table is None and page._openings_rows:
@@ -3239,7 +3399,7 @@ def _check_the_fissure_page_shows_a_board(app, cfg, problems: list) -> None:
         for r in range(table.rowCount()):
             chance, radiant = table.item(r, 3).text(), table.item(r, 4).text()
             row = page._openings_rows[r]
-            if (not chance.endswith(" %") or not radiant.endswith(" %")
+            if (not chance.endswith("%") or not radiant.endswith("%")
                     or chance != openings_percent(row.expected)):
                 problems.append(f"fissures: openings row {r} shows "
                                 f"{chance!r} / {radiant!r}")
@@ -4180,14 +4340,14 @@ def _check_the_ducat_page_can_be_reordered(cfg, problems: list) -> None:
     asked = []
     original = QMessageBox.question
     QMessageBox.question = staticmethod(
-        lambda _self, title, *a, **k: (asked.append(title), QMessageBox.No)[1])
+        lambda _self, _title, text, *a, **k: (asked.append(text), QMessageBox.No)[1])
     try:
         table.cellClicked.emit(0, table.columnCount() - 1)
     finally:
         QMessageBox.question = original
     if not asked:
         problems.append("ducats: the last column asked nothing after a sort")
-    elif not asked[0].startswith("Zeta Blade"):
+    elif "Zeta Blade" not in asked[0]:
         problems.append(f"ducats: after reordering, the top row reads "
                         f"{column(0)[0]!r} and offered {asked[0]!r}")
 
@@ -6600,16 +6760,16 @@ def _check_rewards_says_not_ready_until_setup_is_done(app, problems: list) -> No
         window.select("Rewards")
         if not panel.idle_label.text().startswith("Not ready"):
             problems.append("rewards: did not notice that the hotkey was cleared")
-        # An answer on screen is not replaced by a status line.
+        # A failed reading keeps the page and stays said over it.
         panel.show_failure("x")
         window.select("Plan")
         window.select("Rewards")
         if panel.verdict_banner.text() != "RESCAN":
             problems.append(f"rewards: banner {panel.verdict_banner.text()!r} "
                             "after a failure with no hotkey set")
-        if not panel.verdict_banner.isVisible() or panel.idle_label.isVisible():
-            problems.append("rewards: coming back to the page replaced the answer "
-                            "on screen with the waiting state")
+        if not panel.verdict_banner.isVisible() or not panel.idle_label.isVisible():
+            problems.append("rewards: after a failure and coming back, the banner "
+                            "or the waiting state is gone")
         window.close()
     finally:
         patches.restore()
@@ -8324,6 +8484,180 @@ def _app_window(cfg):
     return window
 
 
+def _check_a_column_that_comes_back_keeps_its_heading(app, problems: list) -> None:
+    """A column that went in a narrow window comes back as wide as its heading.
+
+    Hidden, a column's heading asks for no width, so a column of short cells
+    under a long heading came back cut: "Needs" 81 of 119 pixels on I want at
+    20pt, in a window made narrow and wide again.
+    """
+    from PySide6.QtWidgets import QTableWidgetItem, QVBoxLayout, QWidget
+    from ui.widgets.tables import narrow, simple_table
+
+    host = QWidget()
+    layout = QVBoxLayout(host)
+    table = simple_table(["Name", "A heading far longer than its cells", "Go"],
+                         3, stretch=0, scroll_x=True)
+    for row in range(3):
+        table.setItem(row, 0, QTableWidgetItem("A name that is long enough to give way"))
+        table.setItem(row, 1, QTableWidgetItem("x"))
+        table.setItem(row, 2, QTableWidgetItem("Got one"))
+    # As "Needs" on I want: a column that may shorten and may go.
+    narrow(table, shrink=(0, 1), drop=(1,))
+    layout.addWidget(table)
+    head = table.horizontalHeader()
+    try:
+        host.resize(1200, 300)
+        host.show()
+        _settle(app)
+        table.reflow()
+        wide = head.sectionSizeHint(1)
+        if table.isColumnHidden(1) or head.sectionSize(1) < wide:
+            problems.append("column back: the column is not whole in a wide "
+                            f"window to begin with ({head.sectionSize(1)} of {wide})")
+        host.resize(wide + head.sectionSizeHint(2) + 60, 300)
+        _settle(app)
+        table.reflow()
+        if not table.isColumnHidden(1):
+            problems.append("column back: the narrow window kept the column, "
+                            "the check proves nothing")
+        host.resize(1200, 300)
+        # One fit and no more: the fit after it put the width right, and a
+        # reader - or a check under load - saw the cut heading in between.
+        table._reflow_later.stop()
+        table.fit_columns()
+        if table.isColumnHidden(1):
+            problems.append("column back: the column stayed away in a wide window")
+        elif head.sectionSize(1) < wide:
+            problems.append(f"column back: the heading has {head.sectionSize(1)} "
+                            f"of {wide} pixels")
+    finally:
+        host.close()
+        host.deleteLater()
+        _settle(app)
+    if not any(p.startswith("column back") for p in problems):
+        print("column back        : a column hidden in a narrow window comes "
+              "back as wide as its heading")
+
+
+def _check_the_window_fits_a_small_screen(app, cfg, problems: list) -> None:
+    """The window goes down to 900x640, and nothing a small one needs is lost.
+
+    The smallest window was 789x938 in English and 921x938 in German at 11pt
+    and grew with the text to 1844x1900, where it stayed until a restart. So:
+    at the largest text size and in both languages the smallest window is at
+    most 900x640; after 28pt and back to 11pt it can be made that small again; at
+    11pt no page is wider than a window of 900, 1024 or 1280; and at 1024 the
+    buttons and figures of I want, I offer, Ducats and Plan are in sight.
+    """
+    from PySide6.QtWidgets import (QApplication, QHeaderView, QScrollArea,
+                                   QTabWidget, QTableWidget, QWidget)
+    from ui import app as app_mod, settings_io, theme
+    from wft import i18n
+
+    patches = _Patches()
+    patches.set(settings_io, "set_value", lambda *a, **k: None)
+    previous = (theme.active(), theme.font_size(), app.styleSheet(), app.font(),
+                i18n.active())
+    windows, sizes, tables_seen = [], [], 0
+
+    def text_size(points: int) -> None:
+        sheet = theme.apply(theme.active(), points)
+        app.setFont(theme.base_font(points))      # the order Settings uses
+        app.setStyleSheet(sheet)
+        _settle(app)
+
+    def walk(window):
+        """Every page, and every tab of it, on display one after the other."""
+        for name in list(window._pages):
+            window.select(name)
+            _settle(app)
+            page = window._pages[name]
+            tabs = [t for t in page.findChildren(QTabWidget) if t.isVisible()]
+            for index in range(tabs[0].count() if tabs else 1):
+                if tabs:
+                    tabs[0].setCurrentIndex(index)
+                    _settle(app)
+                yield name, page
+
+    try:
+        for language in ("en", "de"):
+            patches.env("WFT_UI_LANGUAGE", language)
+            text_size(11)
+            _app, window = app_mod.build_application(cfg, page="Import")
+            window.remember_geometry = False
+            windows.append(window)
+            window.show()
+            # The largest size and back: a size between needs less than
+            # the largest, and each one costs a walk over every page.
+            for points in (28, 11):
+                text_size(points)
+                for _name, _page in walk(window):
+                    pass
+                smallest = window.minimumSizeHint()
+                sizes.append((smallest.width(), smallest.height()))
+                if smallest.width() > 900 or smallest.height() > 640:
+                    problems.append(f"small screen: {language} {points}pt, the "
+                                    f"window needs {smallest.width()}x"
+                                    f"{smallest.height()}")
+                window.resize(900, 640)
+                _settle(app)
+                if (window.width(), window.height()) != (900, 640):
+                    problems.append(f"small screen: {language} {points}pt, asked "
+                                    f"for 900x640 it is {window.width()}x"
+                                    f"{window.height()}")
+            for width, height in ((900, 640), (1024, 768), (1280, 800)):
+                window.resize(width, height)
+                _settle(app)
+                for name, page in walk(window):
+                    where = f"{language} {width}px {name}"
+                    for area in page.findChildren(QScrollArea):
+                        if (area.isVisible()
+                                and area.horizontalScrollBar().maximum() > 0):
+                            problems.append(f"small screen: {where} is wider "
+                                            f"than the window by "
+                                            f"{area.horizontalScrollBar().maximum()}px")
+                    for child in page.findChildren(QWidget):
+                        if (child.parentWidget() is page and child.isVisible()
+                                and child.geometry().right() > page.width()):
+                            problems.append(f"small screen: {where}, a "
+                                            f"{type(child).__name__} ends outside")
+                    if width != 1024 or name not in ("I want", "I offer",
+                                                     "Ducats", "Plan"):
+                        continue
+                    for table in page.findChildren(QTableWidget):
+                        if not table.isVisible():
+                            continue
+                        tables_seen += 1
+                        head = table.horizontalHeader()
+                        room = table.viewport().width()
+                        last = table.columnCount() - 1
+                        for column in {last} | table.figure_columns:
+                            title = table.horizontalHeaderItem(column).text()
+                            end = (head.sectionViewportPosition(column)
+                                   + head.sectionSize(column))
+                            if table.isColumnHidden(column) or end > room + 1:
+                                problems.append(f"small screen: {where}, the "
+                                                f"column {title!r} is out of "
+                                                f"sight ({end} of {room}px)")
+            window.close()
+            _settle(app)
+    finally:
+        patches.restore()
+        for window in windows:
+            window.remember_geometry = False
+            window.close()
+            window.deleteLater()
+        theme.apply(previous[0], previous[1])
+        app.setStyleSheet(previous[2])
+        app.setFont(previous[3])
+        i18n.activate(previous[4])
+        _settle(app)
+    print(f"small screen       : smallest window at most "
+          f"{max(w for w, _h in sizes)}x{max(h for _w, h in sizes)} at 28pt "
+          f"and back at 11pt, {tables_seen} table(s) checked at 1024px")
+
+
 def _check_the_window_remembers_its_size(app, problems: list) -> None:
     """The main window stores its size after a resize, a new window opens at it,
     and a window with `remember_geometry` off (the self-test's) stores nothing.
@@ -8920,7 +9254,8 @@ def _check_the_setup_card_for_the_inventory(app, problems: list) -> None:
         page.refresh()
         text = card.text.text()
         if card.kind != "done" or check.detail not in text \
-                or not text.startswith("7 parts, 2 built items, last import "):
+                or not text.startswith(
+                    "7 parts and 2 built items read from a recording, last import "):
             problems.append(f"setup inventory: held says {card.kind!r} {text!r}")
         if [b.text() for b in buttons()] != ["Import again"]:
             problems.append("setup inventory: held has no way back to Import")
@@ -9162,7 +9497,7 @@ def _check_the_guide_button_opens_what_there_is(app, problems: list) -> None:
     opened: list = []
     answer = {"ok": True}
     try:
-        patches.set(setup_mod.QDesktopServices, "openUrl",
+        patches.set(setup_mod.file_dialogs.QDesktopServices, "openUrl",
                     staticmethod(lambda url: opened.append(url.toLocalFile())
                                  or answer["ok"]))
         _machine(patches, "active", 4)
@@ -9893,7 +10228,7 @@ def _check_the_guide_and_whats_new_follow_the_language(app, problems: list) -> N
     opened: list = []
     before = i18n.active()
     try:
-        patches.set(setup_mod.QDesktopServices, "openUrl",
+        patches.set(setup_mod.file_dialogs.QDesktopServices, "openUrl",
                     staticmethod(lambda url: opened.append(url.toLocalFile()) or True))
         _machine(patches, "active", 4)
         i18n.activate("de")
@@ -15480,8 +15815,8 @@ def _check_the_trading_pages(app, problems: list) -> None:
                 return True
 
         picked, asked_for = [], []
-        real_save, real_desktop = tv_mod.file_dialogs.save_file, tv_mod.QDesktopServices
-        tv_mod.QDesktopServices = _Browser
+        real_save, real_desktop = tv_mod.file_dialogs.save_file, tv_mod.file_dialogs.QDesktopServices
+        tv_mod.file_dialogs.QDesktopServices = _Browser
         out = pathlib.Path(tempfile.mkdtemp(prefix="wft-trading-out-"))
         try:
             tv_mod.file_dialogs.save_file = lambda parent, caption, suggested="", filters="": (
@@ -15590,7 +15925,7 @@ def _check_the_trading_pages(app, problems: list) -> None:
             # nothing leaked into the user's own folders
             expect(not (pathlib.Path.home() / "i-want.csv").exists(), "a file in the home folder")
         finally:
-            tv_mod.file_dialogs.save_file, tv_mod.QDesktopServices = real_save, real_desktop
+            tv_mod.file_dialogs.save_file, tv_mod.file_dialogs.QDesktopServices = real_save, real_desktop
 
         # T16 a part the stored item list lacks, as Kullervo Prime Chassis was
         # missing from a list fetched before it came out: the click fetches the
@@ -15942,7 +16277,7 @@ def _check_the_status_line_says_when_to_import_again(app, problems: list) -> Non
         return window.ticker.fullText()
 
     for args, wanted in (
-            ((6, 2), ("inventory import 6 day(s) old", "mastery import 2 day(s) old")),
+            ((6, 2), ("inventory import 6 days old", "mastery import 2 days old")),
             ((None, None), ("inventory never imported", "mastery import not recorded yet")),
             ((0, 0), ("inventory import from today", "mastery import from today"))):
         line = status(*args)
@@ -15966,7 +16301,8 @@ def _check_the_status_line_says_when_to_import_again(app, problems: list) -> Non
             connection.commit()
             connection.close()
             signal.emit()
-            if f"mastery import {days} day(s) old" not in window.ticker.fullText():
+            said = f"mastery import {days} day{'' if days == 1 else 's'} old"
+            if said not in window.ticker.fullText():
                 problems.append(f"status line: not refreshed after an import "
                                 f"({days} days): {window.ticker.fullText()!r}")
     print(f"status line        : {line}")
@@ -16718,13 +17054,53 @@ def _check_the_profile_id_and_switch_are_saved(app, problems: list) -> None:
         _settle(app)
         if server.calls:
             problems.append("profile id: the reload button fetched with an invalid id")
+        # "Copy address" with something that is no id copies nothing and says
+        # what an id looks like; the address would lead to an error page.
+        from PySide6.QtWidgets import QApplication
+        QApplication.clipboard().setText("untouched")
+        card._copy_profile_url()
+        if QApplication.clipboard().text() != "untouched":
+            problems.append("profile id: an address with an invalid id was copied: "
+                            f"{QApplication.clipboard().text()!r}")
+        if not card.profile_notice.isVisibleTo(card) \
+                or "24 characters" not in card.profile_notice.text():
+            problems.append("profile id: copying with an invalid id says "
+                            f"{card.profile_notice.text()!r}")
+        # Said under the buttons and not at the end of the card: there it
+        # stood below the instructions, out of a window 900 pixels high.
+        _settle(app)
+        if card.profile_notice.y() > card.profile_feedback.y():
+            problems.append("profile id: what Copy address says stands under "
+                            "the instructions, at "
+                            f"{card.profile_notice.y()} of {card.height()}")
         card.account_edit.setText(_ProfileServer.ID.upper())
+        card._copy_profile_url()
+        if _ProfileServer.ID not in QApplication.clipboard().text().lower() \
+                or "Address copied" not in card.profile_notice.text():
+            problems.append("profile id: a valid id was not copied as an address: "
+                            f"{QApplication.clipboard().text()!r}")
         card.account_edit.editingFinished.emit()
         if cfg.get("profile.account_id", "") != _ProfileServer.ID \
                 or _ProfileServer.ID not in written():
             problems.append("profile id: a valid id was not stored on editingFinished")
         if server.calls:
             problems.append("profile id: storing the id made a request")
+        # Another text leaves the stored id alone; an emptied field removes it.
+        card.account_edit.setText("not-an-id")
+        card.account_edit.editingFinished.emit()
+        if cfg.get("profile.account_id", "") != _ProfileServer.ID:
+            problems.append("profile id: an invalid text changed the stored id")
+        card.account_edit.setText("")
+        card.account_edit.editingFinished.emit()
+        if cfg.get("profile.account_id", "") or _ProfileServer.ID in written():
+            problems.append("profile id: emptying the field left the id stored")
+        if card.reload_btn.isEnabled():
+            problems.append("profile id: without an id the reload button is on")
+        if "Enter your account id to fetch" not in card.state_label.text():
+            problems.append("profile id: without an id the card says "
+                            f"{card.state_label.text()!r}")
+        card.account_edit.setText(_ProfileServer.ID)
+        card.account_edit.editingFinished.emit()
         card.auto_box.setChecked(False)
         if cfg.get("profile.auto_fetch", True) is not False \
                 or "auto_fetch = false" not in written():
@@ -16750,8 +17126,9 @@ def _check_the_profile_id_and_switch_are_saved(app, problems: list) -> None:
 def _check_a_run_without_an_id_asks_nobody(app, problems: list) -> None:
     """The release's offline start: no id, no request, nothing waited for.
 
-    `wf-gui --self-test` builds the window and never the scheduler; and a
-    scheduler with no id (or built by mistake in that start) finds nothing due.
+    `wf-gui --self-test` builds the window and never the scheduler, and the
+    pages it opens ask no service; and a scheduler with no id (or built by
+    mistake in that start) finds nothing due.
     """
     import urllib.request
 
@@ -16778,7 +17155,12 @@ def _check_a_run_without_an_id_asks_nobody(app, problems: list) -> None:
         built, detail = _self_test_builds_a_clock()
         if built:
             problems.append(f"no id: the self-test builds the scheduler ({detail})")
-        print("no id              : no request, nothing waited for")
+        hosts = _self_test_asked()
+        if hosts:
+            problems.append(f"no id: the self-test tried {len(hosts)} request(s), "
+                            f"to {', '.join(sorted(set(hosts)))}")
+        print("no id              : no request, nothing waited for, the self-test "
+              + (f"tried {len(hosts)} request(s)" if hosts else "asked nobody"))
     finally:
         urllib.request.urlopen, profile_fetch_mod.request = saved
 
@@ -17111,6 +17493,23 @@ def _check_the_pictures_card_and_the_import(app, problems: list) -> None:
 
 
 _SELF_TEST_CLOCK_RESULT: list = []
+#: The hosts that one run of the self-test tried to ask, one entry a request.
+_SELF_TEST_ASKED: list = []
+
+
+def _self_test_asked() -> list:
+    """The hosts the real `wf-gui --self-test` start tried to ask.
+
+    Its walk opens every page, and Fissures and Rivens ask their service on the
+    first visit. Until 1.7.1 the self-test did ask (the board, the game's world
+    state behind it, the riven week), so every run of this file and every
+    release build made three real requests - and a board slow to answer ended
+    the self-test in an abort, which stopped a build of 1.7.1. The child's
+    opener is a stand-in that writes the host down and fails, so this file asks
+    nobody either way.
+    """
+    _self_test_builds_a_clock()
+    return list(_SELF_TEST_ASKED)
 
 
 def _self_test_builds_a_clock() -> tuple[bool, str]:
@@ -17131,20 +17530,36 @@ def _self_test_builds_a_clock() -> tuple[bool, str]:
     home = tempfile.mkdtemp(prefix="wft-clock-")
     try:
         marker = os.path.join(home, "scheduler-built")
+        asked = os.path.join(home, "asked")
         env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=os.path.join(home, "c"),
                    XDG_DATA_HOME=os.path.join(home, "d"), QT_QPA_PLATFORM="offscreen",
-                   WFT_TEST_MARKER=marker)
+                   WFT_TEST_MARKER=marker, WFT_TEST_ASKED=asked)
         root = pathlib.Path(__file__).resolve().parent.parent
-        code = ("import os, sys; sys.path.insert(0, %r); from ui import app; "
-                "assert hasattr(app, 'build_scheduler'), 'main no longer has build_scheduler to watch'; "
-                "app.build_scheduler = lambda *a, **k: open(os.environ['WFT_TEST_MARKER'], 'w').close(); "
-                "sys.exit(app.main(['--self-test']))" % str(root))
-        # With the fault handler: this start once ended in an abort (exit -6)
-        # with nothing on stderr and could not be made to do it again in 21
-        # tries; the next one says where every thread stood.
+        # Every request of the program ends in `OpenerDirector.open`, whether
+        # it came through `urlopen` or an opener of its own.
+        code = ("import os, sys, urllib.request\n"
+                "sys.path.insert(0, %r)\n"
+                "def no_network(self, fullurl, *a, **k):\n"
+                "    host = getattr(fullurl, 'host', None) or str(fullurl)\n"
+                "    with open(os.environ['WFT_TEST_ASKED'], 'a') as out:\n"
+                "        out.write(host + '\\n')\n"
+                "    raise OSError('this test has no network')\n"
+                "urllib.request.OpenerDirector.open = no_network\n"
+                "from ui import app\n"
+                "assert hasattr(app, 'build_scheduler'), 'main no longer has build_scheduler to watch'\n"
+                "app.build_scheduler = lambda *a, **k: open(os.environ['WFT_TEST_MARKER'], 'w').close()\n"
+                "sys.exit(app.main(['--self-test']))\n" % str(root))
+        # With the fault handler: this start twice ended in an abort (exit -6).
+        # The first time nothing was on stderr and 21 tries did not repeat it;
+        # the second time the handler showed the thread of the Fissures page
+        # inside its request while the interpreter was already going. The
+        # self-test asks nobody since, and the handler stays for the next one.
         done = subprocess.run([sys.executable, "-X", "faulthandler", "-c", code],
                               env=env, capture_output=True, text=True, timeout=240)
         built = os.path.exists(marker)
+        if os.path.exists(asked):
+            with open(asked) as lines:
+                _SELF_TEST_ASKED.extend(lines.read().split())
         if "SELF-TEST OK" not in done.stdout:
             result = (True, f"the self-test did not finish (exit {done.returncode}, "
                             f"stdout {done.stdout.strip()[-60:]!r}, "
@@ -17426,6 +17841,1209 @@ def _check_the_reference_update_is_started_only_by_the_running_application(app, 
     print("reference start    : behind the self-test guard, between profile and pictures")
 
 
+def _own_copy(cfg):
+    """A copy of the run's database in a folder of its own, for a check that
+    deletes or rewrites holdings."""
+    from wft import config as config_mod
+
+    home = pathlib.Path(tempfile.mkdtemp())
+    testdb.copy_database(cfg.db_path, home / "warframe.sqlite")
+    own = config_mod.load()
+    own.override("paths.data_dir", str(home))
+    return own
+
+
+def _empty_holdings(connection) -> None:
+    for table in ("observations", "imports", "owned_parts", "owned_items",
+                  "owned_relics", "kept_items"):
+        connection.execute(f"DELETE FROM {table}")
+    connection.commit()
+
+
+def _unique_of(connection, table: str, name: str) -> str:
+    return connection.execute(
+        f"SELECT unique_name FROM {table} WHERE name = ?", (name,)).fetchone()[0]
+
+
+def _answering(patches, box, asked: list, told: list, answer=None) -> None:
+    """Questions are answered with `answer` (Yes), and both kinds are kept."""
+    from PySide6.QtWidgets import QMessageBox
+
+    def question(_parent, _title, text, *args, **kwargs):
+        asked.append(text)
+        return QMessageBox.Yes if answer is None else answer
+
+    patches.set(box, "question", question)
+    patches.set(box, "information",
+                lambda _parent, _title, text, *a, **k: told.append(text))
+    patches.set(box, "warning",
+                lambda _parent, _title, text, *a, **k: told.append(text))
+
+
+def _check_questions_bookings_and_empty_pages(app, cfg, problems: list) -> None:
+    """Every Yes/No question ends with one and has a short title, "Got one" can
+    be undone, an empty page says why, and no error shows a class name."""
+    import urllib.error
+
+    from PySide6.QtWidgets import QLabel, QMessageBox
+    from ui.widgets.empty_state import NO_INVENTORY
+    from wft import net
+    from wft.data import db as dbq
+    from wft.i18n import shown
+
+    cfg = _own_copy(cfg)
+    connection = dbq.connect(cfg.db_path)
+    _empty_holdings(connection)
+    rhino = _unique_of(connection, "items", "Rhino Prime")
+    parts = connection.execute(
+        "SELECT unique_name, count_needed FROM parts WHERE item_unique = ? "
+        "AND alias_of IS NULL", (rhino,)).fetchall()
+
+    patches, asked, defaults = _Patches(), [], {}
+
+    def question(_parent, title, text, *args, **_kwargs):
+        asked.append((title, text))
+        defaults[title] = args[-1] if args else None
+        return QMessageBox.No
+
+    try:
+        patches.set(QMessageBox, "question", question)
+        window = _app_window(cfg)
+        window.remember_geometry = False
+        for name in ("Ducats", "I offer"):
+            window.select(name)
+            _settle(app)
+            texts = [label.text() for label in
+                     window._pages[name].findChildren(QLabel)]
+            if str(shown(NO_INVENTORY)) not in texts:
+                problems.append(f"{name}: an empty inventory is not said")
+
+        for part in parts:
+            dbq.set_part_count(connection, part["unique_name"],
+                               part["count_needed"] * 3)
+        dbq.set_item_count(connection, rhino, 3)
+        window.select("I offer")
+        _settle(app)
+        offer, want = window._pages["I offer"], window._pages["I want"]
+        if offer._why_empty() == str(shown(NO_INVENTORY)):
+            problems.append("I offer: filtered and empty read the same")
+
+        first = parts[0]["unique_name"]
+        row = type("Row", (), {"part_unique": first, "item": "Rhino Prime",
+                               "part": "x", "count": 2})()
+        held = dbq.owned_count(connection, first)
+        dbq.set_part_count(connection, first, held, "video")
+        want._got_one(row)
+        if dbq.owned_count(connection, first) != held + 1:
+            problems.append("Got one did not add 1")
+        if want.booked.button.isHidden():
+            problems.append("Got one shows no Undo")
+        want.booked.button.click()
+        if dbq.owned_count(connection, first) != held:
+            problems.append("Undo did not take the 1 back")
+        if dbq.source_of(connection, "part", first) != "video":
+            problems.append(
+                "Undo left the row with the source "
+                f"{dbq.source_of(connection, 'part', first)!r}, not the one "
+                "it had before the booking")
+
+        # A second click right behind a booking books nothing: the rows have
+        # moved and another part stands under the pointer.
+        want._booked_at = None
+        want._got_one(row)
+        want._got_one(row)
+        if dbq.owned_count(connection, first) != held + 1:
+            problems.append("two clicks on Got one in a row booked "
+                            f"{dbq.owned_count(connection, first) - held} parts")
+        want._booked_at = None       # the pause is over
+        want._got_one(row)
+        if dbq.owned_count(connection, first) != held + 2:
+            problems.append("Got one books nothing after its pause")
+        dbq.set_part_count(connection, first, held, "video")
+
+        # A piece that is itself a built item (Bronco Prime inside Akbronco
+        # Prime): the built copy counts as held, and one more piece is one
+        # more, not the built copy a second time.
+        twin = next((found["unique_name"] for found in connection.execute(
+            "SELECT p.unique_name FROM parts p JOIN items i "
+            "ON i.unique_name = p.unique_name WHERE p.alias_of IS NULL "
+            "AND i.name LIKE '% Prime' ORDER BY p.unique_name")
+            if not dbq.is_uncounted(connection, found["unique_name"])), None)
+        if twin is None:
+            problems.append("no piece that is itself an item to book")
+        else:
+            dbq.set_part_count(connection, twin, 0)
+            dbq.set_item_count(connection, twin, 1)
+            want._booked_at = None
+            row = type("Row", (), {"part_unique": twin, "item": "x",
+                                   "part": "x", "count": 1})()
+            want._got_one(row)
+            if dbq.owned_count(connection, twin) != 2:
+                problems.append(
+                    "Got one on a piece with 1 built copy left "
+                    f"{dbq.owned_count(connection, twin)}, not 2")
+            want.booked.button.click()
+            if dbq.owned_count(connection, twin) != 1:
+                problems.append(
+                    "Undo on a piece with 1 built copy left "
+                    f"{dbq.owned_count(connection, twin)}, not 1")
+            dbq.set_item_count(connection, twin, 0)
+
+        collection = window._pages["Collection"]._inventory
+        plan, ducats = window._pages["Plan"], window._pages["Ducats"]
+        collection._render_sources()
+        for ask_it in (
+                lambda: plan._built_it({"unique": rhino, "name": "Rhino Prime"}),
+                lambda: ducats._traded_built(
+                    {"unique": rhino, "name": "Rhino Prime", "count": 3}),
+                lambda: ducats._gave_away(
+                    {"unique": rhino, "name": "Rhino Prime"}),
+                lambda: offer._gone(row),
+                collection._clear_source):
+            before = len(asked)
+            ask_it()
+            if len(asked) != before + 1:
+                problems.append("a question was not asked")
+        from ui.widgets.import_history import ImportHistory
+
+        relic = connection.execute("SELECT unique_name FROM relics").fetchone()[0]
+        journal = dbq.start_import(connection, "smoke")
+        dbq.set_relic_count(connection, relic, 5, "video")
+        dbq.record_observation(connection, journal, "relic", relic, 2, 5)
+        connection.commit()
+        history = ImportHistory(connection,
+                                names=lambda: dbq.GameNames(connection))
+        history._undo()
+        history.deleteLater()
+        for title in ("Remove this source?", "Take import back?"):
+            if defaults.get(title) != QMessageBox.No:
+                problems.append(f"{title!r}: Enter answers Yes")
+        for title, text in asked:
+            if not text.endswith("?"):
+                problems.append(f"question does not end in one: {text!r}")
+            if not 2 <= len(title.split()) <= 4:
+                problems.append(f"question title not short: {title!r}")
+
+        for exc in (urllib.error.URLError(OSError(-3, "no name")),
+                    KeyError("x"), TimeoutError()):
+            said = str(net.reason(exc, "example.org"))
+            if any(word in said for word in ("Error", "urlopen", "Errno", "'x'")):
+                problems.append(f"{type(exc).__name__} is shown as {said!r}")
+        window.close()
+    finally:
+        connection.close()
+        patches.restore()
+    print("questions, undo    : asked as questions, one booking taken back")
+
+
+def _check_a_ready_set_opens_its_pieces(app, cfg, problems: list) -> None:
+    """A click on a row of Plan's "Ready to build" opens the set's dialog."""
+    from PySide6.QtWidgets import QTableWidget
+    from ui.views import plan_view
+    from ui.widgets import item_detail
+    from wft.data import db as dbq
+
+    cfg = _own_copy(cfg)
+    connection = dbq.connect(cfg.db_path)
+    _empty_holdings(connection)
+    rhino = _unique_of(connection, "items", "Rhino Prime")
+    for part in connection.execute(
+            "SELECT unique_name, count_needed FROM parts WHERE item_unique = ? "
+            "AND alias_of IS NULL", (rhino,)).fetchall():
+        dbq.set_part_count(connection, part["unique_name"], part["count_needed"])
+    connection.close()
+
+    patches, opened, before = _Patches(), [], len(_SLOT_EXCEPTIONS)
+    try:
+        patches.set(item_detail.ItemDetail, "exec",
+                    lambda self: opened.append(self.windowTitle()) or 0)
+        page = plan_view.PlanView(cfg)
+        page.refresh()
+        table = next(t for t in page.findChildren(QTableWidget)
+                     if t.columnCount() == 4)
+        table.cellClicked.emit(0, 0)
+        _settle(app)
+        if opened != ["Rhino Prime"]:
+            problems.append(f"plan ready: a click on the row opened {opened}, "
+                            f"errors {_SLOT_EXCEPTIONS[before:]!r}")
+        page.deleteLater()
+    finally:
+        del _SLOT_EXCEPTIONS[before:]
+        patches.restore()
+    print("plan ready row     : a click opens the set")
+
+
+def _check_removing_a_source_says_and_counts_it(app, cfg, problems: list) -> None:
+    """"Recorded by source" names the relics too, the choice holds only sources
+    with something to remove, and the question and the result carry the same
+    three counts that are then gone."""
+    from PySide6.QtWidgets import QMessageBox
+    from ui.views import inventory_view
+    from wft.data import db as dbq
+
+    cfg = _own_copy(cfg)
+    connection = dbq.connect(cfg.db_path)
+    _empty_holdings(connection)
+    part = connection.execute("SELECT unique_name FROM parts WHERE name LIKE "
+                              "'Rhino Prime%' AND alias_of IS NULL").fetchone()[0]
+    relic = connection.execute("SELECT unique_name FROM relics").fetchone()[0]
+    rhino = _unique_of(connection, "items", "Rhino Prime")
+    ash = _unique_of(connection, "items", "Ash Prime")
+    dbq.set_part_count(connection, part, 2, "manual")
+    dbq.set_relic_count(connection, relic, 7, "manual")
+    dbq.set_item_count(connection, rhino, 3, "manual")
+    # Mastered and not held: not a built item, and nothing to remove.
+    dbq.set_item_mastered(connection, ash, source="profile")
+    connection.commit()
+
+    patches, asked, told = _Patches(), [], []
+    try:
+        _answering(patches, QMessageBox, asked, told)
+        page = inventory_view.InventoryView(cfg)
+        page.refresh()
+        listed = page.sources_label.text()
+        choices = [page.clear_combo.itemText(i)
+                   for i in range(page.clear_combo.count())]
+        for wanted in ("2 part(s) across 1 kind(s) — entered by hand",
+                       "3 built item(s) across 1 kind(s) — entered by hand",
+                       "7 relic(s) across 1 kind(s) — entered by hand",
+                       "1 item(s) marked as mastered, none held"):
+            if wanted not in listed:
+                problems.append(f"sources: {wanted!r} missing in {listed!r}")
+        if choices != ["entered by hand"]:
+            problems.append(f"sources: the choice offers {choices}")
+        page._clear_source()
+        counts = ("2 part(s)", "3 built item(s)", "7 relic(s)")
+        for label, texts in (("question", asked), ("result", told)):
+            if not texts or not all(word in texts[-1] for word in counts):
+                problems.append(f"sources: the {label} says {texts}")
+        if asked and "Mastery is kept." not in asked[-1]:
+            problems.append(f"sources: the question keeps quiet about mastery")
+        left = dbq.holdings_counts(connection)
+        if (left["parts"], left["items"], left["relics"], left["mastered"]) != (
+                (0, 0), (0, 0), (0, 0), 1):
+            problems.append(f"sources: after removing, {left}")
+        if page.clear_btn.isEnabled():
+            problems.append("sources: the button stays on with nothing to remove")
+        page.deleteLater()
+    finally:
+        connection.close()
+        patches.restore()
+    print("remove a source    : relics named, 3 counts asked and reported")
+
+
+def _check_a_failed_reading_frees_the_button(app, cfg, problems: list) -> None:
+    """A test capture that raises or finds no window leaves the button usable,
+    says why, and leaves the Rewards page what it showed before."""
+    from ui.views import relic_panel as RP
+    from ui.workers import relic_trigger as RT
+    from wft.capture import window as cap
+    from wft.i18n import msg
+
+    cfg = _setup_cfg(data=True, key="F8")
+    patches = _Patches()
+    try:
+        def no_display(*_a, **_k):
+            raise cap.CaptureError(msg("cannot open X display (is DISPLAY set?)"))
+
+        patches.set(cap, "find_game", no_display)
+        try:
+            error = str(RT.run_trigger(cfg).error)
+        except cap.CaptureError as exc:
+            error = f"raised {exc}"
+        if "could not be looked for" not in error:
+            problems.append(f"failed reading: no display gives {error!r}")
+
+        def crash(*_a, **_k):
+            raise cap.CaptureError(msg("XQueryPointer failed"))
+
+        window = _app_window(cfg)
+        window.remember_geometry = False
+        panel = window.relic_panel
+        control = window._pages["Settings"].findChildren(
+            __import__("ui.views.relic_control_view", fromlist=["x"])
+            .RelicControlView)[0]
+        window.select("Rewards")
+        _settle(app)
+        was = (panel.idle_label.isVisibleTo(panel), panel.briefing.isVisibleTo(panel))
+        patches.set(RP, "run_trigger", crash)
+        for attempt in (1, 2):
+            control._trigger()
+            panel._worker.wait(5000)
+            _settle(app)
+            if not control.trigger_btn.isEnabled():
+                problems.append(f"failed reading {attempt}: the button stays grey")
+                break
+        note = getattr(control, "failure_note", None)
+        if note is None or not note.isVisibleTo(control) \
+                or "XQueryPointer failed" not in note.text():
+            problems.append("failed reading: Settings does not say why")
+        window.select("Plan")
+        window.select("Rewards")
+        now = (panel.idle_label.isVisibleTo(panel), panel.briefing.isVisibleTo(panel))
+        if was != (True, True) or now != was:
+            problems.append(f"failed reading: the page showed (status, briefing) "
+                            f"{was}, afterwards {now}")
+        note = getattr(panel, "failure_note", None)
+        reason = note.text() if note is not None else ""
+        if not panel.verdict_banner.text().startswith("RESCAN") \
+                or "XQueryPointer failed" not in reason:
+            problems.append(f"failed reading: banner "
+                            f"{panel.verdict_banner.text()!r}, reason {reason!r}")
+        # A result on screen goes: it is the screen before, not this one.
+        panel.show_result(_trigger_result(["a", "b", "c", "d"], 4))
+        _settle(app)
+        before = sum(card.isVisibleTo(panel) for card in panel.cards)
+        control._trigger()
+        panel._worker.wait(5000)
+        _settle(app)
+        shown_cards = sum(card.isVisibleTo(panel) for card in panel.cards)
+        if before != 4 or shown_cards != 0:
+            problems.append(f"failed reading: {before} cards before, "
+                            f"{shown_cards} left under the banner")
+        if not panel.verdict_banner.text().startswith("RESCAN"):
+            problems.append("failed reading: no banner over the emptied result")
+        window.close()
+    finally:
+        patches.restore()
+    print("failed reading     : button free, reason said, page kept")
+
+
+def _check_the_riven_filter_keeps_the_table(app, cfg, problems: list) -> None:
+    """Filtering the riven board leaves a table as tall as what matched, and
+    says so when nothing did."""
+    import time
+
+    from PySide6.QtWidgets import QLineEdit, QLabel
+    from ui.views import riven_view as riven_view_mod
+    from wft.data import db as dbq
+    from wft.riven import prices as prices_mod
+
+    cfg = _setup_cfg(data=True, key="F8")
+    connection = dbq.connect(cfg.db_path)
+    # The weapons filtered for sit far down the order by price.
+    prices_mod.store(connection, "2026-08-31", [
+        {"item_type": "Rifle Riven Mod",
+         "weapon": f"Braton {i:02d}" if i < 30 else f"Zylok {i:02d}",
+         "rerolled": 1, "avg": 1.0, "stddev": 1.0, "price_min": 1,
+         "price_max": 500 - i, "pop": 3, "median": 100 - i}
+        for i in range(40)])
+    connection.close()
+    window = _app_window(cfg)
+    window.remember_geometry = False
+    window.resize(1600, 900)
+    window.select("Rivens")
+    riven_view_mod.wait_for_fetches()
+
+    def wait():
+        for _ in range(3):
+            _settle(app)
+            time.sleep(0.15)
+        _settle(app)
+
+    wait()
+    page = window._pages["Rivens"]
+    table = page._board_table
+    search = next(e for e in page.findChildren(QLineEdit))
+    full = table.height()
+    # As it was found: a filter that matches nothing, then one that matches
+    # rows of which the first ones of the list are all hidden.
+    search.setText("zzzzqqqq")
+    wait()
+    said = [l for l in page.findChildren(QLabel)
+            if l.text() == "No weapon matches the filter." and l.isVisibleTo(page)]
+    if not said:
+        problems.append("riven filter: nothing matches and nothing says so")
+    search.setText("Zylok")
+    wait()
+    # A change of width fits the table again.
+    window.resize(1500, 900)
+    wait()
+    shown_rows = sum(not table.isRowHidden(r) for r in range(table.rowCount()))
+    if shown_rows != 10 or table.height() < full * 0.6:
+        problems.append(f"riven filter: {shown_rows} row(s) match, the table is "
+                        f"{table.height()}px, unfiltered {full}px")
+    search.setText("")
+    wait()
+    if table.height() != full:
+        problems.append(f"riven filter: cleared, {table.height()}px not {full}px")
+    window.close()
+    print("riven filter       : the table keeps its height, no match is said")
+
+
+def _check_the_status_line_follows_every_write(app, cfg, problems: list) -> None:
+    """Built it, It's gone, Got one, removing a source and Add and correct
+    reach the status line without a change of page."""
+    from PySide6.QtWidgets import QMessageBox
+    from wft.data import db as dbq
+
+    cfg = _own_copy(cfg)
+    connection = dbq.connect(cfg.db_path)
+    _empty_holdings(connection)
+    rhino = _unique_of(connection, "items", "Rhino Prime")
+    parts = connection.execute(
+        "SELECT unique_name, name, count_needed FROM parts WHERE item_unique = ? "
+        "AND alias_of IS NULL", (rhino,)).fetchall()
+    for part in parts:
+        dbq.set_part_count(connection, part["unique_name"],
+                           part["count_needed"] * 3)
+    dbq.set_item_count(connection, rhino, 3)
+
+    patches, asked, told = _Patches(), [], []
+    try:
+        _answering(patches, QMessageBox, asked, told)
+        window = _app_window(cfg)
+        window.remember_geometry = False
+        _settle(app)
+        window._refresh_status()
+
+        def follows(label, write):
+            write()
+            _settle(app)
+            counts = dbq.holdings_counts(connection)
+            wanted = (f"{counts['parts'][1]:,} part(s) · {counts['items'][1]:,} "
+                      f"built").replace(",", ".")
+            if wanted not in window.ticker.fullText():
+                problems.append(f"status after {label}: {wanted!r} not in "
+                                f"{window.ticker.fullText()!r}")
+
+        collection = window._pages["Collection"]._inventory
+        plan, ducats = window._pages["Plan"], window._pages["Ducats"]
+        first = parts[0]
+        row = type("Row", (), {"part_unique": first["unique_name"],
+                               "item": "Rhino Prime", "part": "x", "count": 1})()
+
+        def add():
+            collection.name_edit.setText(first["name"])
+            collection.count_spin.setValue(9)
+            collection._add_entry()
+
+        follows("Add and correct", add)
+        follows("Got one", lambda: window._pages["I want"]._got_one(row))
+        follows("Gone (I offer)", lambda: window._pages["I offer"]._gone(row))
+        follows("Built it", lambda: plan._built_it(
+            {"unique": rhino, "name": "Rhino Prime"}))
+        follows("It's gone (built)", lambda: ducats._traded_built(
+            {"unique": rhino, "name": "Rhino Prime", "count": 4}))
+        follows("It's gone (set)", lambda: ducats._gave_away(
+            {"unique": rhino, "name": "Rhino Prime"}))
+        collection._render_sources()
+        follows("Remove a source", collection._clear_source)
+        window.close()
+    finally:
+        connection.close()
+        patches.restore()
+    print("status line        : follows every write")
+
+
+def _check_deleting_the_inventory_forgets_the_mastery_import(app, cfg,
+                                                             problems: list) -> None:
+    """After "Delete my inventory" no page says the mastery was imported today
+    or names what was newly mastered."""
+    from PySide6.QtWidgets import QLabel, QMessageBox
+    from wft.data import db as dbq
+    from wft.profile import fetch
+
+    cfg = _own_copy(cfg)
+    connection = dbq.connect(cfg.db_path)
+    connection.execute("DELETE FROM fetch_log")
+    dbq.note_mastery_import(connection)
+    connection.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)",
+                       (fetch.SNAPSHOT_KEY, fetch.stamp(fetch.utcnow())))
+    fetch.record(connection, fetch.utcnow(), "manual", 200, "2 newly mastered: A, B")
+    connection.commit()
+
+    patches, asked, told = _Patches(), [], []
+    try:
+        _answering(patches, QMessageBox, asked, told)
+        window = _app_window(cfg)
+        window.remember_geometry = False
+        settings = window._pages["Settings"]
+        patches.set(settings, "_confirm", lambda *a, **k: True)
+        patches.set(settings, "_restart", lambda: None)
+        patches.set(__import__("ui.reset", fromlist=["x"]), "to_trash",
+                    lambda path: False)
+        settings._delete_inventory()
+        window.select("I want")
+        _settle(app)
+        status = window.ticker.fullText()
+        if "mastery import not recorded yet" not in status:
+            problems.append(f"delete inventory: status says {status!r}")
+        labels = [l.text() for l in window._pages["I want"].findChildren(QLabel)]
+        if any("Mastery last imported" in l and "not recorded yet" not in l
+               for l in labels):
+            problems.append("delete inventory: I want still dates the mastery")
+        window.select("Import")
+        card = window._pages["Import"].profile_import
+        card.refresh_state()
+        if "newly mastered" in card.state_label.text():
+            problems.append(f"delete inventory: Import says "
+                            f"{card.state_label.text()!r}")
+        if fetch.last(connection) is None:
+            problems.append("delete inventory: the request log was dropped, and "
+                            "with it the pause between requests")
+        window.close()
+    finally:
+        connection.close()
+        patches.restore()
+    print("delete inventory   : the mastery import is forgotten with it")
+
+
+def _check_open_in_browser_says_when_it_failed(app, cfg, problems: list) -> None:
+    from ui import file_dialogs
+    from ui.views import trading_view
+
+    cfg = _own_copy(cfg)
+    patches = _Patches()
+    try:
+        patches.set(file_dialogs.QDesktopServices if hasattr(
+            file_dialogs, "QDesktopServices") else trading_view.QDesktopServices,
+            "openUrl", staticmethod(lambda url: False))
+        page = trading_view.TradingView(cfg, "want")
+        page.refresh()
+        page._open_in_browser()
+        if "did not open" not in page.copy_note.text():
+            problems.append(f"open in browser: a failure reads "
+                            f"{page.copy_note.text()!r}")
+        page.deleteLater()
+    finally:
+        patches.restore()
+    print("open in browser    : a failure is said")
+
+
+def _check_an_empty_window_class_is_not_saved(app, cfg, problems: list) -> None:
+    from PySide6.QtWidgets import QMessageBox
+    from ui.views import settings_view
+
+    cfg = _setup_cfg(data=True, key="F8")
+    patches, asked, told = _Patches(), [], []
+    try:
+        patches.env("XDG_CONFIG_HOME", tempfile.mkdtemp(prefix="wft-config-"))
+        _answering(patches, QMessageBox, asked, told)
+        page = settings_view.SettingsView(cfg)
+        page.window_class_edit.setText("   ")
+        page._save_capture_settings()
+        if cfg.get("game.window_class") != "warframe":
+            problems.append(f"window class: empty was saved, now "
+                            f"{cfg.get('game.window_class')!r}")
+        if len(told) != 1 or "Detect..." not in told[0]:
+            problems.append(f"window class: said {told}")
+        page.deleteLater()
+    finally:
+        patches.restore()
+    print("window class       : an empty field is refused")
+
+
+def _check_a_probe_that_reads_nothing_holds_save_back(app, cfg,
+                                                      problems: list) -> None:
+    """"Read the names" that recognises nothing takes the highlight off "Save",
+    and "Save" asks first; moving the marks brings it back."""
+    import numpy
+    from PySide6.QtWidgets import QMessageBox
+    from ui.views import calibrate_dialog
+    from ui.workers import relic_trigger
+
+    cfg = _setup_cfg(data=True, key="F8")
+    patches, asked, told = _Patches(), [], []
+    try:
+        patches.env("XDG_CONFIG_HOME", tempfile.mkdtemp(prefix="wft-config-"))
+        _answering(patches, QMessageBox, asked, told, QMessageBox.Cancel)
+        patches.set(relic_trigger, "run_on_image",
+                    lambda *a, **k: _trigger_result(["", ""], 0))
+        dialog = calibrate_dialog.CalibrateDialog(cfg)
+        dialog.resize(1200, 800)
+        dialog.show()
+        frame = numpy.zeros((1080, 1920, 3), dtype=numpy.uint8)
+        dialog._set_image(dialog._pixmap_of(frame), frame, "black")
+        _settle(app)
+        dialog._on_picked(0.2, 0.3, 0.12, 0.2)
+        dialog._test_read()
+        if dialog.save_btn.objectName() == "Primary":
+            problems.append("calibrate: nothing read and Save is still highlighted")
+        dialog._save()
+        if not asked or "recognised no name" not in asked[-1]:
+            problems.append(f"calibrate: Save asked {asked}, told {told}")
+        if told:
+            problems.append(f"calibrate: saved after the answer was no: {told}")
+        dialog._marks_changed()
+        if dialog.save_btn.objectName() != "Primary":
+            problems.append("calibrate: moved marks keep the old probe's verdict")
+        dialog.reject()
+    finally:
+        patches.restore()
+    print("calibrate probe    : reading nothing holds Save back")
+
+
+def _check_taking_an_import_back_says_what_stayed(app, cfg, problems: list) -> None:
+    from PySide6.QtWidgets import QMessageBox
+    from ui.widgets.import_history import ImportHistory
+    from wft.data import db as dbq
+
+    cfg = _own_copy(cfg)
+    connection = dbq.connect(cfg.db_path)
+    _empty_holdings(connection)
+    relics = [r[0] for r in connection.execute(
+        "SELECT unique_name FROM relics LIMIT 4")]
+    journal = dbq.start_import(connection, "smoke")
+    for relic in relics:
+        dbq.set_relic_count(connection, relic, 5, "video")
+        dbq.record_observation(connection, journal, "relic", relic, 2, 5)
+    dbq.set_relic_count(connection, relics[1], 9, "manual")
+    dbq.set_relic_count(connection, relics[2], 2, "manual")
+    connection.commit()
+    patches, asked, told = _Patches(), [], []
+    try:
+        _answering(patches, QMessageBox, asked, told)
+        card = ImportHistory(connection, names=lambda: dbq.GameNames(connection))
+        card.refresh()
+        card._undo()
+        said = told[-1] if told else ""
+        before = asked[-1] if asked else ""
+        for wanted in ("2 rows will be put back", "1 row will be left alone",
+                       "1 row already stand as before"):
+            if wanted.split(" ", 1)[0] not in before or \
+                    wanted.split(" ", 2)[2] not in before:
+                problems.append(f"take back: the question lacks {wanted!r}: "
+                                f"{before!r}")
+        for wanted in ("2 rows put back", "1 row left alone: changed since",
+                       "1 row already stood as before"):
+            if wanted.split(" ", 1)[0] not in said or \
+                    wanted.split(" ", 2)[2] not in said:
+                problems.append(f"take back: {wanted!r} not said: {said!r}")
+        card.deleteLater()
+    finally:
+        connection.close()
+        patches.restore()
+    print("take an import back: the rows that stayed are said, with why")
+
+
+def _check_counts_name_pieces_and_kinds(app, cfg, problems: list) -> None:
+    """Never more kinds than pieces; the backup, the Setup card and the status
+    line count pieces the same way."""
+    from wft import readiness
+    from wft.data import backup, db as dbq
+
+    cfg = _own_copy(cfg)
+    connection = dbq.connect(cfg.db_path)
+    _empty_holdings(connection)
+    part = connection.execute("SELECT unique_name FROM parts WHERE name LIKE "
+                              "'Rhino Prime%' AND alias_of IS NULL").fetchone()[0]
+    dbq.set_part_count(connection, part, 4, "video")
+    for name in ("Rhino Prime", "Ash Prime", "Nyx Prime"):
+        dbq.set_item_mastered(connection, _unique_of(connection, "items", name))
+    dbq.set_item_count(connection, _unique_of(connection, "items", "Rhino Prime"),
+                       2, "video")
+    counts = dbq.holdings_counts(connection)
+    saved = backup.holdings(backup.export_holdings(connection))
+    if counts != saved or counts["items"] != (1, 2) or counts["mastery_only"] != 2:
+        problems.append(f"counts: database {counts}, backup {saved}")
+    info = readiness.inventory_check(cfg, connection).info
+    if (info["parts"], info["kinds"], info["items"]) != (4, 1, 2):
+        problems.append(f"counts: setup card {info}")
+    connection.close()
+    print("counts             : pieces and kinds, one function")
+
+
+def _check_the_exact_name_leads_the_collection(app, cfg, problems: list) -> None:
+    from PySide6.QtCore import Qt
+    from ui.views.library_view import LibraryView
+    from wft.data import db as dbq
+
+    cfg = _own_copy(cfg)
+    connection = dbq.connect(cfg.db_path)
+    _empty_holdings(connection)
+    aklex = _unique_of(connection, "items", "Aklex Prime")
+    lex = _unique_of(connection, "items", "Lex Prime")
+    dbq.set_item_count(connection, lex, 3)
+    dbq.set_part_count(connection, _unique_of(connection, "parts",
+                                              "Aklex Prime Blueprint"), 1)
+    held, total = dbq.set_progress(connection, aklex)
+    connection.close()
+    page = LibraryView(cfg)
+    page.item_search.setText("lex prime")
+    page._reload_items()
+    selected = page.item_list.currentItem()
+    if selected is None or selected.data(Qt.UserRole) != lex:
+        problems.append(f"collection search: 'lex prime' selects "
+                        f"{selected.text() if selected else None!r}")
+    row = next((page.item_list.item(i).text() for i in
+                range(page.item_list.count())
+                if page.item_list.item(i).data(Qt.UserRole) == aklex), "")
+    if not row.endswith(f"{held}/{total}"):
+        problems.append(f"collection: list says {row!r}, detail {held} of {total}")
+    page.deleteLater()
+    print("collection search  : the exact name first, pieces counted once")
+
+
+def _check_a_new_look_asks_no_service(app, cfg, problems: list) -> None:
+    """A theme or text size rebuilds the page on display only: nothing is asked
+    over the network, and every column ends as wide as its text asks."""
+    import time
+
+    from ui.widgets.tables import Table
+    from wft.riven import prices as prices_mod
+    from wft.world import fissures as fissures_mod
+
+    cfg = _own_copy(cfg)
+    patches, asked = _Patches(), []
+    try:
+        patches.env("XDG_CONFIG_HOME", tempfile.mkdtemp(prefix="wft-config-"))
+        window = _app_window(cfg)
+        window.remember_geometry = False
+        for name in ("Fissures", "Rivens", "Plan", "Settings"):
+            window.select(name)
+            _settle(app)
+        modes = [[t.horizontalHeader().sectionResizeMode(c)
+                  for c in range(t.columnCount())]
+                 for t in window.findChildren(Table)]
+        patches.set(fissures_mod, "active",
+                    lambda *a, **k: asked.append("fissures") or [])
+        patches.set(prices_mod, "refresh_if_stale",
+                    lambda *a, **k: asked.append("rivens"))
+        settings = window._pages["Settings"]
+        box = settings.theme_box
+        was_theme, was_size = box.currentIndex(), settings.font_slider.value()
+        box.setCurrentIndex((was_theme + 1) % box.count())
+        settings.font_slider.setValue(was_size + 2)
+        _settle(app)
+        time.sleep(0.3)
+        _settle(app)
+        if asked:
+            problems.append(f"new look: asked {asked}")
+        after = [[t.horizontalHeader().sectionResizeMode(c)
+                  for c in range(t.columnCount())]
+                 for t in window.findChildren(Table)]
+        if modes != after:
+            problems.append("new look: a table's column modes did not come back")
+        box.setCurrentIndex(was_theme)
+        settings.font_slider.setValue(was_size)
+        window.close()
+    finally:
+        patches.restore()
+    print("new look           : no request, columns as before")
+
+
+def _check_a_key_the_game_uses_is_cautioned(app, cfg, problems: list) -> None:
+    from ui.widgets.key_picker import KeyPicker
+
+    cfg = _setup_cfg(data=True, key="F8")
+    for key, wanted in (("F8", False), ("LEFTSHIFT", True), ("RIGHTCTRL", True),
+                        ("A", True), ("7", True), ("SPACE", True), ("TAB", True),
+                        ("PAUSE", False), ("KP1", False), ("", False)):
+        cfg.override("hotkey.key", key)
+        picker = KeyPicker(cfg)
+        caution = getattr(picker, "caution", None)
+        said = caution is not None and caution.isVisibleTo(picker)
+        if said != wanted:
+            problems.append(f"hotkey {key!r}: caution shown is {said}")
+        picker.deleteLater()
+    print("hotkey caution     : for keys the game uses, not for F8")
+
+
+def _check_a_card_says_only_what_its_last_action_did(app, cfg,
+                                                     problems: list) -> None:
+    """A line about an earlier action is replaced or taken away: "Address
+    copied" stood beside "Enter your account id first.", and the green line of a
+    saved entry stayed after the entry was removed."""
+    from PySide6.QtWidgets import QLabel, QMessageBox
+    from ui import file_dialogs
+    from ui.views.inventory_view import InventoryView
+    from ui.widgets.profile_import import ProfileImport
+    from ui.workers.profile_fetch import ProfileFetcher
+    from wft.data import db as dbq
+
+    patches = _Patches()
+    profile, conn, _server, _t0, restore = _profile_world(app)
+    try:
+        card = ProfileImport(profile, conn, fetcher=ProfileFetcher(profile))
+        card.show()
+        _settle(app)
+
+        def said() -> str:
+            return " | ".join(label.text() for label in card.findChildren(QLabel)
+                              if label.isVisibleTo(card))
+
+        card._copy_profile_url()
+        card.account_edit.setText("")
+        card._copy_profile_url()
+        if "Address copied" in said() or "account id first" not in said():
+            problems.append(f"old lines, profile: {said()!r}")
+        card.account_edit.setText(_ProfileServer.ID)
+        bad = pathlib.Path(tempfile.mkdtemp()) / "bad.json"
+        bad.write_text("not a profile")
+        patches.set(file_dialogs, "open_file", lambda *a, **k: str(bad))
+        card._load_mastery()
+        error = card.profile_notice.text()
+        card._copy_profile_url()
+        if not error or error in said() or "Address copied" not in said():
+            problems.append(f"old lines, profile after a bad file: {said()!r}")
+        patches.set(file_dialogs, "open_file", lambda *a, **k: "")
+        card._load_mastery()
+        if "Address copied" in said():
+            problems.append("old lines, profile: kept after another action")
+        card.deleteLater()
+
+        own = _own_copy(cfg)
+        connection = dbq.connect(own.db_path)
+        _empty_holdings(connection)
+        connection.close()
+        patches.set(QMessageBox, "question",
+                    lambda *a, **k: QMessageBox.Yes)
+        patches.set(QMessageBox, "information", lambda *a, **k: None)
+        view = InventoryView(own)
+        view.refresh()
+        view.name_edit.setText("Rhino Prime Systems")
+        view.count_spin.setValue(3)
+        view._add_entry()
+        if "x3" not in view.add_feedback.text():
+            problems.append("old lines, add: a saved entry is not said: "
+                            f"{view.add_feedback.text()!r}")
+        view._clear_source()
+        if "x3" in view.add_feedback.text():
+            problems.append("old lines, add: the entry is still said after it "
+                            "was removed")
+        # Two refusals, one in each card: only the newer one stands.
+        view.name_edit.setText("Zzzz")
+        view._add_entry()
+        refused = view.add_feedback.text()
+        view.mastery_edit.setText("Zzzz")
+        view._set_mastery(True)
+        if "Zzzz" not in refused or view.add_feedback.text() == refused \
+                or "Zzzz" not in view.mastery_feedback.text():
+            problems.append("old lines, add: the refused entry is still said "
+                            f"beside the refused mastery: "
+                            f"{view.add_feedback.text()!r}")
+        refused = view.mastery_feedback.text()
+        view._add_entry()
+        if view.mastery_feedback.text() == refused \
+                or "Zzzz" not in view.add_feedback.text():
+            problems.append("old lines, add: the refused mastery is still said "
+                            f"beside the refused entry: "
+                            f"{view.mastery_feedback.text()!r}")
+        view.conn.close()
+        view.deleteLater()
+        _settle(app)
+    finally:
+        patches.restore()
+        restore()
+        conn.close()
+    print("old lines          : the next action replaces or removes them")
+
+
+def _check_without_game_data_the_fields_say_so(app, problems: list) -> None:
+    """A first start without the game data: a name typed is no typing mistake,
+    and an empty field is answered."""
+    from PySide6.QtWidgets import QPushButton
+    from ui.views.inventory_view import InventoryView
+    from ui.views.trading_view import TradingView
+    from ui.widgets.empty_state import NO_DATA
+    from wft.data import db as dbq
+
+    cfg = _setup_cfg(False, "")
+    dbq.connect(cfg.db_path).close()
+    view = InventoryView(cfg)
+    view.refresh()
+    buttons = {b.text(): b for b in view.manage_page.findChildren(QPushButton)}
+    for name in ("", "Rhino Prime Systems"):
+        view.name_edit.setText(name)
+        view._add_entry()
+        if view.add_feedback.text() != str(NO_DATA):
+            problems.append(f"no game data, save {name!r}: "
+                            f"{view.add_feedback.text()!r}")
+        view.mastery_edit.setText(name)
+        buttons["Mark as mastered"].click()
+        if view.mastery_feedback.text() != str(NO_DATA):
+            problems.append(f"no game data, mastered {name!r}: "
+                            f"{view.mastery_feedback.text()!r}")
+    view.conn.close()
+    view.deleteLater()
+    offer = TradingView(cfg, "offer")
+    offer.refresh()
+    if offer.copy_note.text() != str(NO_DATA):
+        problems.append(f"no game data, I offer: {offer.copy_note.text()!r}")
+    offer.conn.close()
+    offer.deleteLater()
+
+    cfg = _setup_cfg(True, "")
+    connection = dbq.connect(cfg.db_path)
+    connection.execute("INSERT INTO items(unique_name, name, category) "
+                       "VALUES('/t/item', 'Test Item', 'weapon')")
+    connection.commit()
+    connection.close()
+    view = InventoryView(cfg)
+    view.mastery_edit.setText("  ")
+    view._set_mastery(True)
+    if view.mastery_feedback.text() != "Type the name of an item first.":
+        problems.append(f"empty mastery field: {view.mastery_feedback.text()!r}")
+    view.conn.close()
+    view.deleteLater()
+    _settle(app)
+    print("no game data       : the fields say it, an empty field is answered")
+
+
+def _check_ages_count_calendar_days(app, cfg, problems: list) -> None:
+    """"today" is the day on the machine's clock, and the times shown are its
+    times: at 02:00 an entry of 23:30 is yesterday's."""
+    import datetime as dt
+    import json
+    import time
+
+    from PySide6.QtWidgets import QMessageBox
+    from ui import file_dialogs
+    from ui.views.inventory_view import InventoryView
+    from ui.widgets.import_history import ImportHistory
+    from wft import trading
+    from wft.data import db as dbq
+
+    patches = _Patches()
+    patches.env("TZ", "Europe/Berlin")
+    time.tzset()
+    try:
+        utc = dt.timezone.utc
+        for stamp, now, wanted in (
+                ("2026-12-26 22:30:00", dt.datetime(2026, 12, 27, 1, 0, tzinfo=utc),
+                 "yesterday"),
+                ("2026-12-26 22:59:00", dt.datetime(2026, 12, 26, 23, 1, tzinfo=utc),
+                 "yesterday"),
+                ("2026-12-26 23:30:00", dt.datetime(2026, 12, 27, 22, 0, tzinfo=utc),
+                 "today"),
+                ("2026-12-24 22:00:00", dt.datetime(2026, 12, 27, 1, 0, tzinfo=utc),
+                 "3 d ago")):
+            said = str(trading.age_words(stamp, now))
+            if said != wanted:
+                problems.append(f"ages: {stamp} at {now:%H:%M} UTC is {said!r}, "
+                                f"not {wanted!r}")
+        connection = dbq.connect(_setup_cfg(True, "").db_path)
+        midnight = dt.datetime.now().replace(hour=0, minute=0, second=0,
+                                             microsecond=0)
+        before = (midnight - dt.timedelta(minutes=1)).astimezone(utc)
+        days = dbq.days_since(connection, f"{before:%Y-%m-%d %H:%M:%S}")
+        if days != 1:
+            problems.append(f"ages: a minute before today is {days} days ago")
+
+        journal = dbq.start_import(connection, "smoke")
+        connection.execute("UPDATE imports SET written_at = "
+                           "'2026-12-26 23:30:00' WHERE id = ?", (journal,))
+        connection.commit()
+        history = ImportHistory(connection,
+                                names=lambda: dbq.GameNames(connection))
+        if "2026-12-27 00:30" not in history.picker.itemText(0):
+            problems.append("ages: the import list shows "
+                            f"{history.picker.itemText(0)!r}")
+        history.deleteLater()
+        connection.close()
+
+        backup = pathlib.Path(tempfile.mkdtemp()) / "backup.json"
+        view = InventoryView(_own_copy(cfg))
+        view.refresh()
+        patches.set(file_dialogs, "save_file", lambda *a, **k: str(backup))
+        view._export_holdings()
+        data = json.loads(backup.read_text())
+        data["written_at"] = "2026-12-27T01:15:00+00:00"
+        backup.write_text(json.dumps(data))
+        asked: list = []
+
+        def question(_parent, _title, text, *_a, **_k):
+            asked.append(text)
+            return QMessageBox.No
+
+        patches.set(QMessageBox, "question", question)
+        patches.set(file_dialogs, "open_file", lambda *a, **k: str(backup))
+        view._import_holdings()
+        if not asked or "2026-12-27 02:15" not in asked[0]:
+            problems.append(f"ages: the restore question says {asked}")
+        view.conn.close()
+        view.deleteLater()
+        _settle(app)
+    finally:
+        patches.restore()
+        time.tzset()
+    print("ages               : calendar days and local times around midnight")
+
+
+def _check_the_booking_buttons_stay_in_sight_in_the_smallest_window(
+        app, cfg, problems: list) -> None:
+    """Ducats, I want and I offer in the smallest window of every language: the
+    column with the button stays on screen, and Settings needs no scrolling
+    sideways."""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QPushButton, QScrollArea, QTableWidget
+    from ui import app as app_mod
+    from wft import i18n
+    from wft.data import db as dbq
+
+    cfg = _own_copy(cfg)
+    connection = dbq.connect(cfg.db_path)
+    _empty_holdings(connection)
+    sets = [row[0] for row in connection.execute(
+        "SELECT unique_name FROM items WHERE name LIKE '% Prime' "
+        "AND category = 'warframe' ORDER BY name LIMIT 6")]
+    for number, item in enumerate(sets):
+        parts = connection.execute(
+            "SELECT unique_name, count_needed FROM parts WHERE item_unique = ? "
+            "AND alias_of IS NULL", (item,)).fetchall()
+        # Three sets with spares, one complete and mastered, two half there.
+        for index, part in enumerate(parts):
+            count = (part["count_needed"] * 3 if number < 3
+                     else part["count_needed"] if number == 3
+                     else part["count_needed"] if index == 0 else 0)
+            dbq.set_part_count(connection, part["unique_name"], count)
+        if number < 4:
+            dbq.set_item_mastered_manually(connection, item, True)
+    dbq.set_item_count(connection, sets[0], 3)
+    connection.commit()
+    connection.close()
+
+    running, patches, tables = i18n.active(), _Patches(), 0
+    try:
+        for language in ("en", "de", "fr", "es", "it", "pt", "pl", "tr"):
+            patches.env("WFT_UI_LANGUAGE", language)
+            _app, window = app_mod.build_application(cfg, page="Import")
+            window.remember_geometry = False
+            window.show()
+            _settle(app)
+            window.resize(1, 900)
+            _settle(app)
+            where = f"smallest window {language} {window.width()}px"
+            for name in ("Ducats", "I want", "I offer"):
+                window.select(name)
+                _settle(app)
+                for table in window._pages[name].findChildren(QTableWidget):
+                    if not table.isVisible() or not table.rowCount():
+                        continue
+                    tables += 1
+                    head = table.horizontalHeader()
+                    last = table.columnCount() - 1
+                    end = table.viewport().mapTo(window, QPoint(
+                        head.sectionViewportPosition(last)
+                        + head.sectionSize(last), 0)).x()
+                    if (table.isColumnHidden(last) or end > window.width()
+                            or end > table.viewport().mapTo(window, QPoint(
+                                table.viewport().width(), 0)).x() + 1):
+                        problems.append(
+                            f"{where}, {name}: the button "
+                            f"{table.item(0, last).text()!r} ends at {end}")
+            window.select("Settings")
+            _settle(app)
+            page = window._pages["Settings"]
+            for index in range(page.tabs.count()):
+                page.tabs.setCurrentIndex(index)
+                _settle(app)
+                area = page.tabs.widget(index)
+                if (isinstance(area, QScrollArea)
+                        and area.horizontalScrollBar().maximum() > 0):
+                    problems.append(
+                        f"{where}, Settings tab {index}: "
+                        f"{area.horizontalScrollBar().maximum()}px too wide")
+                for button in area.findChildren(QPushButton):
+                    lines = button.text().replace("&", "").split("\n")
+                    text = max(button.fontMetrics().horizontalAdvance(line)
+                               for line in lines)
+                    if button.isVisible() and text > button.width():
+                        problems.append(
+                            f"{where}, Settings tab {index}: the button "
+                            f"{button.text()!r} is cut")
+            window.close()
+            window.deleteLater()
+            _settle(app)
+    finally:
+        patches.restore()
+        i18n.activate(running)
+    if tables < 8 * 4:
+        problems.append(f"smallest window: only {tables} table(s) looked at")
+    print(f"smallest window    : {tables} table(s) keep their button, Settings "
+          "fits, in 8 languages")
+
+
+def _check_no_page_runs_sideways_in_a_narrow_window(app, cfg, problems: list) -> None:
+    """Every page and tab at 700 pixels and in the smallest window of every
+    language: the page itself does not scroll sideways, and every button, box
+    and field ends inside it with its label whole.
+
+    A table may still be wider than its window (Fissures, Plan and Rivens have
+    no column to give up); its own bar says so. What this guards is the page
+    around it: at 700 pixels Import ran 97 pixels past the window with "Start
+    scan" and "Take this import back" out of sight, Overlays 77 pixels, and in
+    the smallest window Rewards and Setup as well."""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import (
+        QAbstractButton, QAbstractItemView, QAbstractSpinBox, QComboBox,
+        QLineEdit, QPushButton, QScrollArea, QTabBar, QTabWidget, QWidget)
+    from ui import app as app_mod
+    from wft import i18n
+
+    cfg = _own_copy(cfg)
+    running, patches, looked = i18n.active(), _Patches(), 0
+
+    def look(window, where: str, page) -> int:
+        seen = 0
+        for area in page.findChildren(QScrollArea):
+            if (area.isVisibleTo(window)
+                    and area.horizontalScrollBar().maximum() > 0):
+                problems.append(f"{where}: the page is "
+                                f"{area.horizontalScrollBar().maximum()}px too wide")
+        for widget in page.findChildren(QWidget):
+            if (not isinstance(widget, (QAbstractButton, QComboBox, QLineEdit))
+                    or not widget.isVisibleTo(window)):
+                continue
+            inside = widget.parent()
+            while inside is not None and not isinstance(
+                    inside, (QAbstractItemView, QAbstractSpinBox, QComboBox,
+                             QTabBar)):
+                inside = inside.parent()
+            if inside is not None:      # a table's cell, a box's own field,
+                continue                # the arrows of a row of tabs
+            seen += 1
+            right = widget.mapTo(window, QPoint(widget.width(), 0)).x()
+            name = (widget.text() if isinstance(widget, (QAbstractButton, QLineEdit))
+                    else widget.currentText()) or type(widget).__name__
+            if right > window.width():
+                problems.append(f"{where}: {name!r} ends at {right}")
+            if isinstance(widget, QPushButton) and widget.text():
+                text = max(widget.fontMetrics().horizontalAdvance(line)
+                           for line in widget.text().replace("&", "").split("\n"))
+                if text > widget.width():
+                    problems.append(f"{where}: the button {name!r} is cut")
+        return seen
+
+    try:
+        for language in ("en", "de", "fr", "es", "it", "pt", "pl", "tr"):
+            patches.env("WFT_UI_LANGUAGE", language)
+            _app, window = app_mod.build_application(cfg, page="Import")
+            window.remember_geometry = False
+            window.show()
+            _settle(app)
+            for wanted in (700, 1):
+                window.resize(wanted, 900)
+                _settle(app)
+                for name, page in window._pages.items():
+                    window.select(name)
+                    _settle(app)
+                    where = f"narrow page, {language}, {window.width()}px, {name}"
+                    tabs = [box for box in page.findChildren(QTabWidget)
+                            if box.isVisibleTo(window)]
+                    if not tabs:
+                        looked += look(window, where, page)
+                    for box in tabs[:1]:
+                        for index in range(box.count()):
+                            box.setCurrentIndex(index)
+                            _settle(app)
+                            looked += look(
+                                window, f"{where}, tab {index}", page)
+            window.close()
+            window.deleteLater()
+            _settle(app)
+    finally:
+        patches.restore()
+        i18n.activate(running)
+    if looked < 8 * 2 * 100:
+        problems.append(f"narrow page: only {looked} button(s) and field(s) "
+                        "looked at")
+    print(f"narrow page        : no page runs sideways and {looked} button(s) "
+          "and field(s) end inside it, at 700 pixels and in the smallest "
+          "window, in 8 languages")
+
+
 def _timed(check, *args):
     """Run one `_check_*` and note how long it took (listed at the end of main)."""
     import time
@@ -17546,6 +19164,7 @@ def main() -> int:
     _timed(_check_the_profile_is_fetched_once_a_day, app, problems)
     _timed(_check_the_profile_card_applies_what_it_fetched, app, problems)
     _timed(_check_the_profile_id_and_switch_are_saved, app, problems)
+    _timed(_check_without_game_data_the_fields_say_so, app, problems)
     _timed(_check_a_run_without_an_id_asks_nobody, app, problems)
     _timed(_check_the_pictures_are_fetched_by_themselves, app, problems)
     _timed(_check_the_pictures_card_and_the_import, app, problems)
@@ -17641,6 +19260,20 @@ def main() -> int:
         (_check_a_sold_set_leaves_the_shelf, ("app", "cfg")),
         (_check_a_built_set_leaves_the_shelf, ("app", "cfg")),
         (_check_the_keep_one_mark_is_set_in_the_item_dialog, ("app", "cfg")),
+        (_check_a_ready_set_opens_its_pieces, ("app", "cfg")),
+        (_check_removing_a_source_says_and_counts_it, ("app", "cfg")),
+        (_check_a_failed_reading_frees_the_button, ("app", "cfg")),
+        (_check_the_riven_filter_keeps_the_table, ("app", "cfg")),
+        (_check_the_status_line_follows_every_write, ("app", "cfg")),
+        (_check_deleting_the_inventory_forgets_the_mastery_import, ("app", "cfg")),
+        (_check_open_in_browser_says_when_it_failed, ("app", "cfg")),
+        (_check_an_empty_window_class_is_not_saved, ("app", "cfg")),
+        (_check_a_probe_that_reads_nothing_holds_save_back, ("app", "cfg")),
+        (_check_taking_an_import_back_says_what_stayed, ("app", "cfg")),
+        (_check_counts_name_pieces_and_kinds, ("app", "cfg")),
+        (_check_the_exact_name_leads_the_collection, ("app", "cfg")),
+        (_check_a_new_look_asks_no_service, ("app", "cfg")),
+        (_check_a_key_the_game_uses_is_cautioned, ("app", "cfg")),
         (_check_the_collection_marks_mastery, ("app", "cfg")),
         (_check_the_fissure_page_shows_a_board, ("app", "cfg")),
         (_check_settings_tabs_and_quick_missions, ("app", "cfg")),
@@ -17649,10 +19282,20 @@ def main() -> int:
         (_check_contested_tiles_get_their_own_question, ("app", "cfg")),
         (_check_the_apply_table_can_be_hit, ("app", "cfg")),
         (_check_every_page_tab_and_dialog_shows_its_text, ("app", "cfg")),
+        (_check_a_column_that_comes_back_keeps_its_heading, ("app",)),
+        (_check_the_language_lists_show_their_entries_whole, ("app", "cfg")),
+        (_check_save_stays_in_sight_in_a_narrow_window, ("app", "cfg")),
+        (_check_the_window_fits_a_small_screen, ("app", "cfg")),
         (_check_the_ducat_page_can_empty_itself, ("app", "cfg")),
         (_check_every_page_can_be_reordered, ("app", "cfg")),
         (_check_the_survey_moved_unchanged, ("app", "cfg")),
         (_check_built_sets_free_their_parts_and_nothing_else, ("cfg",)),
+        (_check_questions_bookings_and_empty_pages, ("app", "cfg")),
+        (_check_a_card_says_only_what_its_last_action_did, ("app", "cfg")),
+        (_check_ages_count_calendar_days, ("app", "cfg")),
+        (_check_the_booking_buttons_stay_in_sight_in_the_smallest_window,
+         ("app", "cfg")),
+        (_check_no_page_runs_sideways_in_a_narrow_window, ("app", "cfg")),
         (_check_the_ducat_page_counts_a_piece_once, ("cfg",)),
     ]
     if has_data:

@@ -16,6 +16,8 @@ problem this exists to solve on whichever desktop happens to provide one.
 """
 from __future__ import annotations
 
+from PySide6.QtCore import QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QFileDialog, QSplitter, QWidget
 
 from ui import theme
@@ -88,3 +90,12 @@ def open_directory(parent, caption: str, directory: str = "") -> str:
     if dialog.exec() and dialog.selectedFiles():
         return dialog.selectedFiles()[0]
     return ""
+
+
+def open_in_desktop(path) -> str:
+    """Hand a file to the desktop's program for it. "" when it was taken,
+    else what to tell the user."""
+    if QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
+        return ""
+    return t("The desktop did not open {name}. Open the file yourself: "
+             "{path}", name=path.name, path=path)

@@ -58,7 +58,7 @@ BASE = "https://api.warframe.market/v2"
 #: expensive for them to investigate and easy to mistake for a scraper.
 from wft import USER_AGENT  # noqa: E402,F401
 from wft import net  # noqa: E402
-from wft.i18n import error_text, figure, msg, msgn  # noqa: E402
+from wft.i18n import figure, msg, msgn  # noqa: E402
 
 #: Seconds between requests. The documented limit is three a second; this is
 #: two, which keeps a margin to the limit because a ban would hit the player's
@@ -203,8 +203,7 @@ def _get(path: str, timeout: float = TIMEOUT) -> dict:
                           exc.code) from exc
     except (urllib.error.URLError, TimeoutError, OSError,
             http.client.HTTPException) as exc:
-        raise MarketError(msg("could not reach warframe.market: {error}",
-                              error=error_text(exc))) from exc
+        raise MarketError(net.reason(exc, "warframe.market")) from exc
     finally:
         # The interval counts from the end of a request as well as from its
         # start, so a slow answer is not followed at once by the next question.

@@ -10,7 +10,7 @@ from typing import Any, Callable
 
 from PySide6.QtCore import QThread, Signal
 
-from wft import logfile
+from wft import logfile, net
 from wft.i18n import error_text, join
 
 
@@ -74,6 +74,8 @@ class TaskWorker(QThread):
             result = self._fn(*self._args, **extras, **self._kwargs)
         except Exception as exc:  # noqa: BLE001 - surface every failure to the UI
             logfile.exception(f"task {getattr(self._fn, '__name__', '?')} failed")
+            #: What a page says about it; `failed` carries the line for a log.
+            self.readable = net.reason(exc)
             self.failed.emit(join(": ", [type(exc).__name__, error_text(exc)]))
             return
         self.finished_ok.emit(result)

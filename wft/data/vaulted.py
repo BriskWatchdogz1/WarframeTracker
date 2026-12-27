@@ -67,9 +67,9 @@ _LAST_UPDATE = re.compile(r"<b>\s*Last Update:\s*</b>\s*([^<]+)", re.I)
 
 #: What the vault step counts, as the log box names it.
 COUNT_NAMES = {
-    "page_relics_dropping": N_("page_relics_dropping"),
-    "relic_names_known": N_("relic_names_known"),
-    "names_available": N_("names_available"), "vaulted": N_("vaulted"),
+    "page_relics_dropping": N_("relics the page lists as dropping"),
+    "relic_names_known": N_("relic names known"),
+    "names_available": N_("names available"), "vaulted": N_("vaulted"),
     "available": N_("available"),
 }
 
@@ -343,7 +343,7 @@ def apply(cfg: Config, report: list[str] | None = None) -> dict[str, int]:
             fetched_at = _download(url, partial)
         except (OSError, ValueError) as exc:
             raise DropTableError(msg("download of {url} failed: {error}",
-                                     url=url, error=error_text(exc))) from exc
+                                     url=url, error=net.reason(exc))) from exc
         tables = parse(partial.read_text(encoding="utf-8", errors="replace"))
         connection = sqlite3.connect(cfg.db_path)
         try:

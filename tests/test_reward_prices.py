@@ -1272,9 +1272,11 @@ check(paths() == [top("a")], f"a cancelled worker asked {paths()}")
 check(wait_until(lambda: not reward_lookup._in_flight), "the ended worker is kept")
 conn.close()
 
-# --- leaving the program while a lookup runs --------------------------------
-#: `main` itself, with stand-ins for the window and what starts beside it. The
-#: lookup sleeps for argv[1] seconds, the program is left as it starts.
+# --- leaving the program while a lookup or a page's request runs ---------------
+#: `main` itself, with stand-ins for the window and what starts beside it. What
+#: argv[3] names - a price lookup, or the request of the Fissures page - sleeps
+#: for argv[1] seconds, the program is left as it starts. The board's request
+#: gets its wait at `aboutToQuit`, as `build_application` gives it, only shorter.
 LEAVING = """
 import sys, time
 from types import SimpleNamespace
@@ -1296,8 +1298,17 @@ reward_lookup.wait_for_lookups = waiting
 def build(cfg, page):
     app = QApplication([])
     def show():
-        reward_lookup.start(cfg, 1, ["P:a"], lambda a: None, lambda m: None)
+        if sys.argv[3] == "lookup":
+            reward_lookup.start(cfg, 1, ["P:a"], lambda a: None, lambda m: None)
         app.aboutToQuit.connect(lambda: print("overlay off", flush=True))
+        if sys.argv[3] == "board":
+            from ui.views import fissure_view
+            from ui.workers.task import TaskWorker
+            worker = TaskWorker(lambda: time.sleep(seconds))
+            fissure_view._in_flight.add(worker)
+            worker.finished.connect(lambda w=worker: fissure_view._in_flight.discard(w))
+            worker.start()
+            app.aboutToQuit.connect(lambda: fissure_view.wait_for_fetches(3000))
         QTimer.singleShot(0, lambda: app.exit(3))
     return app, SimpleNamespace(relic_panel=None, show=show)
 
@@ -1312,16 +1323,21 @@ away = pathlib.Path(tempfile.mkdtemp(prefix="wft-leaving-"))
 (away / "warframe-tracker").mkdir()
 (away / "warframe-tracker" / "config.toml").write_text(
     "[sources]\nmarket_reward_timeout_seconds = 0.2\n")
-for seconds, stuck in ((0.3, False), (60, True)):
+# A request still open when Python tears down aborts the process (exit code -6).
+# For the lookup `leave` has always waited and then left without the teardown;
+# for the board it did not until 1.7.1, and a board slow to answer ended the
+# program - and the self-test of a release build - in that abort.
+for what, seconds, stuck in (("lookup", 0.3, False), ("lookup", 60, True),
+                             ("board", 0.3, False), ("board", 60, True)):
     done = subprocess.run(
         [sys.executable, "-c", LEAVING, str(seconds),
-         str(pathlib.Path(__file__).resolve().parent.parent)],
+         str(pathlib.Path(__file__).resolve().parent.parent), what],
         env=dict(os.environ, HOME=str(away), XDG_CONFIG_HOME=str(away),
                  XDG_DATA_HOME=str(away)),
         capture_output=True, text=True, timeout=50)
     check(done.returncode == 3 and done.stdout.split("\n")[:2] == ["overlay off", "wait"]
           and ("did not end in time" in done.stderr) == stuck,
-          f"leaving during a lookup of {seconds} s: exit code {done.returncode}, "
+          f"leaving during a {what} of {seconds} s: exit code {done.returncode}, "
           f"said {done.stdout!r}, {done.stderr[-600:]!r}")
 
 # -- which card is ahead in which line ----------------------------------

@@ -14,6 +14,7 @@ from __future__ import annotations
 from PySide6.QtCore import QObject, Signal
 
 from ui.workers.task import TaskWorker
+from wft import net
 from wft.data import db as dbq
 from wft.i18n import msg
 from wft.profile import fetch
@@ -86,7 +87,7 @@ class ProfileFetcher(QObject):
     def _broke(self, message: str) -> None:
         # Not reachable through `request` (it never raises); here so a bug in the
         # worker still leaves a log row and a free fetcher.
-        self._settle(fetch.Outcome("failed", None, message))
+        self._settle(fetch.Outcome("failed", None, net.UNEXPECTED))
 
     def _settle(self, outcome) -> None:
         worker, self._worker = self._worker, None

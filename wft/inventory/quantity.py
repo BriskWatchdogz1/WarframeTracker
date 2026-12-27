@@ -100,9 +100,12 @@ def strip_refinement(name: str, language: str = gamelang.DEFAULT
     are two tiles with two counts, so reading the name without it both loses
     the odds and makes the second tile look like a duplicate of the first.
 
-    `language` is the game's; the level comes back in the database's word.
+    `language` is the game's; the level comes back in the database's word, the
+    name of a language compared on its base letters without its accents.
     """
     pattern = _REFINEMENT[gamelang.of(language).code]
+    if gamelang.of(language).base_letters:
+        name = gamelang.fold(name, language)
     match = pattern.search(name)
     if not match:
         return name.strip(), None

@@ -3,6 +3,17 @@
 The changes worth knowing about, newest first. How everything works now is in
 GUIDE.pdf.
 
+## 1.7.1 — 2026-12-27
+
+Replaces 1.7 (2026-12-26).
+
+- **The interface in French, Spanish, Italian, Portuguese, Polish and Turkish, translated by machine and not proofread.**
+- **A game set to one of these six is read; measured on pictures of public videos, not tried on a real game.**
+- **The window fits a small screen, and a narrow table shortens names and keeps its buttons.**
+- **A question before a booking says what changes, and Got one can be undone.**
+- **An empty page says why it is empty; a failed request or reading says what went wrong.**
+- **A stray mark before a name no longer turns Bronco Prime into Akbronco Prime.**
+
 ## 1.7 — 2026-12-26
 
 Replaces 1.6.1 (2026-12-25).

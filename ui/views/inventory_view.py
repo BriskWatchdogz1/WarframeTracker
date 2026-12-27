@@ -11,9 +11,8 @@ carry no information at all.
 """
 from __future__ import annotations
 
-from datetime import datetime
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
@@ -24,15 +23,20 @@ from PySide6.QtWidgets import (
 
 from ui import file_dialogs, theme
 from ui.widgets import progress_cell, thumbs
+from ui.widgets.empty_state import NO_DATA, no_game_data
 from ui.widgets.diamond import Diamond
+from ui.widgets.filter_chips import FieldRow, FlowRow
 from ui.widgets.name_suggest import suggest_on_typing
 from ui.widgets.tables import (
     Sort, fit_height as _fit_height, order_by, simple_table as _table, sortable,
 )
-from ui.widgets.messages import plain
-from ui.widgets.words import category_word
+from ui.widgets.messages import ask, plain
+from ui.widgets.words import category_word, holdings_phrase
+from ui.widgets.wrap_button import WrapButton
 from wft.data import db as dbq
-from wft.i18n import N_, dated, error_text, grouped, quoted, shown, t, tn
+from wft.ages import local_time
+from wft.i18n import (N_, before_capitals, dated, error_text, grouped, quoted,
+                      shown, t, tn)
 
 #: Categories held as currency or consumables rather than equipment. They have
 #: to exist as relic rewards - Forma alone drops from 2180 relics - but an
@@ -77,6 +81,9 @@ def _fill_spare_rows(table, scored, game) -> None:
 
 
 class InventoryView(QWidget):
+    #: Something was written to the inventory: the window's status line.
+    holdings_changed = Signal()
+
     def __init__(self, cfg, parent=None):
         super().__init__(parent)
         self.cfg = cfg
@@ -335,7 +342,7 @@ class InventoryView(QWidget):
             cell.setSpacing(0)
             number = QLabel(str(value))
             number.setObjectName("StatNumber")
-            caption = QLabel(label)
+            caption = QLabel(before_capitals(label))
             caption.setObjectName("StatCaption")
             cell.addWidget(number)
             cell.addWidget(caption)
@@ -424,13 +431,15 @@ class InventoryView(QWidget):
 
         # Not only duplicates any more: a mastered set releases its whole
         # holding, so a part held once can stand here with nothing kept back.
-        parts_header = QLabel(t("Parts free to trade — extras worth ducats"))
+        parts_header = QLabel(before_capitals(
+            t("Parts free to trade — extras worth ducats")))
         parts_header.setObjectName("SectionHeader")
         layout.addWidget(parts_header)
         self.dup_parts_stack = QVBoxLayout()
         layout.addLayout(self.dup_parts_stack)
 
-        items_header = QLabel(t("Duplicate built items — check before you sell"))
+        items_header = QLabel(before_capitals(
+            t("Duplicate built items — check before you sell")))
         items_header.setObjectName("SectionHeader")
         layout.addWidget(items_header)
         self.dup_items_stack = QVBoxLayout()
@@ -576,7 +585,6 @@ class InventoryView(QWidget):
         add_header.setObjectName("CardHeading")
         add_layout.addWidget(add_header)
 
-        form_row = QHBoxLayout()
         self.name_edit = QLineEdit()
         # The examples are written as the game writes them, which is what the
         # field reads back (`GameNames.english`).
@@ -601,10 +609,11 @@ class InventoryView(QWidget):
         digits = self.count_spin.fontMetrics().horizontalAdvance("0")
         self.count_spin.setMaximumWidth(max(
             digits * 6 + 40, self.count_spin.minimumSizeHint().width()))
-        form_row.addWidget(self.name_edit, 1)
-        form_row.addWidget(self.count_spin)
-        form_row.addWidget(add_btn)
-        add_layout.addLayout(form_row)
+        # Under the name where the place is narrow: as a plain row Save was
+        # cut at 700 pixels and gone in the smallest window.
+        add_layout.addWidget(FieldRow(
+            self.name_edit, self.count_spin, add_btn,
+            least=self._field_least(), spacing=theme.px(0.4)))
 
         # Shown only for a name that is both a part and a different built
         # item. Nothing is guessed: Save waits for a choice.
@@ -629,6 +638,9 @@ class InventoryView(QWidget):
         # or twenty are already recorded, and nobody knows that by heart. So
         # the form answers it, and adding one becomes one press of the arrow.
         self.holding_label = QLabel("")
+        # Wrapped: one long line made the whole page wider than a narrow
+        # window, and Save went out of sight to the right.
+        self.holding_label.setWordWrap(True)
         self.holding_label.setStyleSheet(f"color: {theme.TEXT_DIM};")
         add_layout.addWidget(self.holding_label)
         #: The entry the count field was last filled in for, so typing on does
@@ -636,7 +648,7 @@ class InventoryView(QWidget):
         self._filled_for: tuple[str, str] | None = None
         self.name_edit.textChanged.connect(self._name_changed)
 
-        self.add_feedback = QLabel(t(
+        self._add_help = t(
             "Type a part, a finished item or a relic; the form works out "
             "which. The number is the new total, not an addition: found a "
             "third Lith Q3 and holding two, enter 3. A count of 0 removes the "
@@ -645,7 +657,8 @@ class InventoryView(QWidget):
             "refinement in brackets is taken as {intact} — write it as it reads "
             "on the tile, e.g. {relic}.",
             intact=game.refinement("Intact"),
-            relic=game("Meso B9 Relic [Radiant]")))
+            relic=game("Meso B9 Relic [Radiant]"))
+        self.add_feedback = QLabel(self._add_help)
         self.add_feedback.setWordWrap(True)
         self.add_feedback.setStyleSheet(f"color: {theme.TEXT_DIM};")
         add_layout.addWidget(self.add_feedback)
@@ -667,23 +680,22 @@ class InventoryView(QWidget):
         mastery_header.setObjectName("CardHeading")
         mastery_layout.addWidget(mastery_header)
 
-        mastery_row = QHBoxLayout()
         self.mastery_edit = QLineEdit()
         self.mastery_edit.setPlaceholderText(t("Item, e.g. Rhino Prime"))
         mark_btn = QPushButton(t("Mark as mastered"))
         mark_btn.setObjectName("Primary")
         mark_btn.clicked.connect(lambda: self._set_mastery(True))
-        unmark_btn = QPushButton(t("Clear"))
+        unmark_btn = QPushButton(t("Mark as not mastered"))
         unmark_btn.clicked.connect(lambda: self._set_mastery(False))
-        mastery_row.addWidget(self.mastery_edit, 3)
-        mastery_row.addWidget(mark_btn, 1)
-        mastery_row.addWidget(unmark_btn, 1)
-        mastery_layout.addLayout(mastery_row)
+        mastery_layout.addWidget(FieldRow(
+            self.mastery_edit, mark_btn, unmark_btn,
+            least=self._field_least(), spacing=theme.px(0.4)))
 
-        self.mastery_feedback = QLabel(t(
+        self._mastery_help = t(
             "Mastery is kept when an item is sold, so an import can set this "
             "but never take it back. Anything levelled and sold before the "
-            "first scan has to be entered here."))
+            "first scan has to be entered here.")
+        self.mastery_feedback = QLabel(self._mastery_help)
         self.mastery_feedback.setWordWrap(True)
         self.mastery_feedback.setStyleSheet(f"color: {theme.TEXT_DIM};")
         mastery_layout.addWidget(self.mastery_feedback)
@@ -721,17 +733,17 @@ class InventoryView(QWidget):
         self.sources_label.setStyleSheet(f"color: {theme.TEXT_DIM};")
         sources_layout.addWidget(self.sources_label)
 
-        clear_row = QHBoxLayout()
+        clear_row = FlowRow(spacing=theme.px(0.4))
+        # Filled by `_render_sources`: the source is the key, the text only
+        # what is shown for it.
         self.clear_combo = QComboBox()
-        # The source is the key, the text only what is shown for it.
-        for source in ("manual", "video", "pick", "test"):
-            self.clear_combo.addItem(shown(self._SOURCE_NAMES[source]), source)
-        clear_btn = QPushButton(t("Remove everything from this source"))
-        clear_btn.clicked.connect(self._clear_source)
-        clear_row.addWidget(self.clear_combo)
-        clear_row.addWidget(clear_btn)
-        clear_row.addStretch(1)
-        sources_layout.addLayout(clear_row)
+        # Broken into lines where the place is narrow: on one line it held the
+        # page 16 pixels wider than the smallest window.
+        self.clear_btn = WrapButton(t("Remove everything from this source"))
+        self.clear_btn.clicked.connect(self._clear_source)
+        clear_row.add(self.clear_combo)
+        clear_row.add(self.clear_btn)
+        sources_layout.addWidget(clear_row)
 
         outer.addWidget(sources_frame)
 
@@ -749,20 +761,20 @@ class InventoryView(QWidget):
         backup_header.setObjectName("CardHeading")
         backup_layout.addWidget(backup_header)
 
-        backup_row = QHBoxLayout()
+        backup_row = FlowRow(spacing=theme.px(0.4))
         export_btn = QPushButton(t("Save a backup..."))
         export_btn.clicked.connect(self._export_holdings)
         import_btn = QPushButton(t("Restore from a backup..."))
         import_btn.clicked.connect(self._import_holdings)
-        backup_row.addWidget(export_btn)
-        backup_row.addWidget(import_btn)
-        backup_row.addStretch(1)
-        backup_layout.addLayout(backup_row)
+        backup_row.add(export_btn)
+        backup_row.add(import_btn)
+        backup_layout.addWidget(backup_row)
 
-        self.backup_feedback = QLabel(t(
+        self._backup_help = t(
             "Parts, built items, mastery, relics and the readings you have "
             "dismissed — everything you put in, and nothing that can be "
-            "rebuilt from the manifests. Restoring replaces what is recorded."))
+            "rebuilt from the manifests. Restoring replaces what is recorded.")
+        self.backup_feedback = QLabel(self._backup_help)
         self.backup_feedback.setTextFormat(Qt.PlainText)
         self.backup_feedback.setWordWrap(True)
         self.backup_feedback.setStyleSheet(f"color: {theme.TEXT_DIM};")
@@ -782,8 +794,15 @@ class InventoryView(QWidget):
         page.setFrameShape(QFrame.NoFrame)
         return page
 
+    def _field_least(self) -> int:
+        """The width a name field keeps beside its buttons: room for a name
+        like "Meso B9 Relic [Radiant]". Under that the buttons go below it."""
+        return self.fontMetrics().horizontalAdvance("Meso B9 Relic [Radiant]") \
+            + theme.px(2)
+
     def _export_holdings(self):
         from datetime import date
+        self.backup_feedback.setText(self._backup_help)
         from wft.data import backup as backup_mod
 
         path = file_dialogs.save_file(
@@ -799,10 +818,9 @@ class InventoryView(QWidget):
                                            error=shown(error_text(exc))))
             return
         self.backup_feedback.setText(t(
-            "Saved {parts} part(s), {items} item(s), {relics} relic(s) and "
-            "{dismissed} dismissed reading(s) to {path}.",
-            parts=counts["parts"], items=counts["items"],
-            relics=counts["relics"], dismissed=counts["dismissed"], path=path))
+            "Saved {holdings} and {dismissed} dismissed reading(s) to {path}.",
+            holdings=holdings_phrase(dbq.holdings_counts(self.conn), mastery=True),
+            dismissed=counts["dismissed"], path=path))
 
     def _import_holdings(self):
         """Put a backup back, after saying what is about to be lost.
@@ -812,6 +830,7 @@ class InventoryView(QWidget):
         cannot be re-scanned at all. So the counts on both sides are shown
         before anything is written.
         """
+        self.backup_feedback.setText(self._backup_help)
         from wft.data import backup as backup_mod
 
         path = file_dialogs.open_file(
@@ -825,27 +844,23 @@ class InventoryView(QWidget):
             self.backup_feedback.setText(shown(error_text(exc)))
             return
 
-        current = backup_mod.export_holdings(self.conn)["counts"]
+        current = dbq.holdings_counts(self.conn)
         # Counted from the rows: what the file says about itself is not used.
-        incoming = backup_mod.counts(data)
-        try:
-            written_at = dated(
-                datetime.fromisoformat(str(data.get("written_at"))), time=True)
-        except ValueError:
-            written_at = t("at an unknown time")
-        reply = QMessageBox.question(
-            self, t("Replace what is recorded?"),
-            plain(t("Recorded now: {parts} part(s), {items} item(s), {relics} "
-                    "relic(s).", parts=current["parts"], items=current["items"],
-                    relics=current["relics"]) + "\n"
-                  + t("In the backup: {parts} part(s), {items} item(s), "
-                      "{relics} relic(s), written {time}.",
-                      parts=incoming["parts"], items=incoming["items"],
-                      relics=incoming["relics"], time=written_at) + "\n\n"
-                  + t("Restoring replaces what is recorded. Mastery cannot be "
-                      "re-scanned, so save a backup first if you are unsure.")),
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-        if reply != QMessageBox.Yes:
+        incoming = backup_mod.holdings(data)
+        moment = local_time(str(data.get("written_at")))
+        written_at = (dated(moment, time=True) if moment
+                      else t("at an unknown time"))
+        if not ask(
+                self, t("Restore this backup?"),
+                t("Recorded now: {holdings}.",
+                  holdings=holdings_phrase(current, mastery=True)) + "\n"
+                + t("In the backup: {holdings}, written {time}.",
+                    holdings=holdings_phrase(incoming, mastery=True),
+                    time=written_at) + "\n\n"
+                + t("Mastery cannot be re-scanned, so save a backup first if "
+                    "you are unsure."),
+                t("Replace what is recorded with the backup?"),
+                QMessageBox.No):
             return
 
         try:
@@ -855,10 +870,10 @@ class InventoryView(QWidget):
                                            reason=shown(error_text(exc))))
             return
         self.refresh()
+        self.holdings_changed.emit()
         self.backup_feedback.setText(t(
-            "Restored {parts} part(s), {items} item(s), {relics} relic(s) and "
-            "{dismissed} dismissed reading(s).", parts=written["parts"],
-            items=written["items"], relics=written["relics"],
+            "Restored {holdings} and {dismissed} dismissed reading(s).",
+            holdings=holdings_phrase(dbq.holdings_counts(self.conn), mastery=True),
             dismissed=written["dismissed"]))
 
     def _set_mastery(self, mastered: bool):
@@ -869,8 +884,14 @@ class InventoryView(QWidget):
         precisely the mistake this control exists to correct.
         """
         name = self.mastery_edit.text().strip()
+        # One line at a time: what the card above last said is about another
+        # action, and two complaints side by side read as two faults.
+        self._add_say(self._add_help)
+        if no_game_data(self.conn):
+            self._mastery_say(str(shown(NO_DATA)), theme.BAD)
+            return
         if not name:
-            self.mastery_feedback.setText(t("Type an item name first."))
+            self._mastery_say(t("Type the name of an item first."), theme.BAD)
             return
         row = self.conn.execute(
             "SELECT unique_name, name FROM items WHERE name = ? COLLATE NOCASE",
@@ -878,21 +899,37 @@ class InventoryView(QWidget):
         if row is None:
             near = dbq.name_suggestions(name, self._item_names, limit=5,
                                         game=self._game_names)
-            self.mastery_feedback.setText(
+            self._mastery_say(
                 t("No item called {name}.", name=quoted(name))
                 + (" " + t("Did you mean: {names}?", names=", ".join(near))
-                   if near else ""))
+                   if near else ""), theme.BAD)
             return
         dbq.set_item_mastered_manually(self.conn, row["unique_name"], mastered)
+        self.holdings_changed.emit()
         done, total = dbq.mastered_count(self.conn)
         known = self._game_names(row["name"])
-        self.mastery_feedback.setText(
+        self.mastery_edit.clear()
+        self.refresh()
+        self._mastery_say(
             (t("{name} is now mastered.", name=known) if mastered
              else t("{name} is now not mastered.", name=known))
             + " " + t("{done} of {total} tracked items.", done=done,
                       total=total))
-        self.mastery_edit.clear()
-        self.refresh()
+
+    def _mastery_say(self, text: str, colour=None) -> None:
+        self.mastery_feedback.setText(text)
+        self.mastery_feedback.setStyleSheet(
+            f"color: {colour or theme.TEXT_DIM};")
+
+    def _add_say(self, text: str, colour=None) -> None:
+        self.add_feedback.setText(text)
+        self.add_feedback.setStyleSheet(
+            f"color: {colour or theme.TEXT_DIM};")
+
+    def _forget_feedback(self) -> None:
+        """A line about an entry may no longer be true after the next change."""
+        self._add_say(self._add_help)
+        self._mastery_say(self._mastery_help)
 
     def _reload_completer(self):
         # Parts, finished items and every relic refinement in one list. A
@@ -922,16 +959,15 @@ class InventoryView(QWidget):
         self.kind_combo.blockSignals(True)
         self.kind_combo.setCurrentIndex(0)
         self.kind_combo.blockSignals(False)
+        # What was said about the entry before this one is not about this one.
+        # (Save empties the field itself and speaks after that.)
+        if self.name_edit.text().strip():
+            self._add_say(self._add_help)
         self._show_holding()
 
     #: How each kind is named in the holding line and in the feedback.
     _KIND_WORDS = {"part": N_("part", "kind"), "item": N_("built item", "kind"),
                    "relic": N_("relic", "kind")}
-
-    #: The sources as the "remove everything" list names them.
-    _SOURCE_NAMES = {"manual": N_("manual", "source"),
-                     "video": N_("video", "source"),
-                     "pick": N_("pick", "source"), "test": N_("test", "source")}
 
     def _resolve_entry(self, name: str):
         """(kind, row) the typed name means, None if nothing or not yet chosen.
@@ -976,6 +1012,10 @@ class InventoryView(QWidget):
     def _add_entry(self):
         name = self.name_edit.text().strip()
         count = self.count_spin.value()
+        self._mastery_say(self._mastery_help)
+        if no_game_data(self.conn):
+            self._add_say(str(shown(NO_DATA)), theme.BAD)
+            return
         if not name:
             self.add_feedback.setText(t("Enter a name first."))
             self.add_feedback.setStyleSheet(f"color: {theme.BAD};")
@@ -997,15 +1037,16 @@ class InventoryView(QWidget):
             return
         kind, row = entry
         dbq.set_entry_count(self.conn, kind, row, count, "manual")
+        self.holdings_changed.emit()
         label = self._entry_label(kind, row)
-        self.add_feedback.setText(
-            t("{label}: built x{count}", label=label, count=count)
-            if kind == "item" else f"{label}: x{count}")
-        self.add_feedback.setStyleSheet(f"color: {theme.GOOD};")
         self.name_edit.clear()
         self.holding_label.setText("")
         self._filled_for = None
         self.refresh()
+        self._add_say(
+            t("{label}: removed", label=label) if not count else
+            t("{label}: built x{count}", label=label, count=count)
+            if kind == "item" else f"{label}: x{count}", theme.GOOD)
 
     def _show_holding(self, *_args) -> None:
         """Say what is on record for the typed name, and offer it as the count."""
@@ -1035,51 +1076,72 @@ class InventoryView(QWidget):
             self._filled_for = key
             self.count_spin.setValue(held)
 
+    @staticmethod
+    def _source_words(source: str) -> str:
+        """A source as the page names it, in the list and in the choice."""
+        return {"video": t("read from a recording"),
+                "profile": t("from your Warframe profile"),
+                "pick": t("recorded after a relic run"),
+                "manual": t("entered by hand"),
+                "undo": t("restored by an undo"),
+                "test": t("written by the self-test")}.get(source, source)
+
     def _clear_source(self):
         source = self.clear_combo.currentData()
-        reply = QMessageBox.question(
-            self, t("Confirm"),
-            plain(t("Remove every part and item recorded with source {source}?",
-                    source=quoted(self._SOURCE_NAMES[source]))))
-        if reply != QMessageBox.Yes:
+        if source is None:
             return
-        parts, items = dbq.clear_source(self.conn, source)
+        where = self._source_words(source)
+        if not ask(
+                self, t("Remove this source?"),
+                holdings_phrase(dbq.holdings_counts(self.conn, source))
+                + "\n\n" + t("Mastery is kept."),
+                t("Remove everything listed as {where}?",
+                  where=quoted(where)),
+                QMessageBox.No):
+            return
+        removed = dbq.clear_source(self.conn, source)
         QMessageBox.information(
             self, t("Removed"),
-            plain(t("Removed {parts} part record(s) and {items} item record(s).",
-                    parts=parts, items=items)))
+            plain(t("Removed {holdings}.", holdings=holdings_phrase(removed))))
         self.refresh()
+        self.holdings_changed.emit()
 
     def _render_sources(self):
-        summary = dbq.inventory_summary(self.conn)
-        if not summary["parts"] and not summary["items"]:
-            self.sources_label.setText(t("Nothing recorded yet."))
-            return
         # Said in words rather than as two numbers. "items · profile: 210
         # kinds, 0 total" is arithmetic that reads as a fault: the profile
         # marks what has been mastered and records no copies, so the zero is
         # the truth and looks like a bug.
-        where = {"video": t("read from a recording"),
-                 "profile": t("from your Warframe profile"),
-                 "pick": t("recorded after a relic run"),
-                 "manual": t("entered by hand"),
-                 "undo": t("restored by an undo"),
-                 "test": t("written by the self-test")}
-        lines = []
-        for source, (rows, total) in sorted(summary["parts"].items()):
-            lines.append(t("{total} part(s) across {rows} kind(s) — {where}",
-                           total=total or 0, rows=rows,
-                           where=where.get(source, source)))
-        for source, (rows, total) in sorted(summary["items"].items()):
-            if total:
+        lines, held = [], []
+        for source in dbq.holding_sources(self.conn):
+            counts = dbq.holdings_counts(self.conn, source)
+            where = self._source_words(source)
+            rows, total = counts["parts"]
+            if rows:
+                lines.append(t("{total} part(s) across {rows} kind(s) — {where}",
+                               total=total, rows=rows, where=where))
+            rows, total = counts["items"]
+            if rows:
                 lines.append(t("{total} built item(s) across {rows} kind(s) "
-                               "— {where}", total=total, rows=rows,
-                               where=where.get(source, source)))
-            else:
+                               "— {where}", total=total, rows=rows, where=where))
+            rows, total = counts["relics"]
+            if rows:
+                lines.append(t("{total} relic(s) across {rows} kind(s) — {where}",
+                               total=total, rows=rows, where=where))
+            if counts["mastery_only"]:
                 lines.append(t("{rows} item(s) marked as mastered, none held "
-                               "— {where}", rows=rows,
-                               where=where.get(source, source)))
-        self.sources_label.setText("\n".join(lines))
+                               "— {where}", rows=counts["mastery_only"],
+                               where=where))
+            if any(counts[key][0] for key in ("parts", "items", "relics")):
+                held.append(source)
+        self.sources_label.setText("\n".join(lines) or t("Nothing recorded yet."))
+
+        # Only what has something to remove: mastery alone stays anyway.
+        chosen = self.clear_combo.currentData()
+        self.clear_combo.clear()
+        for source in held:
+            self.clear_combo.addItem(self._source_words(source), source)
+        self.clear_combo.setCurrentIndex(max(0, self.clear_combo.findData(chosen)))
+        self.clear_btn.setEnabled(bool(held))
 
     # -- public ----------------------------------------------------------
     def _example_names(self, game) -> None:
@@ -1088,6 +1150,7 @@ class InventoryView(QWidget):
             relic=game("Meso B9 Relic [Radiant]")))
 
     def refresh(self):
+        self._forget_feedback()
         self._game_names = dbq.game_names(self.cfg, self.conn)
         self._example_names(self._game_names)
         self._render_progress()

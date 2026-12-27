@@ -10,7 +10,7 @@ from __future__ import annotations
 from PySide6.QtCore import QObject, Signal
 
 from ui.workers.task import TaskWorker
-from wft import updatecheck, version as version_mod
+from wft import net, updatecheck, version as version_mod
 from wft.data import db as dbq
 from wft.i18n import msg
 from wft.profile import fetch
@@ -67,7 +67,7 @@ class UpdateChecker(QObject):
         worker.finished_ok.connect(self._settle)
         worker.failed.connect(lambda message: self._settle(
             {"kind": "failed", "status": None, "version": "", "url": "",
-             "message": message}))
+             "message": net.UNEXPECTED}))
         self._worker = worker
         self.started.emit()
         worker.start()

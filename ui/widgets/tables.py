@@ -32,20 +32,29 @@ carries the sentence wraps instead of cutting it, and whatever is still cut
 shows its whole text in a tooltip. Before that the long column was the one
 Qt squeezed first: at 20pt "What you want from it" had 481 of 1289 pixels and
 ended in "Akbolto Pr...".
+
+In a narrow window a table gives up width in this order (`narrow`): the columns
+of names and sentences shorten (a cut cell shows its whole text as a tooltip),
+then the columns a page can do without go, and only then does it scroll
+sideways, with a bar that stays at the bottom of what is visible. The columns
+with buttons and figures are never the ones that give way.
 """
 from __future__ import annotations
 
 import re
+from contextlib import contextmanager
 from typing import Callable, NamedTuple
 
-from PySide6.QtCore import QEvent, QRect, QTimer, Qt
+from PySide6.QtCore import QEvent, QPoint, QRect, QTimer, Qt
 from PySide6.QtGui import QColor, QCursor, QPainter
 from PySide6.QtWidgets import (
-    QCheckBox, QHeaderView, QStyle, QStyleOptionViewItem, QTableWidget,
+    QApplication, QCheckBox, QHeaderView, QScrollArea, QScrollBar, QStyle,
+    QStyledItemDelegate, QStyleOptionViewItem, QTableWidget, QTableWidgetItem,
     QToolTip,
 )
 
 from ui import theme
+from wft.i18n import before_capitals
 
 
 #: What a figure looks like in a cell: an optional sign, digits with separators,
@@ -68,6 +77,12 @@ def is_figure(text: str) -> bool:
 #: 1600x900 window "What you want from it" was left 81px.
 WRAP_MIN_EM = 10
 
+#: How short, in ems of the text, a column that may give up width gets: first to
+#: the soft floor, then - with the columns that may go already gone - to the
+#: hard one. Never below its own heading.
+SHRINK_SOFT_EM = 10
+SHRINK_HARD_EM = 5
+
 #: Rows are this many lines of text tall at least: a click on one lands on it
 #: with room to spare (audit C2; Qt's default of 30px was 1.15 lines at 14pt).
 ROW_LINES = 1.25
@@ -85,6 +100,30 @@ class Sort(NamedTuple):
 
     key: Callable
     descending_first: bool = False
+
+
+@contextmanager
+def widths_held(application):
+    """No table sizes its columns to their text while the block runs.
+
+    A new stylesheet restyles every widget one after the other, and a column
+    that fits its contents is measured again over all rows each time: two
+    thirds of the seconds a change of theme took. The modes go back at the end
+    and each column is measured once.
+    """
+    held = []
+    for table in application.allWidgets():
+        if isinstance(table, Table):
+            head = table.horizontalHeader()
+            held.append((head, [head.sectionResizeMode(c)
+                                for c in range(head.count())]))
+            head.setSectionResizeMode(QHeaderView.Fixed)
+    try:
+        yield
+    finally:
+        for head, modes in held:
+            for column, mode in enumerate(modes[:head.count()]):
+                head.setSectionResizeMode(column, mode)
 
 
 class Table(QTableWidget):
@@ -113,6 +152,13 @@ class Table(QTableWidget):
         self.fitted = False
         self.scroll_x = False
         self.stretch_column = 0
+        self.shrink_columns: tuple[int, ...] = ()
+        self.drop_columns: tuple[int, ...] = ()
+        self.last_columns: tuple[int, ...] = ()
+        self._pinned: QScrollBar | None = None
+        self._area: QScrollArea | None = None
+        self.horizontalScrollBar().rangeChanged.connect(self._place_pinned)
+        self.horizontalScrollBar().valueChanged.connect(self._place_pinned)
         self._widget_columns: set[int] = set()
         self.figure_columns: set[int] = set()
         self._align_later = QTimer(self)
@@ -130,6 +176,8 @@ class Table(QTableWidget):
     def setItem(self, row, column, item):
         super().setItem(row, column, item)
         self._align_later.start()
+        if self.shrink_columns or self.drop_columns:
+            self._reflow_later.start()
         # A page refills its cells whenever the order changes, so the heights
         # that depend on the text are worked out again after the fill, once
         # for all the cells and not once per cell.
@@ -139,7 +187,9 @@ class Table(QTableWidget):
     def setHorizontalHeaderLabels(self, labels):  # noqa: N802 - Qt override
         # A sortable table writes its headings again on every click, which
         # makes new header items and drops the alignment of the old ones.
-        super().setHorizontalHeaderLabels(labels)
+        # The theme sets headings in capitals (`before_capitals`).
+        super().setHorizontalHeaderLabels(
+            [before_capitals(label) for label in labels])
         self._align_header()
 
     def align_figures(self) -> None:
@@ -198,21 +248,184 @@ class Table(QTableWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        if self.wrap_column is not None or (self.fitted and self.scroll_x):
+        if (self.wrap_column is not None or (self.fitted and self.scroll_x)
+                or self.shrink_columns or self.drop_columns):
             self._reflow_later.start()
+        self._place_pinned()
 
 
     def showEvent(self, event):
         super().showEvent(event)
-        if self.wrap_column is not None:
+        if (self.wrap_column is not None or self.shrink_columns
+                or self.drop_columns):
             self._reflow_later.start()
+        self._watch_area()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        # Another text size: the widths `fit_columns` set are the old ones.
+        if (event.type() in (QEvent.FontChange, QEvent.StyleChange)
+                and (getattr(self, "shrink_columns", ())
+                     or getattr(self, "drop_columns", ()))):
+            self._reflow_later.start()
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        if self._pinned is not None:
+            self._pinned.hide()
+
+    def moveEvent(self, event):
+        super().moveEvent(event)
+        self._place_pinned()
+
+    def _watch_area(self) -> None:
+        """Find the scrolling page this table lies in, once."""
+        if self._area is not None or not self.scroll_x:
+            return
+        parent = self.parentWidget()
+        while parent is not None and not isinstance(parent, QScrollArea):
+            parent = parent.parentWidget()
+        if parent is None:
+            return
+        self._area = parent
+        for bar in (parent.verticalScrollBar(), parent.horizontalScrollBar()):
+            bar.valueChanged.connect(self._place_pinned)
+            bar.rangeChanged.connect(self._place_pinned)
+
+    def _place_pinned(self, *_args) -> None:
+        """A second sideways bar at the bottom of the visible page, for a table
+        that scrolls sideways and ends further down than the page shows: its own
+        bar is at the end of 200 rows, where nobody looks for it."""
+        area = self._area
+        if area is None:
+            return
+        own = self.horizontalScrollBar()
+        wanted = False
+        if own.maximum() > own.minimum() and self.isVisible():
+            view = area.viewport()
+            top = self.mapTo(view, QPoint(0, 0))
+            height = own.sizeHint().height()
+            wanted = (top.y() + self.height() > view.height()
+                      and top.y() < view.height() - height)
+        if not wanted:
+            if self._pinned is not None:
+                self._pinned.hide()
+            return
+        if self._pinned is None:
+            self._pinned = QScrollBar(Qt.Horizontal, area.viewport())
+            self._pinned.setObjectName("PinnedBar")
+            self._pinned.valueChanged.connect(own.setValue)
+            bar = self._pinned
+            self.destroyed.connect(lambda *_: bar.deleteLater())
+        pinned = self._pinned
+        pinned.blockSignals(True)
+        pinned.setRange(own.minimum(), own.maximum())
+        pinned.setPageStep(own.pageStep())
+        pinned.setSingleStep(own.singleStep())
+        pinned.setValue(own.value())
+        pinned.blockSignals(False)
+        pinned.setGeometry(top.x(), area.viewport().height() - height,
+                           self.width(), height)
+        pinned.show()
+        pinned.raise_()
+
+    def _room(self) -> int:
+        """The width the columns have: the table's own, less its frame and a
+        vertical bar that is showing."""
+        room = self.width() - 2 * self.frameWidth()
+        if self.verticalScrollBar().isVisible():
+            room -= self.verticalScrollBar().width()
+        return room
+
+    def fit_columns(self) -> None:
+        """Shorten and drop columns as `narrow` says, so the rest is in sight."""
+        head = self.horizontalHeader()
+        count = self.columnCount()
+        # A column that went in a narrower window is measured like the others:
+        # hidden, its heading asks for no width at all, and brought back it was
+        # made narrower than its own heading.
+        for column in self.drop_columns + self.last_columns:
+            if self.isColumnHidden(column):
+                self.setColumnHidden(column, False)
+        want = {}
+        for column in range(count):
+            if head.sectionResizeMode(column) == QHeaderView.Fixed:
+                want[column] = head.sectionSize(column)
+            else:
+                want[column] = max(head.sectionSizeHint(column),
+                                   self.sizeHintForColumn(column))
+        room = self._room()
+        widths = dict(want)
+        hidden: set[int] = set()
+
+        def excess() -> int:
+            return sum(w for c, w in widths.items() if c not in hidden) - room
+
+        def shrink(em: float, headings: bool = True) -> None:
+            over = excess()
+            slack = {}
+            for column in self.shrink_columns:
+                floor = min(want[column], theme.px(em))
+                if headings:
+                    floor = max(head.sectionSizeHint(column), floor)
+                if column not in hidden and widths[column] > floor:
+                    slack[column] = widths[column] - floor
+            total = sum(slack.values())
+            if over <= 0 or not total:
+                return
+            take = min(over, total)
+            for column, spare in slack.items():
+                widths[column] -= -(-take * spare // total)
+
+        shrink(SHRINK_SOFT_EM)
+        for column in self.drop_columns:
+            if excess() <= 0:
+                break
+            hidden.add(column)
+            widths = dict(want)
+            shrink(SHRINK_SOFT_EM)
+        shrink(SHRINK_HARD_EM)
+        for column in self.last_columns:
+            if excess() <= 0:
+                break
+            hidden.add(column)
+            widths = dict(want)
+            shrink(SHRINK_SOFT_EM)
+            shrink(SHRINK_HARD_EM)
+        # Last, where a long heading alone would push the button out of sight:
+        # the heading ends in "..." like the names under it.
+        if self.last_columns:
+            shrink(SHRINK_HARD_EM / 2, headings=False)
+        for column in range(count):
+            self.setColumnHidden(column, column in hidden)
+        fits = excess() <= 0
+        for column in range(count):
+            if column in hidden or head.sectionResizeMode(column) == QHeaderView.Fixed:
+                if column != self.stretch_column:
+                    continue
+            if column == self.stretch_column:
+                mode = QHeaderView.Stretch if fits else QHeaderView.Interactive
+            elif column in self.shrink_columns:
+                mode = QHeaderView.Interactive
+            else:
+                mode = QHeaderView.ResizeToContents
+            if column in hidden:
+                continue
+            head.setSectionResizeMode(column, mode)
+            if mode == QHeaderView.Interactive:
+                self.setColumnWidth(column, widths[column])
 
     def reflow(self) -> None:
         """Give the wrapping column the rows its text needs, then re-fit."""
         # The columns of widgets, now that the widgets are in them. Sections
         # are measured when rows are added and the widgets come after.
         head = self.horizontalHeader()
-        if self.scroll_x and self.wrap_column is not None:
+        managed = bool(self.shrink_columns or self.drop_columns)
+        if managed and self.isVisible():
+            self.fit_columns()
+        elif managed:
+            pass
+        elif self.scroll_x and self.wrap_column is not None:
             # The sentence column takes what the others leave, and no less than
             # WRAP_MIN_EM; when they leave less, the table scrolls sideways.
             # What the other columns really take: the size they have, not only
@@ -453,6 +666,7 @@ def simple_table(headers: list[str], rows: int, stretch: int = 0,
     """
     table = Table(rows, len(headers))
     table.setHorizontalHeaderLabels(headers)
+    table.setItemDelegate(ActionDelegate(table))
     table.verticalHeader().setVisible(False)
     table.setEditTriggers(QTableWidget.NoEditTriggers)
     table.setSelectionBehavior(QTableWidget.SelectRows)
@@ -481,6 +695,64 @@ def simple_table(headers: list[str], rows: int, stretch: int = 0,
     elif min_rows:
         keep_rows(table, min_rows)
     return table
+
+
+#: The role that marks a cell as a button (`action_cell`).
+ACTION_ROLE = Qt.UserRole + 61
+
+
+class ActionDelegate(QStyledItemDelegate):
+    """Draws a frame round the word of a cell that does something when it is
+    clicked: without one it reads as a state ("Built")."""
+
+    def paint(self, painter, option, index):
+        super().paint(painter, option, index)
+        if not index.data(ACTION_ROLE):
+            return
+        cell = QStyleOptionViewItem(option)
+        self.initStyleOption(cell, index)
+        style = cell.widget.style() if cell.widget else QApplication.style()
+        text = style.subElementRect(QStyle.SE_ItemViewItemText, cell,
+                                    cell.widget)
+        metrics = cell.fontMetrics
+        pad = max(3, metrics.height() // 4)
+        box = QRect(text.left() - pad // 2, 0,
+                    metrics.horizontalAdvance(cell.text) + 2 * pad,
+                    metrics.height() + pad)
+        box.moveTop(text.center().y() - box.height() // 2)
+        box = box.intersected(option.rect.adjusted(1, 1, -2, -2))
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(QColor(theme.ACCENT))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawRoundedRect(box, 4, 4)
+        painter.restore()
+
+
+def action_cell(text: str) -> QTableWidgetItem:
+    """A cell that is pressed like a button, the same on every page."""
+    cell = QTableWidgetItem(text)
+    cell.setForeground(QColor(theme.ACCENT))
+    cell.setData(ACTION_ROLE, True)
+    return cell
+
+
+def narrow(table: Table, shrink: tuple[int, ...] = (),
+           drop: tuple[int, ...] = (), last: tuple[int, ...] = ()) -> None:
+    """Say what `table` gives up in a window too narrow for all of it.
+
+    `shrink` are the columns of names and sentences, which end in "..." with the
+    whole text as a tooltip; `drop` are the columns the page can do without,
+    hidden in this order. `last` go the same way, but only once the names are
+    as short as they get: what would otherwise push a button out of sight.
+    What is in none of them stays.
+    """
+    table.shrink_columns = tuple(shrink)
+    table.drop_columns = tuple(drop)
+    table.last_columns = tuple(last)
+    head = table.horizontalHeader()
+    head.setTextElideMode(Qt.ElideRight)
+    table._reflow_later.start()
 
 
 def check_rows(table: QTableWidget,
@@ -556,8 +828,12 @@ def fit_height(table: QTableWidget, max_rows: int | None = None) -> QTableWidget
     else:
         table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
     height = table.horizontalHeader().height() + 2 * table.frameWidth() + bar
-    capped = max_rows is not None and table.rowCount() > max_rows
-    for row in range(max_rows if capped else table.rowCount()):
+    # The rows a filter left, not the first ones of the list: a hidden row has
+    # no height, and counting it shrank a filtered table to what was left of
+    # the first `max_rows`.
+    showing = [row for row in range(table.rowCount()) if not table.isRowHidden(row)]
+    capped = max_rows is not None and len(showing) > max_rows
+    for row in showing[:max_rows] if capped else showing:
         height += table.rowHeight(row)
     table.setVerticalScrollBarPolicy(
         Qt.ScrollBarAsNeeded if capped else Qt.ScrollBarAlwaysOff)

@@ -48,7 +48,7 @@ from datetime import datetime, timezone
 from wft import logfile, net
 #: The shared agent string, wft.USER_AGENT (see there for why it is sent).
 from wft import USER_AGENT  # noqa: E402,F401
-from wft.i18n import error_text, msg, N_
+from wft.i18n import msg, N_
 
 #: Their own edge cache. Asking faster than this cannot produce a new answer.
 CACHE_SECONDS = 120
@@ -177,8 +177,7 @@ def _ask(url: str):
                                code=exc.code)) from exc
     except (urllib.error.URLError, TimeoutError, OSError,
             http.client.HTTPException) as exc:
-        raise FissureError(msg("could not reach {host}: {error}",
-                               host=request.host, error=error_text(exc))) from exc
+        raise FissureError(net.reason(exc, request.host)) from exc
     try:
         return json.loads(body.decode("utf-8"))
     except (ValueError, UnicodeDecodeError) as exc:

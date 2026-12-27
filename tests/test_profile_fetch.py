@@ -190,7 +190,7 @@ check(len(calls) == 1, f"409: {len(calls)} request(s)")
 check(not fetch.profile_path(cfg).exists(), "409 left a file")
 script[:] = [("net", "no route")]
 out = fetch.fetch_profile(cfg, ID, None, T0)
-check(out.kind == "failed" and out.status is None and "no route" in out.detail,
+check(out.kind == "failed" and out.status is None and "could not reach" in out.detail,
       f"network error: {out.kind} {out.status} {out.detail!r}")
 script[:] = [("ok", b"<html>not json</html>", headers(T0))]
 out = fetch.fetch_profile(cfg, ID, None, T0)

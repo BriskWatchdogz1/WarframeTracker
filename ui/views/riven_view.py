@@ -36,10 +36,12 @@ from ui.widgets.dialog_size import fit_dialog
 from ui.widgets.filter_chips import ALL, FilterChips
 from ui.widgets.section import Section
 from ui.widgets.tables import (
-    Sort, fit_height, order_by, simple_table as _table, sortable,
+    Sort, fit_height, narrow, order_by, simple_table as _table, sortable,
 )
 from ui.workers.task import TaskWorker
 from wft.data import db as dbq
+from ui.widgets.words import RIVEN_TYPES
+from wft import i18n
 from wft.i18n import N_, dated, figure, grouped, shown, t, tn
 from wft.riven import prices as prices_mod
 
@@ -54,15 +56,15 @@ WEAPON_TABLE_ROWS = 15
 _in_flight: set = set()
 
 
-def wait_for_fetches(ms_each: int = 5000) -> None:
-    """Let a fetch still in flight finish before the interpreter goes.
+def wait_for_fetches(ms_each: int = 5000) -> bool:
+    """Give a fetch still in flight `ms_each` to finish; whether all ended.
 
-    Called from the quit path and from the self-test, which never enters the
-    event loop. Five seconds a worker against a twenty-second request timeout
-    covers every fetch that is going to finish at all.
+    Called from the quit path. Five seconds are enough for a source that is
+    answering and no upper limit for one that is not (twenty seconds for every
+    step of the request); on False the caller has to leave without the
+    teardown, see `fissure_view.wait_for_fetches`.
     """
-    for worker in list(_in_flight):
-        worker.wait(ms_each)
+    return all([worker.wait(ms_each) for worker in list(_in_flight)])
 
 
 def _num(value) -> str:
@@ -72,7 +74,8 @@ def _num(value) -> str:
     number = float(value)
     if number == int(number):
         return shown(grouped(int(number)))
-    return shown(figure(number, ".1f"))
+    # English writes these without a thousands separator.
+    return shown(figure(number, ".1f" if i18n.active() == i18n.DEFAULT else ",.1f"))
 
 
 #: The months from the catalogue: `strftime` names them after the system's
@@ -88,7 +91,8 @@ def _day(iso: date) -> str:
 
 def _short_type(item_type: str) -> str:
     """'Rifle Riven Mod' is a 'Rifle' in a table that says Riven at the top."""
-    return item_type.removesuffix(" Riven Mod")
+    short = item_type.removesuffix(" Riven Mod")
+    return str(shown(RIVEN_TYPES.get(short, short)))
 
 
 def _worth(value) -> float:
@@ -192,7 +196,8 @@ class RivenView(QWidget):
             self._render()
 
     def _week_failed(self, message: str):
-        self.error = message
+        said = getattr(self._worker, "readable", None)
+        self.error = str(shown(said)) if said else message
         self._render()
 
     # -- rendering --------------------------------------------------------
@@ -230,6 +235,7 @@ class RivenView(QWidget):
             "Week of {first} – {last}, published {published} · {n} weeks "
             "collected", count, first=_day(first), last=_day(last),
             published=_day(monday)))
+        label.setWordWrap(True)
         label.setStyleSheet(f"color: {theme.TEXT_DIM};")
         return label
 
@@ -280,6 +286,8 @@ class RivenView(QWidget):
                         t("Median rolled"), t("Max rolled"), t("Trades")],
                        len(rows), stretch=0,
                         wrap=True, scroll_x=True)
+        # The type goes: the chips above the table choose by it.
+        narrow(table, shrink=(0,), drop=(1, 4))
         columns = {
             0: Sort(lambda r: r["weapon"].casefold()),
             1: Sort(lambda r: r["item_type"]),
@@ -307,7 +315,8 @@ class RivenView(QWidget):
                     QTableWidgetItem(_num(row["median_unrolled"])),
                     QTableWidgetItem(_num(row["median_rolled"])),
                     QTableWidgetItem(_num(row["max_rolled"])),
-                    QTableWidgetItem(f"{week_pop} / {row['pop_pooled'] or 0}"),
+                    QTableWidgetItem(f"{shown(grouped(week_pop))} / "
+                                     f"{shown(grouped(row['pop_pooled'] or 0))}"),
                 ]
                 for column, cell in enumerate(cells):
                     if faint:
@@ -327,6 +336,11 @@ class RivenView(QWidget):
         self._board_table = table
         self._board_rows = rows
 
+        nothing = QLabel(t("No weapon matches the filter."))
+        nothing.setStyleSheet(f"color: {theme.TEXT_FAINT};")
+        nothing.setVisible(False)
+        layout.addWidget(nothing)
+
         footnote = QLabel(t("Faint rows have two trades or fewer on record — "
                             "a rumour, not a price. Trades reads week / all "
                             "stored weeks."))
@@ -344,6 +358,8 @@ class RivenView(QWidget):
                     keep = entry["item_type"] in active
                 table.setRowHidden(row_index, not keep)
                 visible += keep
+            fit_height(table, max_rows=WEAPON_TABLE_ROWS)
+            nothing.setVisible(not visible)
             section.toggle.setText(
                 t("Weapons — {shown} of {total}", shown=visible,
                   total=len(rows)) if visible != len(rows)
@@ -370,7 +386,8 @@ class RivenView(QWidget):
         rows = list(rows)
         table = _table([t("Type"), t("Avg"), t("Median"), t("Min–Max"),
                         t("Trades")],
-                       len(rows), stretch=0)
+                       len(rows), stretch=0, scroll_x=True)
+        narrow(table, shrink=(0,))
         columns = {
             0: Sort(lambda r: r["item_type"]),
             1: Sort(lambda r: _worth(r["avg"]), descending_first=True),

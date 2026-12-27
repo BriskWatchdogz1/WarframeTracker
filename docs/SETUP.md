@@ -17,7 +17,10 @@ drifts from the Qt the desktop runs, and a virtualenv breaks whenever Arch moves
 to a new Python minor version. The system's PySide6 is the desktop's own Qt.
 
 **`tesseract-data-deu`** reads the reward screen of a game set to German,
-beside the English data. `wf doctor` and the Setup page say when it is missing.
+beside the English data; a game in French, Spanish, Italian, Portuguese, Polish
+or Turkish needs `tesseract-data-fra`, `-spa`, `-ita`, `-por`, `-pol` or `-tur`
+in the same way. `wf doctor` and the Setup page say when the one for the game's
+language is missing.
 
 **Pillow** (`python-pillow`) is in the package list and should stay there. The
 reward path needs it to turn a captured window into an image. Only the video
@@ -96,8 +99,9 @@ place. Nothing the program writes lives in its folder except Python's
 
 The same release plus a folder `runtime/` beside `install.sh`: a
 python-build-standalone Python with the Python packages as wheels
-(PySide6 with its own Qt), tesseract from an unpacked AppImage with `eng` and
-`deu` data, small wrappers in `runtime/bin`, `VERSIONS.txt`, `SHA256SUMS`
+(PySide6 with its own Qt), tesseract from an unpacked AppImage with the data
+of every language of the game the tracker reads (`eng`, `deu`, `fra`, `spa`,
+`ita`, `por`, `pol`, `tur`), small wrappers in `runtime/bin`, `VERSIONS.txt`, `SHA256SUMS`
 (run `sha256sum -c SHA256SUMS` inside `runtime/`), and `LICENSES.md` with the
 texts in `runtime/licenses`. Where this differs from the section above:
 

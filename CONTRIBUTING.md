@@ -91,14 +91,30 @@ there; at the end it lists its 15 slowest checks.
   `XDG_CONFIG_HOME` and `XDG_DATA_HOME` at scratch folders; every test that
   writes a database writes a scratch one or a copy.
 
+To look at the interface by hand without touching your own tracker, use
+`python3 tests/tools/drive_ui.py`: it starts the window unseen, without a
+network and with its settings and data in a folder of its own, and then takes
+one command at a time (`shot` for a picture, `list` for what can be pressed,
+`click X Y`, `key`, `type`, `resize`, `log`, `stop remove`). `--language de`
+starts it as a German system would, `--data empty` as a first start. The head
+of the script lists every command and what keeps it away from your screen and
+your files. It does not replace the tests; it is for the questions a test does
+not ask, such as whether a page reads well at a small size.
+
 ## A new text in the interface
 
-The interface is English and German. A text a person reads is written through
-the catalogue: `t("...")` where it is shown, `msg("...")` where it is made and
-shown later (`wft/i18n/__init__.py` lists the rest), with the English text
-written out at the call. Its German text goes into `wft/i18n/de.py` under that
-English one, with the same placeholders; `tests/test_i18n.py` fails on a missing
-or stale one. A changed name of a button, page or card goes into
+The interface is English, German and six languages translated by machine
+(French, Spanish, Italian, Portuguese, Polish, Turkish). A text a person reads
+is written through the catalogue: `t("...")` where it is shown, `msg("...")`
+where it is made and shown later (`wft/i18n/__init__.py` lists the rest), with
+the English text written out at the call. Its German text goes into
+`wft/i18n/de.py` under that English one, with the same placeholders. The six
+other catalogues need the entry too: `tests/tools/catalogue_sync.py todo FOLDER`
+writes, per language, the list of what its catalogue lacks, with the English and
+the German text beside each; fill in every `"value"` and
+`catalogue_sync.py apply FOLDER CODE --write` checks and writes the catalogue.
+`tests/test_i18n.py` fails on a missing or stale entry in any of the seven. A
+changed name of a button, page or card goes into
 `docs/GUIDE.de.md` too (`tests/test_guide_de.py` holds the two guides against
 each other). A new message of the installer gets its German text in
 `install-texts.de.sh`, under the English format string.

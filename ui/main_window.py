@@ -11,7 +11,7 @@ import html
 import sys
 
 from PySide6.QtGui import QIcon
-from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer
 from PySide6.QtWidgets import (
     QLabel, QListWidget, QListWidgetItem, QMainWindow, QSplitter, QStackedWidget,
     QVBoxLayout, QWidget,
@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 from ui import geometry as _geometry, theme
 from wft import guide, portable
 from wft.data import db as dbq
-from wft.i18n import N_, shown, t
+from wft.i18n import N_, capitals, shown, t, tn
 from ui.widgets.ticker import TickerLabel
 
 
@@ -217,6 +217,8 @@ class MainWindow(QMainWindow):
 
         title = QLabel("warframe-tracker")  # i18n: stays English, the program's name
         title.setObjectName("SidebarTitle")
+        # Breaks after the hyphen where the navigation is narrower than the name.
+        title.setWordWrap(True)
         subtitle = QLabel(t("relic & inventory helper"))
         subtitle.setObjectName("SidebarSubtitle")
         # Wraps rather than widening the whole sidebar: it is the longest
@@ -233,11 +235,13 @@ class MainWindow(QMainWindow):
         #: the row number any more.
         self._nav_rows: dict[int, str] = {}
         for group, names in self.NAV_GROUPS:
-            heading = QListWidgetItem(shown(group).upper(), self.nav_list)
+            heading = QListWidgetItem(capitals(shown(group)), self.nav_list)
             heading.setFlags(Qt.NoItemFlags)
             heading.setData(Qt.UserRole, "heading")
             for name in names:
-                QListWidgetItem(shown(name), self.nav_list)
+                entry = QListWidgetItem(shown(name), self.nav_list)
+                # Cut short at a large text size in a narrow window.
+                entry.setToolTip(shown(name))
                 self._nav_rows[self.nav_list.count() - 1] = name
         self.nav_list.currentRowChanged.connect(self._on_nav_changed)
         self.nav_list.setIconSize(QSize(16, 16))
@@ -255,13 +259,30 @@ class MainWindow(QMainWindow):
         self.nav_footer.setIconSize(QSize(16, 16))
         self.nav_footer.setTextElideMode(Qt.ElideRight)
         self.nav_footer.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.nav_footer.setFixedHeight(
-            self.nav_footer.sizeHintForRow(0) * len(self.NAV_FOOTER)
-            + 2 * self.nav_footer.frameWidth() + 4)
+        self._fit_footer()
         self.nav_footer.currentRowChanged.connect(self._on_footer_changed)
         layout.addWidget(self.nav_footer)
 
         return sidebar
+
+    def _fit_footer(self) -> None:
+        """Make the two rows at the bottom exactly as tall as they are, and let
+        the list above give up its height down to three lines: it scrolls."""
+        self.nav_list.setMinimumHeight(self.nav_list.fontMetrics().height() * 3)
+        self.nav_footer.setFixedHeight(
+            self.nav_footer.sizeHintForRow(0) * len(self.NAV_FOOTER)
+            + 2 * self.nav_footer.frameWidth() + 4)
+
+    def changeEvent(self, event):  # noqa: N802 - Qt override
+        super().changeEvent(event)
+        # Another text size or theme: what was measured in the old one is
+        # measured again, once the new style has reached the lists.
+        if event.type() == QEvent.StyleChange and hasattr(self, "nav_footer"):
+            QTimer.singleShot(0, self, self._refit)
+
+    def _refit(self) -> None:
+        self._fit_footer()
+        self._fit_sidebar()
 
     def resizeEvent(self, event):  # noqa: N802 - Qt override
         super().resizeEvent(event)
@@ -291,17 +312,25 @@ class MainWindow(QMainWindow):
         wanted = max(200, min(SIDEBAR_MAXIMUM, wanted))
         # Never more than a quarter of the window. Sized from the title alone
         # it took a third of an 800-pixel window - a navigation strip wider
-        # than some of the pages it navigates to.
+        # than some of the pages it navigates to. The names of the pages and
+        # groups are the exception, up to a third: at a large text size they
+        # were cut in the middle.
         if self.width() > 0:
-            wanted = min(wanted, max(SIDEBAR_MINIMUM, self.width() // 4))
-        if wanted == sidebar.width():
+            names = (max(self.nav_list.sizeHintForColumn(0),
+                         self.nav_footer.sizeHintForColumn(0))
+                     + self.nav_list.verticalScrollBar().sizeHint().width()
+                     + theme.px(1.2))
+            if names > wanted:
+                # Only where the title's width does not do for the names: room
+                # for the mark of the chosen page, which one of them carries.
+                names += self.nav_list.iconSize().width() + theme.px(0.5)
+            wanted = max(min(wanted, max(SIDEBAR_MINIMUM, self.width() // 4)),
+                         min(names, self.width() // 3))
+        if wanted == sidebar.width() == sidebar.maximumWidth():
             return
-        # Said once, both bounds the same. Negotiating with the splitter over a
-        # minimum left the cap doing nothing on the way down and undershooting
-        # on the way up; a width that is stated is a width that holds. The
-        # lists are allowed to shorten their labels so a narrow window gets a
-        # narrow navigation rather than a clipped one.
-        sidebar.setMinimumWidth(wanted)
+        # Only the maximum is said. A minimum of the same value made the window
+        # itself that much wider at its smallest, and with a large text size it
+        # could no longer be made narrow (nor narrow again after it).
         sidebar.setMaximumWidth(wanted)
         splitter = self.centralWidget()
         if hasattr(splitter, "setSizes"):
@@ -320,6 +349,10 @@ class MainWindow(QMainWindow):
         imported = getattr(widget, "imports_changed", None)
         if imported is not None:
             imported.connect(self._refresh_status)
+        # A page that wrote to the inventory: the counts in the status line.
+        changed = getattr(widget, "holdings_changed", None)
+        if changed is not None:
+            changed.connect(self._refresh_status)
 
     def open_calibration(self) -> None:
         """The calibration dialog, with its test shown on the Rewards page."""
@@ -342,6 +375,17 @@ class MainWindow(QMainWindow):
                 refresh()
             self._refresh_status()
             self._sync_navigation(name)
+
+    def refresh_shown_page(self) -> None:
+        """Rebuild the page on display, after the look changed. Every other
+        page is rebuilt by `select` when it is shown."""
+        refresh = getattr(self.stack.currentWidget(), "refresh", None)
+        if callable(refresh):
+            try:
+                refresh()
+            except Exception as exc:  # noqa: BLE001
+                print(f"warning: {type(self.stack.currentWidget()).__name__} did "
+                      f"not refresh: {exc}", file=sys.stderr)
 
     def _panel_recorded(self) -> None:
         """Re-read the page on display after the relic panel wrote something."""
@@ -438,20 +482,21 @@ class MainWindow(QMainWindow):
 
         manifests = sorted(self.cfg.manifest_dir.glob("Export*_en.json"))
         if not manifests:
-            self.set_status(t("No catalogue and no manifests — open Setup "
-                              "and press Download game data."))
+            self.set_status(t("No game data yet — open Setup and press "
+                              "Download game data."))
             return
 
         from ui.workers.task import TaskWorker
 
-        self.set_status(t("Building the catalogue from {count} manifest(s) "
-                          "already on disk…", count=len(manifests)))
+        self.set_status(t("Building the item list from {count} downloaded "
+                          "file(s)…", count=len(manifests)))
         worker = TaskWorker(_build_catalogue, self.cfg)
         worker.finished_ok.connect(self._catalogue_built)
         worker.failed.connect(
             lambda message: self.set_status(t(
-                "Could not build the catalogue: {message} — open Setup "
-                "and press Download game data.", message=message)))
+                "Could not build the item list: {message} — open Setup "
+                "and press Download game data.",
+                message=shown(getattr(worker, "readable", None) or message))))
         self._catalogue_worker = worker
         worker.start()
 
@@ -475,7 +520,7 @@ class MainWindow(QMainWindow):
                     break
         self._refresh_status()
         total = counts.get("items", 0) + counts.get("parts", 0)
-        self.set_status(t("Catalogue built — {total} name(s) to match against. "
+        self.set_status(t("Item list built — {total} name(s) to match against. "
                           "Vault status is not in it; Setup fetches that.",
                           total=total))
 
@@ -495,7 +540,7 @@ class MainWindow(QMainWindow):
         except Exception:  # noqa: BLE001 - a status line must not be fatal
             return
         try:
-            summary = dbq.inventory_summary(connection)
+            held = dbq.holdings_counts(connection)
             mastered, trackable = dbq.mastered_count(connection)
             age = dbq.vault_data_age(connection)
             # The same function the Trading pages print their dates from.
@@ -504,16 +549,13 @@ class MainWindow(QMainWindow):
             stamps = trading.data_age(connection)
             stock_age = dbq.days_since(connection, stamps.stock_changed)
             mastery_age = dbq.days_since(connection, stamps.mastery_imported)
-            relics = connection.execute(
-                "SELECT COALESCE(SUM(count), 0) FROM owned_relics").fetchone()[0]
         except Exception:  # noqa: BLE001
             return
         finally:
             connection.close()
 
-        # `inventory_summary` reports by source; the bar wants the total.
-        parts = summary.get("part_total", 0)
-        built = summary.get("item_total", 0)
+        # The bar counts pieces.
+        parts, built, relics = (held[key][1] for key in ("parts", "items", "relics"))
         def phrase(days, today: str, old: str, missing: str) -> str:
             if days is None:
                 return missing
@@ -526,13 +568,16 @@ class MainWindow(QMainWindow):
             t("{mastered} of {total} mastered", mastered=mastered,
               total=trackable),
             phrase(stock_age, t("inventory import from today"),
-                   t("inventory import {days} day(s) old", days=stock_age),
+                   tn("inventory import {n} day old", "inventory import {n} days old",
+                      stock_age or 0),
                    t("inventory never imported")),
             phrase(mastery_age, t("mastery import from today"),
-                   t("mastery import {days} day(s) old", days=mastery_age),
+                   tn("mastery import {n} day old", "mastery import {n} days old",
+                      mastery_age or 0),
                    t("mastery import not recorded yet")),
             phrase(age, t("vault status from today"),
-                   t("vault status {days} day(s) old", days=age),
+                   tn("vault status {n} day old", "vault status {n} days old",
+                      age or 0),
                    t("vault status never fetched")))))
 
     def show_rewards(self) -> None:

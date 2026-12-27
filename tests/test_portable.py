@@ -273,8 +273,13 @@ def check_sources():
     expect("every download has a checksum",
            [name for name, item in downloads
             if not re.fullmatch(r"[0-9a-f]{64}", item.get("sha256", ""))], [])
-    expect("language data", sorted(i["name"] for i in sources["tessdata"]["files"]),
-           ["deu.traineddata", "eng.traineddata"])
+    # One model for each language of the game the tracker reads, and no other.
+    from wft import gamelang
+    read = sorted({f"{model}.traineddata" for entry in gamelang.LANGUAGES.values()
+                   for model in entry.tesseract.split("+")})
+    expect("language data", sorted(i["name"] for i in sources["tessdata"]["files"]), read)
+    expect("language data, German and English among it",
+           [name for name in ("deu.traineddata", "eng.traineddata") if name not in read], [])
     for part in ("python", "tesseract"):
         if sources[part]["version"] not in sources[part]["url"]:
             problems.append(f"sources: the {part} address is not of the version named")

@@ -80,15 +80,16 @@ def wire_stderr_log(panel, stream=None, clock=time.time) -> None:
 
 
 def install_qt_translation(app) -> bool:
-    """Load Qt's own German texts (the buttons of its dialogs) when the
-    interface is German and the system has the file; without it they stay
+    """Load Qt's own texts (the buttons of its dialogs) in the interface's
+    language when the system has the file; without it, and in English, they stay
     English. True when loaded."""
     from PySide6.QtCore import QLibraryInfo, QTranslator
 
-    if i18n.active() == i18n.DEFAULT:
+    code = i18n.DESCRIPTIONS[i18n.active()].qt
+    if not code:
         return False
     translator = QTranslator(app)
-    if not translator.load(f"qtbase_{i18n.active()}",
+    if not translator.load(f"qtbase_{code}",
                            QLibraryInfo.path(QLibraryInfo.TranslationsPath)):
         return False
     return app.installTranslator(translator)
@@ -159,8 +160,8 @@ def build_application(cfg, page: str = "Plan") -> tuple[QApplication, "MainWindo
         from ui.views import fissure_view as fissure_view_mod
         fissure_page = fissure_view_mod.FissureView(cfg)
         # A board fetch caught mid-flight by quit aborts the process (see
-        # wait_for_fetches). aboutToQuit covers the normal exit; the
-        # self-test, which never enters the event loop, waits on its own.
+        # wait_for_fetches). aboutToQuit gives it its seconds on the normal
+        # exit; what is still open after them is `leave`'s to deal with.
         app.aboutToQuit.connect(fissure_view_mod.wait_for_fetches)
     except Exception as exc:  # noqa: BLE001
         print(f"warning: fissure view unavailable: {exc}", file=sys.stderr)
@@ -203,7 +204,7 @@ def build_application(cfg, page: str = "Plan") -> tuple[QApplication, "MainWindo
         from ui.views import riven_view as riven_view_mod
         riven_page = riven_view_mod.RivenView(cfg)
         # Same reasoning as the fissure board: a fetch caught mid-flight by
-        # quit aborts the process, and the self-test waits on its own.
+        # quit aborts the process.
         app.aboutToQuit.connect(riven_view_mod.wait_for_fetches)
     except Exception as exc:  # noqa: BLE001
         print(f"warning: riven view unavailable: {exc}", file=sys.stderr)
@@ -536,27 +537,61 @@ def _note_end_signals(app):
     app._end_signals = (reading, writing)
 
 
+def open_fetches(ms_each: int = 0) -> list[str]:
+    """The pages whose own request is still open, after `ms_each` for each.
+
+    Fissures and Rivens ask their service from a thread of their own. Their
+    modules are asked only if they were loaded: a page that failed to build
+    started nothing.
+    """
+    still = []
+    for page, module in (("Fissures", "ui.views.fissure_view"),
+                         ("Rivens", "ui.views.riven_view")):
+        loaded = sys.modules.get(module)
+        if loaded is not None and not loaded.wait_for_fetches(ms_each):
+            still.append(page)
+    return still
+
+
+def end_without_teardown(code: int) -> None:
+    """End the process here, with what was printed written out.
+
+    A QThread still running when Python tears down aborts the process: the
+    exit code becomes -6 and a crash report may follow, for a request that
+    merely had not been answered yet. Leaving here skips the teardown; a
+    request in flight holds nothing that needs it.
+    """
+    import os
+
+    for stream in (sys.stdout, sys.stderr):
+        stream.flush()
+    os._exit(code)
+
+
 def leave(cfg, code: int) -> int:
-    """`code`, once no price lookup is running any more.
+    """`code`, once no price lookup and no page's request is running any more.
 
     After the event loop and so after everything connected to `aboutToQuit`:
     the wait can take seconds, and until the overlay is shut down and the hotkey
     and click readers are stopped the reward overlay would stay over the game.
-    A lookup that does not end in time would abort the process when Python tears
-    down, so then the process ends here, without the teardown.
+    A lookup or a request that does not end in time would abort the process when
+    Python tears down, so then the process ends here, without the teardown. The
+    board and the riven week had their seconds in `aboutToQuit` and get none
+    here: until 1.7.1 a board slow to answer ended the program in an abort.
     """
-    import os
-
     from ui.workers import reward_lookup
     from wft import logfile
 
+    waiting = []
     if not reward_lookup.wait_for_lookups(cfg):
-        print("warning: a price lookup did not end in time; leaving without it",
-              file=sys.stderr)
-        logfile.finish(f"closed without waiting for a lookup (exit code {code})")
-        for stream in (sys.stdout, sys.stderr):
-            stream.flush()
-        os._exit(code)
+        waiting.append("a price lookup")
+    waiting += [f"the request of {page}" for page in open_fetches()]
+    if waiting:
+        print(f"warning: {' and '.join(waiting)} did not end in time; "
+              "leaving without it", file=sys.stderr)
+        logfile.finish("closed without waiting for "
+                       f"{' and '.join(waiting)} (exit code {code})")
+        end_without_teardown(code)
     logfile.finish(f"closed (exit code {code})")
     return code
 
@@ -582,6 +617,10 @@ def main(argv: list[str] | None = None) -> int:
     cfg = config_mod.load()
     scratch = None
     if args.self_test:
+        # Before any page exists: the walk below opens Fissures and Rivens,
+        # which ask their service on the first visit.
+        from wft import net
+        net.ask_nobody("the self-test asks no service")
         scratch = _scratch_data_dir(cfg)
     else:
         from wft import logfile, startinfo
@@ -679,28 +718,22 @@ def main(argv: list[str] | None = None) -> int:
                           + ", ".join(type(w).__name__ for w in stray))
         window.close()
         app.processEvents()
-        # The walk above visited Fissures, whose board fetch may still be in
-        # flight - and this path never enters the event loop, so aboutToQuit
-        # will not fire to wait for it.
-        try:
-            from ui.views.fissure_view import wait_for_fetches
-            wait_for_fetches()
-        except Exception:  # noqa: BLE001 - the page may not have built at all
-            pass
-        # And Rivens, which fetches its week the same way on first visit.
-        try:
-            from ui.views.riven_view import wait_for_fetches as wait_riven
-            wait_riven()
-        except Exception:  # noqa: BLE001 - the page may not have built at all
-            pass
+        # The walk above visited Fissures and Rivens, and each started its
+        # thread. Nothing is asked in this run (`net.ask_nobody` above), so
+        # they end at once - but this path never enters the event loop, so
+        # aboutToQuit will not fire to wait for them.
+        still = open_fetches(5000)
         if scratch:
             import shutil
             shutil.rmtree(scratch, ignore_errors=True)
-        if errors:
-            print("SELF-TEST FAILED: " + "; ".join(errors))
-            return 1
-        print("SELF-TEST OK")
-        return 0
+        code = 1 if errors else 0
+        print("SELF-TEST FAILED: " + "; ".join(errors) if errors else "SELF-TEST OK")
+        if still:
+            # Not a failure of the program, and no reason to abort on the way out.
+            print(f"warning: the request of {' and '.join(still)} did not end "
+                  "in time; leaving without it", file=sys.stderr)
+            end_without_teardown(code)
+        return code
 
     window.show()
     # Once after an update. Not in the self-test, which returned above.

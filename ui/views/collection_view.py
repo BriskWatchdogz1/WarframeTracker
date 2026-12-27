@@ -23,20 +23,26 @@ breaks both halves.
 """
 from __future__ import annotations
 
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QLabel, QTabWidget, QVBoxLayout, QWidget
 
 from ui import theme
 from ui.views.inventory_view import InventoryView
 from ui.views.library_view import LibraryView
+from ui.widgets.whole_tabs import WholeTabBar
 from wft.i18n import t
 
 
 class CollectionView(QWidget):
+    #: Something was written to the inventory: the window's status line.
+    holdings_changed = Signal()
+
     def __init__(self, cfg, parent=None):
         super().__init__(parent)
         self.cfg = cfg
         self._library = LibraryView(cfg)
         self._inventory = InventoryView(cfg)
+        self._inventory.holdings_changed.connect(self.holdings_changed)
         self._build_ui()
 
     def _build_ui(self):
@@ -54,6 +60,7 @@ class CollectionView(QWidget):
         outer.addWidget(subtitle)
 
         self.tabs = QTabWidget()
+        self.tabs.setTabBar(WholeTabBar())
         outer.addWidget(self.tabs, 1)
 
         # Borrowed from their hosts. Reparenting is what addTab does; the host

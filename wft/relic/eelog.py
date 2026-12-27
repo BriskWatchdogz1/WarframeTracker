@@ -258,7 +258,8 @@ def reads_dialogs(code: str) -> bool:
 def _english_name(match: re.Match) -> str:
     """The relic a dialog names, as the database has it ("Meso D8 Relic")."""
     shape = gamelang.of(gamelang.DEFAULT).relic_shape.replace(" [{refinement}]", "")
-    return shape.format(era=match["era"], code=match["code"])
+    return shape.format(era=gamelang.era_english(match["era"]),
+                        code=match["code"])
 
 
 def _dialog_suffix(code: str, word: str) -> str | None:

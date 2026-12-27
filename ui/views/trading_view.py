@@ -13,10 +13,11 @@ still needs. Nothing here sells or sends anything; the user pastes the message.
 from __future__ import annotations
 
 import datetime as dt
+import time
 from pathlib import Path
 
-from PySide6.QtCore import QTimer, QUrl
-from PySide6.QtGui import QColor, QDesktopServices
+from PySide6.QtCore import QTimer, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel,
     QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox,
@@ -25,10 +26,14 @@ from PySide6.QtWidgets import (
 
 from ui import file_dialogs, settings_io, theme
 from ui.views.ducat_view import GONE, GONE_HEADER, _action, _clickable
-from ui.widgets.filter_chips import ALL, FilterChips
+from ui.widgets.filter_chips import ALL, FilterChips, FlowRow
+from ui.widgets.booked_line import BookedLine
+from ui.widgets.empty_state import nothing_yet
 from ui.widgets.market_lookup import MarketLookup
-from ui.widgets.tables import Sort, order_by, simple_table, sortable
-from ui.widgets.messages import plain
+from ui.widgets.tables import Sort, narrow, order_by, simple_table, sortable
+from ui.widgets.messages import ask, plain
+from ui.widgets.wide_combo import WideComboBox
+from wft.ages import local_time
 from wft.i18n import N_, dated, join, shown, t, tn
 from wft.i18n import fill as filled
 from wft import trading
@@ -38,6 +43,10 @@ from wft.data import db as dbq
 PAGES = {N_("I want"): "want", N_("I offer"): "offer"}
 
 GOT_ONE = N_("Got one")
+#: "Got one" books nothing this soon after the booking before it. The rows move
+#: up under the pointer, so a quick second click would book a different part;
+#: clicks that queued up while the table was rebuilt count too.
+GOT_ONE_PAUSE_S = 0.7
 #: Highest value of the "I want" limit; 0 is no limit.
 MAX_MISSING_LIMIT = 20
 
@@ -55,7 +64,7 @@ def _today() -> dt.date:
 
 
 def age_words(stamp: str | None, now: dt.datetime | None = None) -> str:
-    """"today", "1 d ago", "3 d ago" for a stored UTC time; "" without one."""
+    """"today", "yesterday", "3 d ago" for a stored UTC time; "" without one."""
     return trading.age_words(stamp, now or _now())
 
 
@@ -67,10 +76,13 @@ def _when(stamp: str | None, missing: str) -> str:
     when = _parse(stamp)
     if when is None:
         return missing
-    return t("{date} ({age})", date=dated(when), age=age_words(stamp))
+    return t("{date} ({age})", date=dated(local_time(when)), age=age_words(stamp))
 
 
 class TradingView(MarketLookup, QWidget):
+    #: Something was written to the inventory: the window's status line.
+    holdings_changed = Signal()
+
     _hidden_sets = 0          # sets the "I want" limit hides, set by `rows`
 
     def __init__(self, cfg, kind: str, parent=None):
@@ -79,6 +91,8 @@ class TradingView(MarketLookup, QWidget):
             raise ValueError(f"kind is 'want' or 'offer', not {kind!r}")
         self.cfg = cfg
         self.kind = kind
+        #: When the last "Got one" was done, `time.monotonic`.
+        self._booked_at: float | None = None
         self.conn = dbq.connect(cfg.db_path)
         dbq.assert_usable(self.conn)
         self.init_market_lookup()
@@ -112,6 +126,8 @@ class TradingView(MarketLookup, QWidget):
         subtitle.setObjectName("ViewSubtitle")
         subtitle.setWordWrap(True)
         outer.addWidget(subtitle)
+        self.booked = BookedLine()
+        outer.addWidget(self.booked)
 
         body = QVBoxLayout()
         body.setSpacing(theme.px(0.9))
@@ -146,28 +162,27 @@ class TradingView(MarketLookup, QWidget):
         layout = QVBoxLayout()
         layout.setSpacing(theme.px(0.45))
 
-        row = QHBoxLayout()
+        row = FlowRow(spacing=theme.px(0.4))
         if want:
-            row.addWidget(QLabel(t("Sets missing at most")))
+            row.add(QLabel(t("Sets missing at most")))
             self.limit_spin = QSpinBox()
             self.limit_spin.setRange(0, MAX_MISSING_LIMIT)
             self.limit_spin.setValue(
                 self._stored_int("max_missing", 2, 0, MAX_MISSING_LIMIT))
-            row.addWidget(self.limit_spin)
-            row.addWidget(QLabel(t("parts (0 = no limit)")))
+            row.add(self.limit_spin)
+            row.add(QLabel(t("parts (0 = no limit)")))
         else:
-            row.addWidget(QLabel(t("Cheapest seller asks at most")))
+            row.add(QLabel(t("Cheapest seller asks at most")))
             self.limit_spin = QSpinBox()
             self.limit_spin.setRange(0, 9999)
             self.limit_spin.setValue(self._stored_int("max_platinum", 0, 0, 9999))
-            row.addWidget(self.limit_spin)
-            row.addWidget(QLabel(t("platinum (0 = no limit)")))
+            row.add(self.limit_spin)
+            row.add(QLabel(t("platinum (0 = no limit)")))
         # Typing a number commits on Enter or leaving the field; the arrows
         # commit at once. So a value being typed is never written half-way.
         self.limit_spin.setKeyboardTracking(False)
         self.limit_spin.valueChanged.connect(self._limit_changed)
-        row.addStretch(1)
-        layout.addLayout(row)
+        layout.addWidget(row)
 
         self.hidden_label = QLabel("")
         self.hidden_label.setWordWrap(True)
@@ -195,18 +210,17 @@ class TradingView(MarketLookup, QWidget):
         self.chips.changed.connect(self._filters_changed)
         layout.addWidget(self.chips)
 
-        row = QHBoxLayout()
-        row.addWidget(QLabel(t("Trade for")))
-        self.trade_combo = QComboBox()
+        row = FlowRow(spacing=theme.px(0.4))
+        row.add(QLabel(t("Trade for")))
+        self.trade_combo = WideComboBox()
         for value, label in trading.TRADE_FOR.items():
             self.trade_combo.addItem(shown(label), value)
         stored = trading.trade_for_or_default(
             self.cfg.get(f"trading.{self.kind}_trade_for", trading.DEFAULT_TRADE_FOR))
         self.trade_combo.setCurrentIndex(self.trade_combo.findData(stored))
         self.trade_combo.currentIndexChanged.connect(self._trade_for_changed)
-        row.addWidget(self.trade_combo)
-        row.addStretch(1)
-        layout.addLayout(row)
+        row.add(self.trade_combo)
+        layout.addWidget(row)
         # Which parts have no price yet, when platinum is in the message.
         self.price_hint = QLabel("")
         self.price_hint.setWordWrap(True)
@@ -223,6 +237,11 @@ class TradingView(MarketLookup, QWidget):
         heading = QLabel(t("Message"))
         heading.setObjectName("CardHeading")
         layout.addWidget(heading)
+        language = QLabel(t("The message and the web page are written in "
+                            "English, because other players read them."))
+        language.setWordWrap(True)
+        language.setStyleSheet(f"color: {theme.TEXT_DIM};")
+        layout.addWidget(language)
 
         self.preview = QPlainTextEdit()
         self.preview.setReadOnly(True)
@@ -252,11 +271,10 @@ class TradingView(MarketLookup, QWidget):
         row.addWidget(self.copied_note, 1)
         layout.addLayout(row)
         # A second row: four buttons in one do not fit at the largest text size.
-        row = QHBoxLayout()
+        files = FlowRow(spacing=theme.px(0.4))
         for button in (self.csv_button, self.html_button, self.browser_button):
-            row.addWidget(button)
-        row.addStretch(1)
-        layout.addLayout(row)
+            files.add(button)
+        layout.addWidget(files)
         layout.addWidget(self.copy_note)
         hint = QLabel(t(
             "Save as CSV opens in a spreadsheet; Save as HTML makes a page to "
@@ -383,7 +401,8 @@ class TradingView(MarketLookup, QWidget):
 
         self._rows = rows
         self._update_preview()
-        self.copy_note.setText("" if rows else shown(_NOTHING_TO_COPY))
+        self.copy_note.setText(
+            "" if rows else nothing_yet(self.conn) or shown(_NOTHING_TO_COPY))
         self.copied_note.setText("")
 
     def _show_hidden_sets(self) -> None:
@@ -408,10 +427,27 @@ class TradingView(MarketLookup, QWidget):
                        self.browser_button):
             button.setEnabled(bool(self._rows))
 
+    def _why_empty(self) -> str:
+        """Why the table has no row: nothing there yet, nothing to list at
+        all, or the filters hiding what there is."""
+        reason = nothing_yet(self.conn)
+        if reason:
+            return reason
+        if self.kind == "want":
+            if not trading.want_list(self.conn, max_missing=0,
+                                     only_unmastered=False)[0]:
+                return t("You are not missing a part of any Prime set.")
+        elif not trading.offer_rows(self.conn, max_platinum=0,
+                                    include_unpriced=True):
+            return t("No spare Prime part: every part you hold is still "
+                     "needed by a set of yours.")
+        return t("No part matches the filters.")
+
     def _table(self, rows: list) -> None:
         want = self.kind == "want"
         if not rows:
-            note = QLabel(t("No part matches the filters."))
+            note = QLabel(self._why_empty())
+            note.setWordWrap(True)
             note.setStyleSheet(f"color: {theme.TEXT_FAINT};")
             self.table_holder.addWidget(note)
             return
@@ -421,6 +457,12 @@ class TradingView(MarketLookup, QWidget):
                    t("Got it?") if want else shown(GONE_HEADER)]
         listed = list(rows)
         table = simple_table(headers, len(listed), stretch=1, scroll_x=True)
+        # Item, part and what is needed shorten; the category goes first (the
+        # chips above choose by it), then "Needs" and "Set" (the item's window
+        # says both), then the two prices. Item, part, count and the button
+        # stay.
+        narrow(table, shrink=(1, 2) + ((7,) if want else ()),
+               drop=(0,) + ((7,) if want else ()), last=(6, 4, 5))
         rank = {key: i for i, key in enumerate(trading.CATEGORIES)}
         needs = trading.TEXTS["needs"]
 
@@ -478,8 +520,11 @@ class TradingView(MarketLookup, QWidget):
                     elif text == "—":
                         cell.setForeground(QColor(theme.TEXT_FAINT))
                     table.setItem(index, column, cell)
-                table.setItem(index, len(headers) - 1,
-                              _action(GOT_ONE if want else GONE))
+                button = _action(GOT_ONE if want else GONE)
+                if want:
+                    button.setToolTip(t("Adds 1 of this part to your stock; "
+                                        "Undo above takes it back."))
+                table.setItem(index, len(headers) - 1, button)
 
         fill()
         _clickable(self, table, owners)
@@ -506,29 +551,71 @@ class TradingView(MarketLookup, QWidget):
             self._gone(row)
 
     def _got_one(self, row) -> None:
-        """One more of this part, written the way "Add and correct" writes it."""
-        held = dbq.owned_count(self.conn, row.part_unique)
-        dbq.set_part_count(self.conn, row.part_unique, held + 1, "manual")
+        """One more of this part, written the way "Add and correct" writes it.
+
+        The count written is everything held plus one, a built copy included:
+        a piece that is itself an item (Bronco Prime inside Akbronco Prime)
+        is kept as that item, and its row here replaces the item's count."""
+        if (self._booked_at is not None
+                and time.monotonic() - self._booked_at < GOT_ONE_PAUSE_S):
+            return
+        unique = row.part_unique
+        held = dbq.owned_count(self.conn, unique)
+        source = dbq.source_of(self.conn, "part", unique)
+        name = self._part_name(row)
+        self._write_count(unique, held + 1)
+        self.booked.say(
+            t("Booked: 1 × {name}. You now have {count}.", name=name,
+              count=held + 1),
+            lambda: self._undo_got_one(unique, name, held, source))
+        self._booked_at = time.monotonic()
+
+    def _write_count(self, part_unique: str, count: int,
+                     source: str = "manual") -> None:
+        dbq.set_part_count(self.conn, part_unique, count, source)
         self.refresh()
+        self.holdings_changed.emit()
+
+    def _undo_got_one(self, part_unique: str, name: str, before: int,
+                      source: str | None) -> None:
+        """Take "Got one" back: the count and the source the row had before.
+        A count changed since the booking is left alone. The source is what a
+        later import reads to work out what a recording covered, so it goes
+        back with the count."""
+        if dbq.owned_count(self.conn, part_unique) != before + 1:
+            self.booked.say(t("Nothing was undone: the number of {name} has "
+                              "changed since.", name=name))
+            return
+        self._write_count(part_unique, before, source or "manual")
+        self.booked.say(t("Undone. You have {count} × {name} again.",
+                          count=before, name=name))
+
+    def _part_name(self, row) -> str:
+        """The part as the page's questions and lines name it."""
+        game = dbq.game_names(self.cfg, self.conn)
+        found = self.conn.execute("SELECT name FROM parts WHERE unique_name = ?",
+                                  (row.part_unique,)).fetchone()
+        return (game(found["name"]) if game.active and found
+                else f"{row.item} {row.part}")
 
     def _gone(self, row) -> None:
         """One spare piece left the shelf; the floor is `trade_spare`'s."""
         held = dbq.owned_count(self.conn, row.part_unique)
-        game = dbq.game_names(self.cfg, self.conn)
-        found = self.conn.execute("SELECT name FROM parts WHERE unique_name = ?",
-                                  (row.part_unique,)).fetchone()
-        name = (game(found["name"]) if game.active and found
-                else f"{row.item} {row.part}")
-        answer = QMessageBox.question(
-            self, t("{name} — gone?", name=name),
-            plain(f"{name}: {held} → {held - 1}\n\n" + t(
-                "1 of the {count} spare. What its set still needs stays on "
-                "the shelf.", count=row.count)),
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
-        if answer != QMessageBox.Yes:
+        name = self._part_name(row)
+        said = t("You have {held} now and {after} afterwards.", held=held,
+                 after=held - 1) + " " + tn(
+            "It is your only spare copy. What its set still needs stays on "
+            "the shelf.",
+            "1 of your {n} spare copies goes. What its set still needs stays "
+            "on the shelf.", row.count)
+        if not ask(self, t("Mark as gone?"), said,
+                   t("Mark 1 {name} as gone?", name=name)):
             return
         dbq.trade_spare(self.conn, row.part_unique, 1, "manual")
         self.refresh()
+        self.holdings_changed.emit()
+        self.booked.say(t("Marked as gone: {count} × {name}. You now have "
+                          "{after}.", count=1, name=name, after=held - 1))
 
     def _suggested(self, extension: str) -> str:
         name = "i-want" if self.kind == "want" else "i-offer"
@@ -570,8 +657,8 @@ class TradingView(MarketLookup, QWidget):
         path = self._browser_path()
         if not self._write(path, self.html_text()):
             return
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
-        self.copy_note.setText(t("Opened {path}", path=path))
+        self.copy_note.setText(file_dialogs.open_in_desktop(path)
+                               or t("Opened {path}", path=path))
 
     def _copy(self) -> None:
         text = self.preview.toPlainText()

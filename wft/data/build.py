@@ -32,10 +32,10 @@ _NAME_PREFIXES = ("<ARCHWING> ", "<KDRIVE> ", "<NECRAMECH> ", "<VOID> ")
 #: What `build` counts, as the log box and the Settings page name it.
 COUNT_NAMES = {
     "items": N_("items"), "parts": N_("parts"), "relics": N_("relics"),
-    "rewards": N_("rewards"), "parts_with_ducats": N_("parts_with_ducats"),
-    "set_pieces": N_("set_pieces"),
-    "unresolved_rewards": N_("unresolved_rewards"), "textures": N_("textures"),
-    "decoys": N_("decoys"), "local_names": N_("local_names"),
+    "rewards": N_("rewards"), "parts_with_ducats": N_("parts with ducats"),
+    "set_pieces": N_("set pieces"),
+    "unresolved_rewards": N_("rewards not matched"), "textures": N_("textures"),
+    "decoys": N_("look-alike names"), "local_names": N_("names in the game's language"),
 }
 
 

@@ -32,12 +32,16 @@ tool, or the place you downloaded it from.
   should work. Nobody has tried them yet. For a Linux without `pacman`, such
   as Bazzite, see **Systems without pacman** under **Install**.
 - **Warframe from Steam** (Steam runs Windows games on Linux through a part
-  called Proton), with the **game language set to English or German**. A German
-  game is read on the reward screen and in the inventory import, and parts and
+  called Proton), with the **game language set to English, German, French, Spanish,
+  Italian, Portuguese, Polish or Turkish**. A game in one of these
+  is read on the reward screen and in the inventory import, and parts and
   relics are named as the game names them (see **Game language** below). Which
-  relic was yours comes from a weaker line of the game's log there. In play
+  relic was yours comes from a weaker line of the game's log in every language
+  but English. In play
   the tool has only been used with the game in English; a German game was read
-  from pictures and recordings and has not been tried in play yet.
+  from pictures and recordings and has not been tried in play yet. The other
+  six were measured on pictures of public videos only: the reward screen was
+  read well there, the inventory clearly worse.
 - **The game in a window mode**, not in exclusive fullscreen. The tool reads
   the game's window, and it needs a window to find. Look for the display mode
   in the game's graphics options and choose a windowed or borderless setting.
@@ -180,8 +184,8 @@ terminal.
 Some Linux systems have no `pacman`, or do not let you change the system
 (Bazzite and other "atomic" systems). For them there is a second, larger
 archive, `warframe-tracker-portable-x86_64.tar.gz`. It brings its own
-Python, Python packages and text recognition (tesseract, English and
-German), so the installer installs nothing on your system. It needs a 64-bit
+Python, Python packages and text recognition (tesseract, with the eight
+languages the tool reads), so the installer installs nothing on your system. It needs a 64-bit
 Intel or AMD processor.
 
 **This download is new.** It was tried inside a copy of the Bazzite system
@@ -260,7 +264,7 @@ Examples: F8, Pause, Scroll Lock. If your keyboard has none of these (some
 laptops), any other key you never use works too. The tool only listens to the
 key. The game still receives it too.
 
-1. Press **Choose a key…**. The card says "Press the key you want to use,
+1. Press **Choose a key...**. The card says "Press the key you want to use,
    now."
 2. Press the key you want. The card shows its name, for example `F8`, and
    saves it. You do not need to know the key's technical name.
@@ -268,7 +272,9 @@ key. The game still receives it too.
    key again. It says **Received F8. This key arrives.**
 
 Esc cancels the choice. You can choose another key at any time, and it works
-at once, without a restart. **Test the key** repeats the check later.
+at once, without a restart. **Test the key** repeats the check later. If you
+choose a key Warframe probably uses itself (Shift, Ctrl, Alt, a letter, a
+digit, Space, Enter or Tab), it is saved all the same, and the card says so.
 
 The check on this card works with any window in front, the tool's own
 included. Reading a reward screen is different: there the key only does
@@ -293,7 +299,7 @@ This card is not required, but it helps.
   this file**.
 - **Not found** means it is nowhere the tool looked. Start the game once,
   because the game writes the file when it runs. If it still says **Not
-  found**, choose the file yourself with **Choose file…**.
+  found**, choose the file yourself with **Choose file...**.
 
 ![Card 4 with the log found.](guide/card-log.png)
 
@@ -376,8 +382,10 @@ recommended one.
 
 ![The Rewards page with a result.](guide/rewards-result.png)
 
-If the banner says **RESCAN**, the tool could not read the screen. Press the
-hotkey again while the reward screen is still up.
+If the banner says **RESCAN**, the tool could not read the screen, and the
+line under it says why. The cards of the screen before are cleared, so that
+no old answer stands under it. Press the hotkey again while the reward screen
+is still up.
 
 **The platinum price.** The recommendation comes first. The tool then asks
 warframe.market for the prices it does not have yet, one after the other, and
@@ -522,10 +530,11 @@ your last hotkey press.
     now, to fit them from there.
 
 3. Press **Read the names**. The dialog shows what it reads.
-4. If the names are right, press **Save**.
+4. If the names are right, press **Save**. When **Read the names** recognised
+   nothing, **Save** asks first.
 
 **Your own calibration, or the measured values.** Settings, tab Capture, shows one line
-under **Calibrate reward regions...**: either "Reward regions: measured
+(with your own calibration, a button **Use the measured values** above it) under **Calibrate reward regions...**: either "Reward regions: measured
 values" or "Reward regions: your own calibration in config.toml (N values)".
 An earlier calibration stays in your `config.toml` and overrides the values
 measured for the program, which can leave the frames a few pixels off. While
@@ -724,6 +733,9 @@ rows.
   says which kind it found. Only a name spelled exactly is saved. Forma, Kuva
   and the like are not counted, and the form says so. You can also
   mark an item as mastered, or save and restore a backup of your records.
+  **Recorded by source** lists where your numbers come from and can remove
+  everything from one source: its parts, built items and relics. Mastery is
+  kept, and the question shows the numbers first.
   Some weapons are built into another one: two Lex Primes make an Aklex Prime.
   When you select such a weapon on the **Items** tab, there is a box **Keep one
   Lex Prime for myself, not for crafting Aklex Prime** (the same box is in the
@@ -739,7 +751,9 @@ rows.
   cheapest seller on warframe.market asks, and in brackets the highest offer of
   a buyer, for example `12p   (bid 8p)`. The spare parts and the mastered sets
   each have two buttons under their table that fetch the prices of that table
-  (see **Platinum prices** below).
+  (see **Platinum prices** below). **It’s gone** in the last column asks first.
+  On a spare part it takes all spare copies of that part (what a set still needs
+  stays), on a mastered set 1 set, on an item built more than once 1 copy.
 - **I want** and **I offer** (the group **Trading**). A message for the
   trading chat: the Prime sets you are missing parts of, and the Prime
   parts no set of yours needs (see below).
@@ -758,6 +772,14 @@ rows.
   recommendation), **Fissures** (which missions count
   as quick) and **Reset** (the two buttons that start over). The version line
   and **What's new** stay at the bottom on every tab.
+
+**A narrow window.** In a narrow window, or with large text, a table first
+shortens its columns of names (they end in "...", the whole text is in the
+tooltip) and then leaves out columns: **Category**, **Needs**, **Set**,
+**Ducats** and **Platinum** on I want and I offer, and on Ducats **Why**,
+**Each**, **Total**, **Platinum**, **Category**, **Pieces**, **Ducats** and
+**Verdict**. Names, counts and buttons stay. A wider window or a smaller text
+size (Settings, tab **Appearance**) shows everything again.
 
 ![The Plan page.](guide/plan.png)
 
@@ -849,7 +871,8 @@ They all use exactly the parts the table shows, so change the filters first.
 - **Open in browser** writes the same page to the `trading` folder inside the
   tool's data folder (`~/.local/share/warframe-tracker/trading/i-want.html` or
   `i-offer.html`) and opens it. The file is replaced each time. The page
-  shows the full path after it opened.
+  shows the full path after it opened, or says that the desktop did not open
+  it.
 
 After a save the page says where the file went. Neither file contains
 anything beyond the list.
@@ -858,7 +881,9 @@ anything beyond the list.
 On **I want**, **Got one** adds 1 of that part to your stock, the same as
 setting the count on the Collection page under **Add and correct**. On
 **I offer**, **It’s gone** asks first and then takes 1 spare copy off your
-stock. It never takes a piece a set of yours still needs. The tool does not
+stock. It never takes a piece a set of yours still needs. After **Got one** a
+line at the top of the page says what was booked; **Undo** next to it takes
+exactly that back. The tool does not
 send or sell anything; it only keeps its own records.
 
 ### Platinum prices
@@ -981,7 +1006,9 @@ field: **Frame of the card to take**, **TAKE THIS**, **Best value of a line**,
 transparent) and **Tick on your pick** (the disc; the tick in it is white, or
 black on a very light disc). The first time you pick **Custom colours**, the fields
 start with the colours in use; after that your own colours stay, also when you
-look at another entry in between. A field takes a
+look at another entry in between. **Back to the theme's colour** beside a field,
+and **All back to the theme's colours** below, put the colours of the app's
+theme back. A field takes a
 colour like `#ff2a2a`; the small square next to it opens a colour dialog. A
 value that is not a colour is not saved. A colour that is hard to read on a
 light picture, on the background of the lines or on the cards of the Rewards
@@ -993,9 +1020,13 @@ over the last reward screen** shows it). The checkbox **Show the recommendation
 over the game** switches the whole drawing off, and with it the colour fields.
 
 The drawing goes away with the reward screen: every half second the tool looks
-at the yellow word **REWARDS** (**BELOHNUNGEN** in a German game) in the
+at the yellow word **REWARDS** (**BELOHNUNGEN** in a German game, the game's
+own word in the other languages) in the
 screen's header, and 2 looks in a row without it end the drawing. After 15
-seconds it ends in any case. Pressing the hotkey again replaces it.
+seconds it ends in any case. Pressing the hotkey again replaces it. In a
+French, Spanish, Italian or Polish game only a part of that word lies where
+the tool looks; if that is too little, the drawing stays its full 15 seconds.
+That has not been tried on a real game.
 
 **Which relic was yours.** When you equip a relic in the lobby, the game writes
 its name into `EE.log`. The tool reads the last such line before the reward
@@ -1012,7 +1043,7 @@ shelf without a question, and asks only if you hold neither. If the log has neit
 line, the tool falls back to guessing from the relics of the screen and the
 leftmost card, and asks when that leaves more than one. Taking Forma takes the
 relic off your shelf and counts nothing else. This was
-tried only with the game language set to English. In a German game the
+tried only with the game language set to English. In every other language the
 dialog's sentences are not known to the tool yet: the line about the relic your
 game loaded answers instead, and the log on the Rewards page says so.
 
@@ -1096,7 +1127,7 @@ the whole window, so the names of the people in your squad are on it. They stay
 on your computer. The line under the settings tells how many pictures there
 are, how much space they take and which days they cover.
 
-**Move pictures older than ... days to the trash** cleans up for you: when the
+**Move pictures to the trash after ... days** cleans up for you: when the
 tool starts, every day folder older than that goes to the trash, where you can
 still take it back. The default is 30 days; **never** keeps them all. Only
 folders named like a date that hold nothing but these pictures are moved. A
@@ -1105,27 +1136,38 @@ folder with any other file in it stays where it is.
 ### When to refresh
 
 - **Interface language:** Settings, tab Appearance, **Interface language**:
-  Automatic takes the system's language (English or German, else English), or
-  choose English or Deutsch. It decides the language of the tool's own window,
+  Automatic takes the system's language if the tool has it, else English, or
+  choose English, Deutsch, Français, Español, Italiano, Português, Polski or
+  Türkçe. The last six were translated by machine and nobody has proofread
+  them; the list says so. This guide, the patch notes and the installer exist
+  in English and German only. It decides the language of the tool's own window,
   overlay and messages, not the names of things in the game. It is read when the
   tool starts; after a change the card offers **Restart now**.
 - **Game language:** Settings, tab Appearance, **Game language**: Automatic
-  takes what the game's log says, or choose English or German. It decides how
-  the reward screen and your inventory recordings are read, and with German
-  every page names parts, items and
+  takes what the game's log says, or choose one of the eight languages. It decides how
+  the reward screen and your inventory recordings are read, and with another
+  language than English every page names parts, items and
   relics the way the game does. The search boxes find them by either name, and
   a name can be typed either way. Buttons and headings follow **Interface
   language** instead. The trading message, the files made from the trading
   lists and Riven weapon names stay in English. It applies to the next reading
-  and to a page when you open it again; the German names come with the next game data update (**Update now**),
-  and reading them needs the package `tesseract-data-deu`. After updating the
-  tool, update the game data once before the first German import: it also
+  and to a page when you open it again; the names of that language come with the next game data update (**Update now**),
+  and reading them needs the package of that language: `tesseract-data-deu`,
+  `-fra`, `-spa`, `-ita`, `-por`, `-pol` or `-tur`. The installer installs the
+  English and the German one; another one you install yourself, for example
+  with `sudo pacman -S tesseract-data-fra` in a terminal. The archive for
+  systems without pacman brings all of them. After updating the
+  tool, update the game data once before the first import in that language: it also
   stores the names of the things the tool does not track. While the package
   or those names are missing, **Start scan** says so and reads nothing. `wf scan` on
   the command line reads in the same language and says which. German has been
   measured on two recordings of a German game's **Sell** view, not on its
-  inventory tabs and not yet by someone playing with the tool beside one. In a
-  German import a built weapon or Warframe whose rank was not read, and that
+  inventory tabs and not yet by someone playing with the tool beside one.
+  French, Spanish, Italian, Portuguese, Polish and Turkish carry the note "not
+  tried on a real game" in the list: they were measured on pictures of public
+  videos, and their inventory import reads clearly worse than the reward
+  screen. In an
+  import in another language than English a built weapon or Warframe whose rank was not read, and that
   has a blueprint, is asked about, because it may be that blueprint.
 - **Game data:** once the first download is done, the tool updates it by itself
   at most once a day, so a Warframe update or a relic rotation arrives without
@@ -1289,7 +1331,7 @@ works after your next login.
   the button again. The card shows the error.
 - **The game is not found (card 5).** The game must run in a windowed mode.
   Under Settings, tab Capture, **Detect...** lists the open windows. The setting
-  **Game window class** holds the word `warframe`. It counts as a part of the
+  **Game window name** holds the word `warframe`. It counts as a part of the
   window's class or as its whole title. If yours differs, pick the window in
   the **Detect...** list.
 - **Names come out wrong on a reward screen.** Check that the game is set

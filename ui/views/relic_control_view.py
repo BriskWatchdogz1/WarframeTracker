@@ -6,14 +6,15 @@ and a real capture behave identically.
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
-    QFrame, QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton,
+    QFrame, QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit,
     QVBoxLayout, QWidget,
 )
 
 from ui import theme
-from wft.i18n import N_, shown, t
+from ui.widgets.wrap_button import WrapButton
+from wft.i18n import N_, before_capitals, shown, t
 
 #: How often to re-check the game window and the log. Fast enough that the page
 #: reflects reality by the time you have finished reading it, slow enough to be
@@ -91,14 +92,16 @@ class RelicControlView(QWidget):
                 caption.setStyleSheet(f"color: {theme.TEXT_DIM};")
                 value = QLabel(t("checking…"))
                 value.setWordWrap(True)
+                value.setMinimumWidth(theme.px(6))
                 self.checks.addWidget(caption, row, 0)
                 self.checks.addWidget(value, row, 1)
                 self.check_labels[name] = value
             self.checks.setColumnStretch(1, 1)
             status_layout.addLayout(self.checks)
 
-            info = QLabel(t("window class {window_class}   ·   hotkey {hotkey}",
+            info = QLabel(t("game window name {window_class}   ·   hotkey {hotkey}",
                             window_class=window_class, hotkey=hotkey))
+            info.setWordWrap(True)
             info.setStyleSheet(
                 theme.text("small", theme.TEXT_FAINT)
                 + f" font-family: {theme.MONO_FAMILY};"
@@ -106,15 +109,22 @@ class RelicControlView(QWidget):
             status_layout.addWidget(info)
 
             row = QHBoxLayout()
-            self.trigger_btn = QPushButton(t("Trigger test capture"))
+            self.trigger_btn = WrapButton(t("Trigger test capture"))
             self.trigger_btn.setObjectName("Primary")
             self.trigger_btn.clicked.connect(self._trigger)
             row.addWidget(self.trigger_btn)
             row.addStretch(1)
             status_layout.addLayout(row)
 
+            self.failure_note = QLabel("")
+            self.failure_note.setTextFormat(Qt.PlainText)
+            self.failure_note.setWordWrap(True)
+            self.failure_note.setStyleSheet(f"color: {theme.BAD};")
+            self.failure_note.setVisible(False)
+            status_layout.addWidget(self.failure_note)
+
             self.relic_panel.log_line.connect(self._append_log)
-            self.relic_panel.result_ready.connect(self._on_result)
+            self.relic_panel.reading_over.connect(self._on_reading_over)
 
             self._poll = QTimer(self)
             self._poll.timeout.connect(self._refresh_checks)
@@ -123,7 +133,7 @@ class RelicControlView(QWidget):
 
         outer.addWidget(status_frame)
 
-        log_header = QLabel(t("Log"))
+        log_header = QLabel(before_capitals(t("Log")))
         log_header.setObjectName("SectionHeader")
         outer.addWidget(log_header)
         self.log_view = QPlainTextEdit()
@@ -161,8 +171,8 @@ class RelicControlView(QWidget):
         else:
             self._set_check(
                 GAME_WINDOW,
-                t("not found — nothing matches {window_class}. "
-                  "List what is open with: wf windows",
+                t("not found — nothing matches {window_class}. \"Detect...\" "
+                  "(Settings, tab Capture) lists what is open.",
                   window_class=repr(window_class)), theme.BAD)
 
         try:
@@ -210,11 +220,14 @@ class RelicControlView(QWidget):
         if self.relic_panel is None:
             return
         self.trigger_btn.setEnabled(False)
+        self.failure_note.setVisible(False)
         self.log_view.appendPlainText("--- triggering capture ---")  # i18n: stays English, a line of the log
         self.relic_panel.trigger()
 
     def _append_log(self, message: str):
         self.log_view.appendPlainText(message)
 
-    def _on_result(self, _result):
+    def _on_reading_over(self, error):
         self.trigger_btn.setEnabled(True)
+        self.failure_note.setText(shown(error) if error else "")
+        self.failure_note.setVisible(bool(error))

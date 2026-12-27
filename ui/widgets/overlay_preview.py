@@ -92,7 +92,7 @@ class OverlayPreview(QWidget):
     def __init__(self, look: dict, parent=None):
         super().__init__(parent)
         self.look = dict(look)
-        self.setMinimumWidth(theme.px(24))
+        self.setMinimumWidth(theme.px(12))
         self.setMaximumWidth(theme.px(64))
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setFixedHeight(round(self.minimumWidth() * ASPECT))
@@ -112,5 +112,9 @@ class OverlayPreview(QWidget):
 
     def paintEvent(self, _event) -> None:  # noqa: N802 - Qt override
         painter = QPainter(self)
-        paint_sample(painter, self.width(), self.look)
+        # Narrower than this the lines of the drawing run into each other (the
+        # letters have a smallest size), so it is scaled down as a whole.
+        width = max(self.width(), theme.px(24))
+        painter.scale(self.width() / width, self.width() / width)
+        paint_sample(painter, width, self.look)
         painter.end()

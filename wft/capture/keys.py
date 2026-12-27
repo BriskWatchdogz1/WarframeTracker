@@ -48,6 +48,20 @@ def key_name(code: int) -> str | None:
     return short if key_code(short) == code else None
 
 
+#: Keys the game very likely uses itself, besides letters and digits.
+_GAME_KEYS = frozenset(
+    f"{side}{key}" for side in ("LEFT", "RIGHT")
+    for key in ("SHIFT", "CTRL", "ALT")) | {"SPACE", "ENTER", "ESC", "TAB"}
+
+
+def used_by_game(name: str) -> bool:
+    """Whether the game probably has this key bound itself: it can still be
+    the hotkey, but every use of it in play would read a screen."""
+    short = str(name or "").strip().upper().removeprefix("KEY_")
+    return short in _GAME_KEYS or (len(short) == 1 and short.isascii()
+                                  and short.isalnum())
+
+
 def key_devices(skip: set | frozenset = frozenset()) -> Iterator:
     """Readable input devices that can send key events, as opened devices.
 

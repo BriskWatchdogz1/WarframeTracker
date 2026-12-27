@@ -36,8 +36,7 @@ from __future__ import annotations
 import shlex
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QApplication, QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton,
     QScrollArea, QVBoxLayout, QWidget,
@@ -48,8 +47,10 @@ from ui.views.settings_view import UpdateJob
 from ui.widgets.diamond import Diamond
 from ui.widgets.elided_label import ElidedLabel
 from ui.widgets.key_picker import KeyPicker
+from ui.widgets.wrap_button import WrapButton
 from wft import gamelang, guide, portable, readiness
 from wft.data import localnames
+from wft.ages import age_phrase
 from wft.i18n import N_, shown, t, tn
 from wft.relic import last_screen
 
@@ -69,8 +70,7 @@ MAX_LOG_CHOICES = 3
 def age_words(days: int | None) -> str:
     if days is None:
         return ""
-    return (t("today") if days == 0
-            else tn("{n} day ago", "{n} days ago", days))
+    return shown(age_phrase(days))
 
 
 class StepCard(QFrame):
@@ -98,8 +98,8 @@ class StepCard(QFrame):
         self.diamond = Diamond(theme.ACCENT)
         head.addWidget(self.diamond)
         self.title = QLabel(f"{number}.  {title}")
-        head.addWidget(self.title)
-        head.addStretch(1)
+        self.title.setWordWrap(True)
+        head.addWidget(self.title, 1)
         self.badge = QLabel("")
         head.addWidget(self.badge)
         outer.addLayout(head)
@@ -200,7 +200,7 @@ class SetupView(QWidget):
         outer.addWidget(self.summary)
 
         guide_row = QHBoxLayout()
-        self.guide_btn = QPushButton(t("Open the guide"))
+        self.guide_btn = WrapButton(t("Open the guide"))
         self.guide_btn.clicked.connect(self.open_guide)
         guide_row.addWidget(self.guide_btn)
         self.guide_note = QLabel("")
@@ -240,7 +240,7 @@ class SetupView(QWidget):
 
     def _build_data_controls(self, card: StepCard) -> None:
         row = QHBoxLayout()
-        self.download_btn = QPushButton(t("Download game data"))
+        self.download_btn = WrapButton(t("Download game data"))
         self.download_btn.setObjectName("Primary")
         self.download_btn.clicked.connect(self._download)
         row.addWidget(self.download_btn)
@@ -285,10 +285,8 @@ class SetupView(QWidget):
 
     def open_guide(self) -> None:
         target, note = self.guide_target()
-        if target is not None and not QDesktopServices.openUrl(
-                QUrl.fromLocalFile(str(target))):
-            note = t("The desktop did not open {name}. Open the file yourself: "
-                     "{path}", name=target.name, path=target)
+        if target is not None:
+            note = file_dialogs.open_in_desktop(target) or note
         self.guide_note.setText(note)
         self.guide_note.setStyleSheet(theme.text("small", theme.TEXT_DIM))
 
@@ -393,8 +391,8 @@ class SetupView(QWidget):
             return
         card.show_state(
             "todo" if check.state == "broken" else "note",
-            t("Something is missing: {detail}. \"wf doctor\" in a terminal "
-              "lists every part.", detail=shown(check.detail)),
+            t("Something is missing: {detail}. \"Create report\" (Settings, tab "
+              "Rewards) lists every part.", detail=shown(check.detail)),
             word=None if check.state == "broken" else N_("Check"))
 
     def _show_input(self, check) -> None:
@@ -436,13 +434,14 @@ class SetupView(QWidget):
         else:
             card.show_state("todo", t(
                 "No keyboard device can be read, although the \"input\" group is "
-                "active. Is a keyboard connected? \"wf doctor\" in a terminal "
-                "lists what the tool sees."))
+                "active. Is a keyboard connected? \"Create report\" (Settings, "
+                "tab Rewards) lists what the tool sees."))
             card.rebuild(("input", state), lambda _layout: None)
 
     def _command_row(self, layout, command: str) -> None:
         row = QHBoxLayout()
         label = QLabel(command)
+        label.setWordWrap(True)
         label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         label.setStyleSheet(f"font-family: {theme.MONO_FAMILY}; "
                             f"color: {theme.TEXT}; padding: {theme.px(0.3)}px;")
@@ -528,13 +527,13 @@ class SetupView(QWidget):
             name = ElidedLabel(str(candidate))
             name.setStyleSheet(f"font-family: {theme.MONO_FAMILY};")
             row.addWidget(name, 1)
-            use = QPushButton(t("Use this file"))
+            use = WrapButton(t("Use this file"))
             use.setObjectName("Primary")
             use.clicked.connect(lambda _c=False, p=candidate: self._use_log(p))
             row.addWidget(use)
             layout.addLayout(row)
         row = QHBoxLayout()
-        choose = QPushButton(t("Choose file…"))
+        choose = WrapButton(t("Choose file..."))
         choose.clicked.connect(lambda: self._choose_log(configured))
         row.addWidget(choose)
         row.addStretch(1)
@@ -575,7 +574,8 @@ class SetupView(QWidget):
             card.show_state("note", t(
                 "There is no X display, so the game window cannot be looked "
                 "for. Warframe runs through XWayland on a Wayland desktop; if "
-                "this stays, \"wf doctor\" tells more."), word=N_("No display"))
+                "this stays, \"Create report\" (Settings, tab Rewards) tells "
+                "more."), word=N_("No display"))
         else:
             card.show_state("note", t(
                 "The game window could not be looked for: {detail}",
@@ -628,7 +628,7 @@ class SetupView(QWidget):
 
         def build(layout) -> None:
             row = QHBoxLayout()
-            button = QPushButton(t("Calibrate with this screen"))
+            button = WrapButton(t("Calibrate with this screen"))
             button.setObjectName("Primary")
             button.clicked.connect(lambda _checked=False: self.calibrate_requested.emit())
             row.addWidget(button)
@@ -663,7 +663,7 @@ class SetupView(QWidget):
 
         def build(layout) -> None:
             row = QHBoxLayout()
-            button = QPushButton(label)
+            button = WrapButton(label)
             if check.state == "empty":
                 button.setObjectName("Primary")
             button.clicked.connect(lambda _checked=False: self.import_requested.emit())

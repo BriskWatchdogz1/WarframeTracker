@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 
 from wft.config import DB_NAME, Config
 from wft.data import db as dbq
+from wft.ages import calendar_days
 
 
 @dataclass
@@ -26,9 +27,7 @@ class DataStatus:
 
     @property
     def age_days(self) -> int | None:
-        if self.last_update is None:
-            return None
-        return (datetime.now(timezone.utc) - self.last_update).days
+        return calendar_days(self.last_update)
 
 
 def read(cfg: Config, *, read_only: bool = False) -> DataStatus:

@@ -6,7 +6,9 @@ and is it vaulted.
 """
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QTimer
+import re
+
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
@@ -16,15 +18,17 @@ from PySide6.QtWidgets import (
 
 from ui import theme
 from ui.widgets import thumbs
+from ui.widgets.elided_label import plain_tooltip
+from ui.widgets.empty_state import no_game_data
 from ui.widgets.filter_chips import ALL, FilterChips
 from ui.widgets.relic_detail import RARITY_WORDS
-from ui.widgets.tables import simple_table
+from ui.widgets.tables import narrow, simple_table
 from ui.widgets.words import category_word
 
 #: Chip key for "only what I hold". Not a tier, so it is filtered separately.
 HELD = "__held__"
 from wft import gamelang
-from wft.i18n import N_, figure, shown, t
+from wft.i18n import N_, before_capitals, figure, shown, t
 from wft.data import build as build_mod, db as dbq
 
 #: Chip keys for the mastery filter. Not categories either, so they are taken
@@ -67,6 +71,78 @@ def _vault_badge(is_vaulted: bool | None, share: float | None) -> tuple[str, str
         return (t("{share} of sources vaulted", share=figure(share, ".0%")),
                 theme.WARN)
     return t("available"), theme.GOOD
+
+
+def _in_number_order(shown_name: str) -> list:
+    """A sort key that puts "A2" before "A10": the figures count as numbers."""
+    return [int(piece) if piece.isdigit() else piece
+            for piece in re.split(r"(\d+)", shown_name)]
+
+
+def _at_the_top(host: QWidget) -> QVBoxLayout:
+    """A layout in `host` whose rows stand together at the top. Without the
+    stretch under it, a tall pane spreads its few rows over its whole height."""
+    frame = QVBoxLayout(host)
+    rows = QVBoxLayout()
+    rows.setContentsMargins(0, 0, 0, 0)
+    frame.addLayout(rows)
+    frame.addStretch(1)
+    return rows
+
+
+class _Split(QSplitter):
+    """A list beside its detail, the list's share following the width.
+
+    With `whole_rows` the list is as wide as its longest row, up to 45 % of
+    the page - a relic's row says what is held and whether it is vaulted.
+    Once the handle is dragged, the widths are the user's.
+    """
+
+    #: The list's width in ems of the text, and the least height of the two, in
+    #: lines: what a page too short for them scrolls to.
+    LIST_EM = 18
+    MIN_LINES = 12
+
+    def __init__(self, whole_rows: bool = False):
+        super().__init__(Qt.Horizontal)
+        self._whole_rows = whole_rows
+        self._dragged = False
+        self.setChildrenCollapsible(False)
+        self.splitterMoved.connect(self._drag)
+
+    def _drag(self, *_args) -> None:
+        self._dragged = True
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt override
+        hint = super().minimumSizeHint()
+        return QSize(hint.width(), max(hint.height(),
+                                       self.fontMetrics().height() * self.MIN_LINES))
+
+    def fit(self) -> None:
+        if self._dragged or self.count() < 2 or self.width() <= 0:
+            return
+        rows = self.widget(0)
+        left = min(theme.px(self.LIST_EM), self.width() * 3 // 10)
+        if self._whole_rows:
+            whole = (rows.sizeHintForColumn(0) + 2 * rows.frameWidth()
+                     + rows.verticalScrollBar().sizeHint().width())
+            left = min(max(left, whole), self.width() * 45 // 100)
+        self.setSizes([left, self.width() - left])
+
+    def resizeEvent(self, event):  # noqa: N802 - Qt override
+        super().resizeEvent(event)
+        self.fit()
+
+
+def _scrolling(page: QWidget) -> QScrollArea:
+    """`page` in a scroll area, so a low window scrolls it instead of being
+    kept as tall as everything on it (the chips break into many lines)."""
+    area = QScrollArea()
+    area.setWidgetResizable(True)
+    area.setFrameShape(QFrame.NoFrame)
+    area.setFocusPolicy(Qt.NoFocus)
+    area.setWidget(page)
+    return area
 
 
 class LibraryView(QWidget):
@@ -128,7 +204,7 @@ class LibraryView(QWidget):
         self.item_chips.changed.connect(lambda _s: self._reload_items())
         layout.addWidget(self.item_chips)
 
-        split = QSplitter(Qt.Horizontal)
+        split = _Split()
         layout.addWidget(split, 1)
 
         self.item_list = QListWidget()
@@ -149,7 +225,7 @@ class LibraryView(QWidget):
         self.item_detail_scroll.setWidgetResizable(True)
         self.item_detail_scroll.setFrameShape(QFrame.NoFrame)
         self.item_detail_host = QWidget()
-        self.item_detail_layout = QVBoxLayout(self.item_detail_host)
+        self.item_detail_layout = _at_the_top(self.item_detail_host)
         self.item_detail_layout.addWidget(self._empty_detail_hint(t(
             "Select an item to see its set composition, ducat values and "
             "which relics drop each piece.")))
@@ -160,10 +236,9 @@ class LibraryView(QWidget):
         # columns ask for with 420px given to the list.
         split.setStretchFactor(0, 0)
         split.setStretchFactor(1, 1)
-        split.setSizes([theme.px(18), theme.px(52)])
 
         self._reload_items()
-        return page
+        return _scrolling(page)
 
     def _empty_detail_hint(self, text: str) -> QLabel:
         label = QLabel(text)
@@ -173,24 +248,11 @@ class LibraryView(QWidget):
         return label
 
     def _reload_items(self):
+        self.item_list.setWordWrap(False)
         text = self.item_search.text().strip()
         active = self.item_chips.active()
 
-        # Set progress comes along with the row: a name says whether it is a
-        # Prime, it cannot say how close the user is to building it.
         query = ("SELECT i.unique_name, i.name, i.category, i.is_prime, "
-                 "(SELECT COUNT(*) FROM parts p "
-                 " WHERE p.item_unique = i.unique_name AND p.alias_of IS NULL) AS pieces, "
-                 "(SELECT COUNT(*) FROM parts p "
-                 " WHERE p.item_unique = i.unique_name AND p.alias_of IS NULL "
-                 "   AND (EXISTS (SELECT 1 FROM owned_parts o "
-                 "                WHERE o.part_unique = p.unique_name AND o.count > 0) "
-                 # A built weapon that is a piece of this one (Lex Prime in
-                 # Aklex Prime) lives in owned_items, as owned_count reads.
-                 "     OR EXISTS (SELECT 1 FROM owned_items b "
-                 "                WHERE b.item_unique = p.unique_name AND b.count > 0 "
-                 "                  AND p.unique_name <> i.unique_name))"
-                 ") AS held, "
                  "(SELECT count FROM owned_items o WHERE o.item_unique = i.unique_name) AS built, "
                  f"{_IS_MASTERED} AS mastered "
                  "FROM items i WHERE 1=1")
@@ -227,6 +289,19 @@ class LibraryView(QWidget):
                 if dbq.name_matches(text, game.search(row["name"]))]
         if game.active:
             rows.sort(key=lambda row: game.key(row["name"]))
+        if text:
+            # The name that was typed first, then names starting with it, then
+            # the rest: "Lex Prime" is also a part of "Aklex Prime". The sort is
+            # stable, so each group stays in the list's order.
+            typed = text.casefold()
+
+            def closeness(row) -> int:
+                names = {row["name"].casefold(), game(row["name"]).casefold()}
+                if typed in names:
+                    return 0
+                return 1 if any(n.startswith(typed) for n in names) else 2
+
+            rows.sort(key=closeness)
         rows = rows[:500]
         for row in rows:
             # No Prime marker: the word is already in the name, and repeating
@@ -239,16 +314,25 @@ class LibraryView(QWidget):
             label = (MARK if row["mastered"] else _NO_MARK) + game(row["name"])
             if row["built"]:
                 label = t("{name}   built", name=label)
-            elif row["pieces"] and row["held"]:
-                label = f"{label}   {row['held']}/{row['pieces']}"
+            else:
+                # Pieces as the detail beside it counts them, by one function:
+                # two of one component are two pieces.
+                held, pieces = dbq.set_progress(self.conn, row["unique_name"])
+                if held:
+                    label = f"{label}   {held}/{pieces}"
             item = QListWidgetItem(label)
             item.setData(Qt.UserRole, row["unique_name"])
+            # A narrow list shortens the row; the tooltip has all of it.
+            item.setToolTip(plain_tooltip(label.strip()))
             thumbs.decorate_or_space(self.conn, item, "item",
                                      row["unique_name"], self.item_list)
             self.item_list.addItem(item)
         if not rows:
-            placeholder = QListWidgetItem(t("No matches."))
+            placeholder = QListWidgetItem(
+                t("No game data yet. Open Setup.")
+                if no_game_data(self.conn) else t("No matches."))
             placeholder.setFlags(Qt.NoItemFlags)
+            self.item_list.setWordWrap(True)
             self.item_list.addItem(placeholder)
         elif self.item_list.currentRow() < 0:
             # Something in the detail pane from the start. Half the page was
@@ -296,10 +380,12 @@ class LibraryView(QWidget):
         header = QLabel(game(item_row["name"]))
         header.setTextFormat(Qt.PlainText)
         header.setStyleSheet(theme.text("title", weight=600))
+        header.setWordWrap(True)
         category = item_row["category"]
         sub = QLabel(shown(_CATEGORY_LABELS.get(category)
                            or category_word(category)))
         sub.setStyleSheet(theme.text("body", theme.TEXT_DIM))
+        sub.setWordWrap(True)
 
         # The picture beside the name, at the size a picture is worth looking
         # at. Everywhere else in the application it is a landmark at two lines
@@ -363,6 +449,7 @@ class LibraryView(QWidget):
         table = simple_table([t("Part"), t("Needed"), t("Ducats"), t("You have"),
                               t("Vault")],
                              len(parts), stretch=0, wrap=True, scroll_x=True)
+        narrow(table, shrink=(0, 3, 4), drop=(1, 2))
 
         missing_total = 0
         for row_index, part in enumerate(parts):
@@ -415,8 +502,11 @@ class LibraryView(QWidget):
         self._clear_layout(self.item_relics_layout)
 
         game = dbq.game_names(self.cfg, self.conn)
-        header = QLabel(t("Relics dropping {name}",
-                          name=game.unique(part['unique_name'], part['name'])))
+        # The name is the game's and keeps its own letters in the capitals the
+        # theme sets; only the words around it are the interface's.
+        around = before_capitals(t("Relics dropping {name}", name="\x00"))
+        header = QLabel(around.replace(
+            "\x00", game.unique(part['unique_name'], part['name'])))
         header.setObjectName("SectionHeader")
         header.setWordWrap(True)
         self.item_relics_layout.addWidget(header)
@@ -438,7 +528,7 @@ class LibraryView(QWidget):
         ordered = sorted(
             relics,
             key=lambda r: (-sum(held[r["name"]].values()), bool(r["vaulted"]),
-                           game.key(r["name"])))
+                           _in_number_order(game.key(r["name"]))))
         for relic in ordered:
             state = "vaulted" if relic["vaulted"] else "available" if relic["vaulted"] == 0 else "?"
             color = {"vaulted": theme.VAULTED, "available": theme.GOOD,
@@ -489,8 +579,9 @@ class LibraryView(QWidget):
         self.relic_chips.changed.connect(lambda _s: self._reload_relics())
         layout.addWidget(self.relic_chips)
 
-        split = QSplitter(Qt.Horizontal)
+        split = _Split(whole_rows=True)
         layout.addWidget(split, 1)
+        self.relic_split = split
 
         self.relic_list = QListWidget()
         self.relic_list.setObjectName("PickList")
@@ -506,19 +597,19 @@ class LibraryView(QWidget):
         self.relic_detail_scroll.setWidgetResizable(True)
         self.relic_detail_scroll.setFrameShape(QFrame.NoFrame)
         self.relic_detail_host = QWidget()
-        self.relic_detail_layout = QVBoxLayout(self.relic_detail_host)
+        self.relic_detail_layout = _at_the_top(self.relic_detail_host)
         self.relic_detail_layout.addWidget(self._empty_detail_hint(t(
             "Select a relic to see what it drops and whether it is vaulted.")))
         self.relic_detail_scroll.setWidget(self.relic_detail_host)
         split.addWidget(self.relic_detail_scroll)
         split.setStretchFactor(0, 0)
         split.setStretchFactor(1, 1)
-        split.setSizes([theme.px(18), theme.px(52)])
 
         self._reload_relics()
-        return page
+        return _scrolling(page)
 
     def _reload_relics(self):
+        self.relic_list.setWordWrap(False)
         text = self.relic_search.text().strip()
         active = self.relic_chips.active()
 
@@ -543,8 +634,11 @@ class LibraryView(QWidget):
         if only_held:
             if not held:
                 self.relic_list.clear()
-                placeholder = QListWidgetItem(t("No relics recorded yet."))
+                placeholder = QListWidgetItem(
+                    t("No game data yet. Open Setup.") if no_game_data(self.conn)
+                    else t("No relics yet. Use the Import page."))
                 placeholder.setFlags(Qt.NoItemFlags)
+                self.relic_list.setWordWrap(True)
                 self.relic_list.addItem(placeholder)
                 return
             placeholders = ",".join("?" * len(held))
@@ -560,7 +654,9 @@ class LibraryView(QWidget):
                 if dbq.name_matches(text, game.search(row["name"]))]
         if game.active:
             rows.sort(key=lambda row: game.key(row["name"]))
-        rows = rows[:500]
+        # The cap first, the order within it after: A2 comes before A10.
+        rows = sorted(rows[:500],
+                      key=lambda row: _in_number_order(game.key(row["name"])))
         from ui.widgets.relic_detail import held_by_refinement
 
         for row in rows:
@@ -583,9 +679,13 @@ class LibraryView(QWidget):
             item.setData(Qt.UserRole, row["unique_name"])
             self.relic_list.addItem(item)
         if not rows:
-            placeholder = QListWidgetItem(t("No matches."))
+            placeholder = QListWidgetItem(
+                t("No game data yet. Open Setup.")
+                if no_game_data(self.conn) else t("No matches."))
             placeholder.setFlags(Qt.NoItemFlags)
+            self.relic_list.setWordWrap(True)
             self.relic_list.addItem(placeholder)
+        self.relic_split.fit()
 
     def _show_relic_detail(self, current: QListWidgetItem | None, _previous=None):
         """The same detail the relic window shows, built into the panel.

@@ -36,14 +36,18 @@ von der du es heruntergeladen hast.
   Linux ohne `pacman`, etwa Bazzite, sieh unter **Systeme ohne pacman** im
   Abschnitt **Installieren** nach.
 - **Warframe über Steam** (Steam führt Windows-Spiele unter Linux mit einem
-  Teil namens Proton aus), mit der **Spielsprache auf Englisch oder Deutsch**.
-  Ein deutsches Spiel wird auf dem Belohnungsbildschirm und beim Import des
-  Inventars gelesen, und Teile und Relikte heißen so, wie das Spiel sie nennt
-  (siehe **Spielsprache** unten). Welches Relikt deins war, kommt dort aus
-  einer schwächeren Zeile im Log des Spiels. Im laufenden Spiel wurde das
+  Teil namens Proton aus), mit der **Spielsprache auf Englisch, Deutsch,
+  Französisch, Spanisch, Italienisch, Portugiesisch, Polnisch oder Türkisch**.
+  Ein Spiel in einer dieser Sprachen wird auf dem Belohnungsbildschirm und beim
+  Import des Inventars gelesen, und Teile und Relikte heißen so, wie das Spiel
+  sie nennt (siehe **Spielsprache** unten). Welches Relikt deins war, kommt in
+  jeder Sprache außer Englisch aus einer schwächeren Zeile im Log des Spiels.
+  Im laufenden Spiel wurde das
   Programm bisher nur mit englischem Spiel benutzt; ein deutsches Spiel wurde
   an Bildern und Aufnahmen gelesen und ist im laufenden Spiel noch nicht
-  ausprobiert.
+  ausprobiert. Die anderen 6 wurden nur an Bildern aus öffentlichen Videos
+  gemessen: Der Belohnungsbildschirm wurde dort gut gelesen, das Inventar
+  deutlich schlechter.
 - **Das Spiel in einem Fenstermodus**, nicht im exklusiven Vollbild. Das
   Programm liest das Fenster des Spiels, und dafür muss es ein Fenster finden.
   Suche die Anzeigeart in den Grafikoptionen des Spiels und wähle eine
@@ -203,8 +207,8 @@ Oberflächen öffnest du das Anwendungsmenü und suchst unter **Spiele** nach
 Manche Linux-Systeme haben kein `pacman` oder lassen dich das System nicht
 ändern (Bazzite und andere „atomare“ Systeme). Für sie gibt es ein zweites,
 größeres Archiv, `warframe-tracker-portable-x86_64.tar.gz`. Es bringt sein
-eigenes Python, die Python-Pakete und die Texterkennung (tesseract, Englisch und
-Deutsch) mit, sodass das Installationsprogramm nichts auf deinem System
+eigenes Python, die Python-Pakete und die Texterkennung (tesseract, mit den 8
+Sprachen, die das Programm liest) mit, sodass das Installationsprogramm nichts auf deinem System
 installiert. Es braucht einen 64-Bit-Prozessor von Intel oder AMD.
 
 **Dieser Download ist neu.** Er wurde in einer Kopie des Systems Bazzite ohne
@@ -290,7 +294,7 @@ benutzt. Beispiele: F8, Pause, Rollen (Scroll Lock). Hat deine Tastatur keine
 davon (manche Laptops), geht auch jede andere Taste, die du nie benutzt. Das
 Programm lauscht nur auf die Taste. Das Spiel bekommt sie trotzdem.
 
-1. Drücke **Taste wählen…**. Auf der Karte steht „Drücke jetzt die Taste, die du
+1. Drücke **Taste wählen...**. Auf der Karte steht „Drücke jetzt die Taste, die du
    benutzen willst. Esc bricht ab.“
 2. Drücke die gewünschte Taste. Die Karte zeigt ihren Namen, zum Beispiel `F8`,
    und speichert sie. Den technischen Namen der Taste musst du nicht kennen.
@@ -299,7 +303,10 @@ Programm lauscht nur auf die Taste. Das Spiel bekommt sie trotzdem.
    **F8 empfangen. Diese Taste kommt an.**
 
 Esc bricht die Wahl ab. Du kannst jederzeit eine andere Taste wählen, sie gilt
-sofort, ohne Neustart. **Taste testen** wiederholt die Prüfung später.
+sofort, ohne Neustart. **Taste testen** wiederholt die Prüfung später. Wählst
+du eine Taste, die Warframe vermutlich selbst benutzt (Umschalt, Strg, Alt, ein
+Buchstabe, eine Ziffer, Leertaste, Eingabe oder Tab), wird sie trotzdem
+gespeichert, und die Karte sagt das.
 
 Die Prüfung auf dieser Karte geht mit jedem Fenster im Vordergrund, auch mit dem
 des Programms. Beim Lesen eines Belohnungsbildschirms ist das anders: Dort tut
@@ -325,7 +332,7 @@ aber.
   Steam (Steam, anders installiert). Drücke **Diese Datei nehmen**.
 - **Nicht gefunden** heißt: Sie ist nirgends, wo das Programm gesucht hat. Starte
   das Spiel einmal, denn es schreibt die Datei beim Laufen. Steht dort dann noch
-  **Nicht gefunden**, wähle die Datei selbst mit **Datei wählen…**.
+  **Nicht gefunden**, wähle die Datei selbst mit **Datei wählen...**.
 
 ![Karte 4 mit gefundenem Log.](guide-de/card-log.png)
 
@@ -413,8 +420,10 @@ welche Karte jeweils vorn liegt, auch wenn es nicht die empfohlene ist.
 
 ![Die Seite Belohnungen mit einem Ergebnis.](guide-de/rewards-result.png)
 
-Steht im Band **NEU LESEN**, konnte das Programm den Bildschirm nicht lesen.
-Drücke den Hotkey noch einmal, solange der Belohnungsbildschirm noch da ist.
+Steht im Band **NEU LESEN**, konnte das Programm den Bildschirm nicht lesen, und
+die Zeile darunter sagt, warum. Die Karten des vorigen Bildschirms verschwinden,
+damit keine alte Antwort darunter stehen bleibt. Drücke den Hotkey noch einmal,
+solange der Belohnungsbildschirm noch da ist.
 
 **Der Platinum-Preis.** Zuerst kommt die Empfehlung. Dann fragt das Programm
 warframe.market nach den Preisen, die es noch nicht hat, einen nach dem anderen,
@@ -576,10 +585,12 @@ Belohnungsbildschirm von deinem letzten Druck auf den Hotkey enthält.
     Programm jetzt sucht, um sie von dort aus anzupassen.
 
 3. Drücke **Namen lesen**. Der Dialog zeigt, was er liest.
-4. Stimmen die Namen, drücke **Speichern**.
+4. Stimmen die Namen, drücke **Speichern**. Hat **Namen lesen** nichts erkannt,
+   fragt **Speichern** vorher nach.
 
 **Deine eigene Kalibrierung oder die gemessenen Werte.** Die Einstellungen,
-Reiter Aufnahme, zeigen unter **Belohnungsbereiche kalibrieren...** eine Zeile:
+Reiter Aufnahme, zeigen unter **Belohnungsbereiche kalibrieren...** eine Zeile
+(mit eigener Kalibrierung darüber den Knopf **Gemessene Werte nehmen**):
 entweder „Belohnungsbereiche: gemessene Werte“ oder „Belohnungsbereiche: deine
 eigene Kalibrierung in config.toml (N Werte)“. Eine frühere Kalibrierung bleibt
 in deiner `config.toml` und überschreibt die für das Programm gemessenen Werte,
@@ -808,13 +819,19 @@ Drücke **In die Datenbank schreiben**, um die angehakten Zeilen zu übernehmen.
   die Teile dafür. Ohne den Haken zählt es genau, was das Rezept braucht; hast du
   genug Exemplare gebaut, werden die übrigen Teile dieser Waffe als übrig
   angeboten. Der Haken wird in der Sicherung mitgespeichert.
+  **Erfasst nach Herkunft** zeigt, woher deine Zahlen kommen, und kann alles aus
+  einer Herkunft entfernen: ihre Teile, gebauten Gegenstände und Relikte. Die
+  Meisterschaft bleibt, und die Rückfrage nennt vorher die Zahlen.
 - **Dukaten.** Was du am Dukaten-Kiosk abgeben kannst, ohne dass einem Set ein
   Teil fehlt: übrige Teile, vollständige Sets schon gemeisterter Gegenstände und
   Gegenstände, die du mehrmals gebaut hast. Die Spalte **Platinum** zeigt, was
   der billigste Verkäufer auf warframe.market verlangt, und in Klammern das
   höchste Gebot eines Käufers, zum Beispiel `12p   (Gebot 8p)`. Die übrigen Teile
   und die gemeisterten Sets haben jeweils zwei Knöpfe unter ihrer Tabelle, die
-  die Preise dieser Tabelle holen (siehe **Platinum-Preise** unten).
+  die Preise dieser Tabelle holen (siehe **Platinum-Preise** unten). **Ist weg**
+  in der letzten Spalte fragt zuerst nach. Bei einem übrigen Teil zieht es alle
+  übrigen Stücke dieses Teils ab (was ein Set noch braucht, bleibt), bei einem
+  gemeisterten Set 1 Set, bei einem mehrfach gebauten Gegenstand 1 Stück.
 - **Ich suche** und **Ich biete** (die Gruppe **Handel**). Eine Nachricht für
   den Handelschat: die Prime-Sets, denen dir Teile fehlen, und die Prime-Teile,
   die keines deiner Sets braucht (siehe unten).
@@ -835,6 +852,15 @@ Drücke **In die Datenbank schreiben**, um die angehakten Zeilen zu übernehmen.
   **Risse** (welche Missionen als schnell zählen) und **Zurücksetzen** (die zwei
   Knöpfe für den Neuanfang). Die Versionszeile und **Was ist neu** bleiben auf
   jedem Reiter unten.
+
+**Ein schmales Fenster.** In einem schmalen Fenster oder mit großer Schrift
+kürzt eine Tabelle zuerst ihre Spalten mit Namen (sie enden auf „...“, der ganze
+Text steht im Tooltip) und lässt danach Spalten weg: **Kategorie**,
+**Braucht**, **Set**, **Dukaten** und **Platinum** bei Ich suche und Ich biete,
+bei Dukaten **Warum**, **Je**, **Summe**, **Platinum**, **Kategorie**, **Teile**,
+**Dukaten** und **Urteil**. Namen, Anzahl und Knöpfe bleiben. Ein breiteres
+Fenster oder eine kleinere Textgröße (Einstellungen, Reiter **Darstellung**)
+zeigt wieder alles.
 
 ![Die Seite Plan.](guide-de/plan.png)
 
@@ -935,7 +961,8 @@ die Filter ein.
   Datenordner des Programms
   (`~/.local/share/warframe-tracker/trading/i-want.html` oder `i-offer.html`)
   und öffnet sie. Die Datei wird jedes Mal ersetzt. Die Seite zeigt nach dem
-  Öffnen den vollen Pfad.
+  Öffnen den vollen Pfad oder sagt, dass der Desktop die Datei nicht geöffnet
+  hat.
 
 Nach dem Speichern sagt die Seite, wohin die Datei ging. Keine der Dateien
 enthält mehr als die Liste.
@@ -945,7 +972,8 @@ ist. Auf **Ich suche** fügt **Habe eins** deinem Bestand 1 dieses Teils hinzu,
 genau wie das Eintragen der Anzahl auf der Seite Sammlung unter **Hinzufügen und
 korrigieren**. Auf **Ich biete** fragt **Ist weg** zuerst nach und zieht dann 1
 übriges Exemplar aus deinem Bestand ab. Es nimmt nie ein Teil, das ein Set noch
-braucht. Das Programm sendet oder verkauft nichts; es führt nur seine eigenen
+braucht. Nach **Habe eins** sagt eine Zeile oben auf der Seite, was gebucht
+wurde; **Rückgängig** daneben nimmt genau das zurück. Das Programm sendet oder verkauft nichts; es führt nur seine eigenen
 Einträge.
 
 ### Platinum-Preise
@@ -1082,7 +1110,9 @@ Kasten, der halbdurchsichtig bleibt) und **Haken auf deiner Wahl** (die
 Scheibe; das Häkchen darin ist weiß, auf einer sehr hellen Scheibe schwarz).
 Wählst du **Eigene Farben** zum ersten Mal, beginnen die Felder mit den gerade
 geltenden Farben; danach bleiben deine eigenen Farben erhalten, auch wenn du
-zwischendurch einen anderen Eintrag ansiehst. Ein Feld nimmt eine Farbe wie
+zwischendurch einen anderen Eintrag ansiehst. **Farbe des Designs** neben
+einem Feld und **Alle auf die Farben des Designs** darunter setzen die Farben
+des App-Designs wieder ein. Ein Feld nimmt eine Farbe wie
 `#ff2a2a`; das kleine Quadrat daneben öffnet einen Farbwähler. Ein Wert, der
 keine Farbe ist, wird nicht gespeichert. Eine Farbe, die auf hellem Bild, auf
 dem Hintergrund der Zeilen oder auf den Karten der Seite Belohnungen schwer zu
@@ -1096,9 +1126,12 @@ auch die Farbfelder.
 
 Die Zeichnung verschwindet mit dem Belohnungsbildschirm: Alle halbe Sekunde
 sieht das Programm nach dem gelben Wort **REWARDS** (in einem deutschen Spiel
-**BELOHNUNGEN**) in der Kopfzeile des Bildschirms, und 2 Blicke hintereinander ohne es beenden die Zeichnung. Nach 15
+**BELOHNUNGEN**, in den anderen Sprachen das Wort des Spiels) in der Kopfzeile des Bildschirms, und 2 Blicke hintereinander ohne es beenden die Zeichnung. Nach 15
 Sekunden endet sie auf jeden Fall. Ein erneuter Druck auf den Hotkey ersetzt
-sie.
+sie. In einem französischen, spanischen, italienischen oder polnischen Spiel
+liegt nur ein Teil dieses Worts dort, wo das Programm hinsieht; ist das zu
+wenig, bleibt die Zeichnung ihre vollen 15 Sekunden. Das wurde an keinem
+echten Spiel ausprobiert.
 
 **Welches Relikt deins war.** Wenn du in der Lobby ein Relikt ausrüstest,
 schreibt das Spiel seinen Namen in `EE.log`. Das Programm liest die letzte
@@ -1116,7 +1149,7 @@ fragen, und fragt nur, wenn du keins von beiden hast. Hat das Log keine der
 beiden Zeilen, rät das Programm anhand der Relikte auf dem Bildschirm und der
 linken Karte und fragt, wenn mehr als eine Möglichkeit bleibt. Nimmst du Forma,
 wird das Relikt aus deinem Vorrat abgezogen und sonst nichts gezählt. Das wurde
-nur mit der Spielsprache Englisch ausprobiert. In einem deutschen Spiel kennt
+nur mit der Spielsprache Englisch ausprobiert. In jeder anderen Sprache kennt
 das Programm die Sätze des Dialogs noch nicht: Dann antwortet stattdessen die
 Zeile über das Relikt, das dein Spiel geladen hat, und das Log auf der Seite
 Belohnungen sagt das.
@@ -1211,7 +1244,7 @@ und zeigt das ganze Fenster, die Namen der Leute in deinem Team sind also darauf
 Sie bleiben auf deinem Rechner. Die Zeile unter den Einstellungen sagt, wie
 viele Bilder es sind, wie viel Platz sie belegen und welche Tage sie abdecken.
 
-**Verschiebe Bilder, die älter sind als ... Tage, in den Papierkorb** räumt für
+**Bilder in den Papierkorb nach ... Tagen** räumt für
 dich auf: Beim Start des Programms geht jeder Tagesordner, der älter ist, in den
 Papierkorb, wo du ihn noch zurückholen kannst. Voreingestellt sind 30 Tage;
 **nie** behält alle. Verschoben werden nur Ordner, die wie ein Datum heißen und
@@ -1221,31 +1254,43 @@ bleibt, wo er ist.
 ### Wann neu holen
 
 - **Oberflächensprache:** Einstellungen, Reiter Darstellung,
-  **Oberflächensprache**: Automatisch nimmt die Sprache des Systems (Englisch
-  oder Deutsch, sonst Englisch), oder wähle English oder Deutsch. Sie bestimmt
+  **Oberflächensprache**: Automatisch nimmt die Sprache des Systems, wenn das
+  Programm sie hat, sonst Englisch, oder wähle English, Deutsch, Français,
+  Español, Italiano, Português, Polski oder Türkçe. Die letzten 6 sind
+  maschinell übersetzt, und niemand hat sie gegengelesen; die Liste sagt das.
+  Diese Anleitung, die Patchnotes und das Installationsprogramm gibt es nur auf
+  Englisch und Deutsch. Sie bestimmt
   die Sprache des Fensters, des Overlays und der Meldungen des Programms, nicht
   die Namen der Dinge im Spiel. Sie wird beim Start des Programms gelesen; nach
   einer Änderung bietet die Karte **Jetzt neu starten** an.
 - **Spielsprache:** Einstellungen, Reiter Darstellung, **Spielsprache**:
-  Automatisch nimmt, was das Log des Spiels sagt, oder wähle English oder
-  Deutsch. Sie bestimmt, wie der Belohnungsbildschirm und deine
-  Inventar-Aufnahmen gelesen werden, und bei Deutsch nennt jede Seite Teile,
+  Automatisch nimmt, was das Log des Spiels sagt, oder wähle eine der 8
+  Sprachen. Sie bestimmt, wie der Belohnungsbildschirm und deine
+  Inventar-Aufnahmen gelesen werden, und bei einer anderen Sprache als Englisch nennt jede Seite Teile,
   Gegenstände und Relikte so wie das Spiel. Die Suchfelder finden sie unter
   beiden Namen, und ein Name kann auf beide Arten getippt werden. Knöpfe und
   Überschriften folgen dagegen der **Oberflächensprache**. Die Handelsnachricht,
   die Dateien aus den Handelslisten und die Namen der Riven-Waffen bleiben
   englisch. Sie gilt ab der nächsten Lesung und für eine Seite, wenn du sie neu
-  öffnest; die deutschen Namen kommen mit der nächsten Aktualisierung der
+  öffnest; die Namen dieser Sprache kommen mit der nächsten Aktualisierung der
   Spieldaten (**Jetzt aktualisieren**), und zum Lesen braucht es das Paket
-  `tesseract-data-deu`. Aktualisiere die Spieldaten nach einem Update des
-  Programms einmal vor dem ersten deutschen Import: Dabei werden auch die Namen
+  dieser Sprache: `tesseract-data-deu`, `-fra`, `-spa`, `-ita`, `-por`, `-pol`
+  oder `-tur`. Das Installationsprogramm installiert das englische und das
+  deutsche; ein anderes installierst du selbst, zum Beispiel mit
+  `sudo pacman -S tesseract-data-fra` in einem Terminal. Das Archiv für Systeme
+  ohne pacman bringt alle mit. Aktualisiere die Spieldaten nach einem Update des
+  Programms einmal vor dem ersten Import in dieser Sprache: Dabei werden auch die Namen
   der Dinge gespeichert, die das Programm nicht erfasst. Solange das Paket oder
   diese Namen fehlen, sagt **Scan starten** das und liest nichts. `wf scan` auf
   der Kommandozeile liest in derselben Sprache und sagt, in welcher. Deutsch
   wurde an zwei Aufnahmen der Ansicht **Verkaufen** eines deutschen Spiels
   gemessen, nicht an den Reitern des Inventars und noch nicht von jemandem, der
-  mit dem Programm neben einem Spiel gespielt hat. Bei einem deutschen Import
-  wird nach einer gebauten Waffe oder einem Warframe gefragt, dessen Rang nicht
+  mit dem Programm neben einem Spiel gespielt hat. Französisch, Spanisch,
+  Italienisch, Portugiesisch, Polnisch und Türkisch tragen in der Liste den
+  Zusatz „nicht an einem echten Spiel ausprobiert“: Sie wurden an Bildern aus
+  öffentlichen Videos gemessen, und ihr Inventar-Import liest deutlich
+  schlechter als der Belohnungsbildschirm. Bei einem Import in einer anderen
+  Sprache als Englisch wird nach einer gebauten Waffe oder einem Warframe gefragt, dessen Rang nicht
   gelesen wurde und für den es eine Blaupause gibt, weil es diese Blaupause sein
   kann.
 - **Spieldaten:** Sobald der erste Download erledigt ist, aktualisiert das
@@ -1434,7 +1479,7 @@ funktioniert nach deiner nächsten Anmeldung.
   und drücke den Knopf noch einmal. Die Karte zeigt den Fehler.
 - **Das Spiel wird nicht gefunden (Karte 5).** Das Spiel muss in einem
   Fenstermodus laufen. Unter Einstellungen, Reiter Aufnahme, zeigt
-  **Erkennen...** die offenen Fenster. Die Einstellung **Fensterklasse des
+  **Erkennen...** die offenen Fenster. Die Einstellung **Fenstername des
   Spiels** enthält das Wort `warframe`. Sie zählt als Teil der Fensterklasse oder
   als ganzer Titel. Ist deine anders, wähle das Fenster in der Liste
   **Erkennen...**.

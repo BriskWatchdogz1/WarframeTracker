@@ -3,6 +3,17 @@
 Die Änderungen, die man wissen sollte, die neuesten zuerst. Wie jetzt alles
 funktioniert, steht in GUIDE.de.pdf.
 
+## 1.7.1 — 2026-12-27
+
+Ersetzt 1.7 (2026-12-26).
+
+- **Die Oberfläche auf Französisch, Spanisch, Italienisch, Portugiesisch, Polnisch und Türkisch, maschinell übersetzt und nicht gegengelesen.**
+- **Ein Spiel in einer dieser 6 Sprachen wird gelesen; gemessen an Bildern aus öffentlichen Videos, nicht an einem echten Spiel ausprobiert.**
+- **Das Fenster passt auf einen kleinen Bildschirm, und eine schmale Tabelle kürzt Namen und behält ihre Knöpfe.**
+- **Eine Rückfrage vor einer Buchung sagt, was sich ändert, und „Habe eins“ lässt sich rückgängig machen.**
+- **Eine leere Seite sagt, warum sie leer ist; eine gescheiterte Anfrage oder Lesung sagt, was schiefging.**
+- **Ein verirrtes Zeichen vor einem Namen macht aus Bronco Prime nicht mehr Akbronco Prime.**
+
 ## 1.7 — 2026-12-26
 
 Ersetzt 1.6.1 (2026-12-25).

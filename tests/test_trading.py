@@ -568,7 +568,7 @@ check(not re.search(r"(?i)(https?:)?//|<script|<link|<img|url\(|@import", doc),
 check("@media print" in doc and "background: #fff; color: #000" in doc, "html: print CSS")
 check(doc.index("Warframes") < doc.index("Primary") and doc.count("<table>") == 2,
       "html: one table per category, in the message's order")
-check("12p" in doc and "2 d ago" in doc and "&mdash;" in doc, "html: platinum and its age")
+check("12p" in doc and "3 d ago" in doc and "&mdash;" in doc, "html: platinum and its age")
 check("brackets" not in doc, "html: the bracket sentence belongs to the message only")
 check("<th class=\"num\">Ducats</th>" in doc and "<th class=\"num\">Platinum</th>" in doc,
       "html: ducats and platinum headings")

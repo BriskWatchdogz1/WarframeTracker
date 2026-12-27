@@ -304,8 +304,8 @@ def check_needed_rule() -> list[str]:
     if ranked != ["Lith B1 Relic"]:
         problems.append(f"needed rule, rank(): got {ranked}")
     entry = openings.rank(c)[0]
-    if openings.percent(entry.expected) != "2 %" or \
-            openings.percent(entry.refined) != "10 %":
+    if openings.percent(entry.expected) != "2%" or \
+            openings.percent(entry.refined) != "10%":
         problems.append("percent text: "
                         f"{openings.percent(entry.expected)} / "
                         f"{openings.percent(entry.refined)}")

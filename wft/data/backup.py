@@ -122,6 +122,17 @@ def counts(data: dict) -> dict:
             for key in ("parts", "items", "relics", "dismissed", "kept")}
 
 
+def holdings(data: dict) -> dict:
+    """The pieces and kinds in a validated backup, counted as the database's are."""
+    from wft.data.db import holdings_of
+
+    def rows(key):
+        return [{"count": row.get("count") or 0, "mastered": row.get("mastered")}
+                for row in data.get(key, [])]
+
+    return holdings_of(rows("parts"), rows("items"), rows("relics"))
+
+
 def read(path: str) -> dict:
     """Load a backup, or raise with something a person can act on."""
     try:

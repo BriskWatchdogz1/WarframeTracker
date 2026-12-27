@@ -2,6 +2,17 @@
 # same number of lines in the same order. The date stands in the English file only.
 
 [[release]]
+version = "1.7.1"
+lines = [
+    "Die Oberfläche auf Französisch, Spanisch, Italienisch, Portugiesisch, Polnisch und Türkisch, maschinell übersetzt und nicht gegengelesen",
+    "Ein Spiel in einer dieser 6 Sprachen wird gelesen; gemessen an Bildern aus öffentlichen Videos, nicht an einem echten Spiel ausprobiert",
+    "Das Fenster passt auf einen kleinen Bildschirm, und eine schmale Tabelle kürzt Namen und behält ihre Knöpfe",
+    "Eine Rückfrage vor einer Buchung sagt, was sich ändert, und „Habe eins“ lässt sich rückgängig machen",
+    "Eine leere Seite sagt, warum sie leer ist; eine gescheiterte Anfrage oder Lesung sagt, was schiefging",
+    "Ein verirrtes Zeichen vor einem Namen macht aus Bronco Prime nicht mehr Akbronco Prime",
+]
+
+[[release]]
 version = "1.7"
 lines = [
     "Die ganze Oberfläche auf Deutsch, mit Anleitung und Installationsprogramm: Einstellungen oder Systemsprache",

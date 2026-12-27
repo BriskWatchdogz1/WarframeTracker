@@ -34,11 +34,13 @@ from PySide6.QtWidgets import (
 from ui import file_dialogs, theme
 from ui.widgets import tables
 from ui.widgets.accepted_row import AcceptedRow
+from ui.widgets.filter_chips import FlowRow
 from ui.widgets.review_widget import ReviewWidget, review_chord
 from ui.widgets.words import category_word, kind_word
+from ui.widgets.wrap_button import WrapButton
 from ui.workers.task import TaskWorker
-from ui.widgets.messages import plain
-from wft import gamelang, logfile, readiness
+from ui.widgets.messages import ask, plain
+from wft import gamelang, logfile, net, readiness
 from wft.data import db as dbq
 from wft.i18n import N_, error_text, shown, t, tn
 from wft.inventory import frames as frames_mod, quantity as quantity_mod
@@ -402,20 +404,19 @@ class ImportView(QWidget):
 
         layout.addWidget(steps)
 
-        row = QHBoxLayout()
-        choose_btn = QPushButton(t("Choose recording..."))
+        row = FlowRow()
+        choose_btn = WrapButton(t("Choose recording..."))
         choose_btn.clicked.connect(self._choose_video)
-        row.addWidget(choose_btn)
-        folder_btn = QPushButton(t("Choose folder..."))
+        row.add(choose_btn)
+        folder_btn = WrapButton(t("Choose folder..."))
         folder_btn.setToolTip(t(
             "Every recording and screenshot in the folder, read as one import. "
             "One capture per category keeps cosmetics out of the scan, and "
             "cosmetics read as the Warframe they belong to are most of what "
             "ends up in the review queue."))
         folder_btn.clicked.connect(self._choose_folder)
-        row.addWidget(folder_btn)
-        row.addStretch(1)
-        layout.addLayout(row)
+        row.add(folder_btn)
+        layout.addWidget(row)
         # On a line of its own: a path is as long as it likes.
         self.path_label = QLabel(t("No file selected."))
         self._paint(self.path_label, lambda: f"color: {theme.TEXT_DIM};")
@@ -429,7 +430,7 @@ class ImportView(QWidget):
         layout.addWidget(self.start_btn)
 
         self.catalogue_warning = QLabel(t(
-            "No catalogue yet. Every tile would match nothing and the review "
+            "No game data yet. Every tile would match nothing and the review "
             "would come back empty — open Setup and press Download game "
             "data first. It reuses what is already downloaded."))
         self.catalogue_warning.setWordWrap(True)
@@ -524,8 +525,8 @@ class ImportView(QWidget):
         if empty:
             self.start_btn.setEnabled(False)
             self.start_btn.setToolTip(t(
-                "There is nothing to match tiles against yet — build the "
-                "catalogue first."))
+                "There is nothing to match tiles against yet — open Setup and "
+                "press Download game data first."))
         else:
             self.start_btn.setToolTip("")
         return not empty
@@ -668,7 +669,7 @@ class ImportView(QWidget):
 
         if not self._check_catalogue():
             QMessageBox.warning(
-                self, t("No catalogue yet"),
+                self, t("No game data yet"),
                 t("There are no item names to match tiles against, so this scan "
                   "would read every tile and recognise none of them.\n\n"
                   "Open Setup, press Download game data, then scan."))
@@ -752,7 +753,8 @@ class ImportView(QWidget):
 
     def _on_scan_failed(self, message: str):
         logfile.write(f"import: scan failed: {message}")
-        QMessageBox.warning(self, t("Scan failed"), plain(shown(message)))
+        said = getattr(getattr(self, "_worker", None), "readable", None)
+        QMessageBox.warning(self, t("Scan failed"), plain(shown(said or message)))
         self.stack.setCurrentIndex(PAGE_SELECT)
 
     def _on_scan_finished(self, result):
@@ -780,7 +782,7 @@ class ImportView(QWidget):
                         "{error}\n\nThe scan itself is not lost — nothing has "
                         "been written, and running it again after the fault is "
                         "fixed will not cost anything else.",
-                        error=f"{type(exc).__name__}: {shown(error_text(exc))}")))
+                        error=shown(net.reason(exc)))))
             self.stack.setCurrentIndex(PAGE_SELECT)
 
     def _hand_over(self, result):
@@ -788,10 +790,11 @@ class ImportView(QWidget):
         if result.grid is None:
             QMessageBox.warning(
                 self, t("No grid found"),
-                plain(t("Could not find a six-column inventory grid in this "
-                        "recording. Notes:\n{notes}", notes="\n".join(
-                            shown(note) for note in
-                            result.notes or [t("(none)")]))))
+                plain(t("No inventory was found in this recording. Record one "
+                        "tab of the inventory per recording or screenshot, as "
+                        "the guide says under \"Record your inventory\".")))
+            logfile.write("import: no inventory grid: "
+                          + " | ".join(str(note) for note in result.notes))
             self.stack.setCurrentIndex(PAGE_SELECT)
             return
         if result.whole_inventory and not self._review_whole_inventory(result):
@@ -808,13 +811,14 @@ class ImportView(QWidget):
         """
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Warning)
-        box.setWindowTitle(t("The whole inventory was recorded"))
+        box.setWindowTitle(t("Whole inventory recorded"))
         box.setTextFormat(Qt.PlainText)
         box.setText(t(
             "This import shows the tab {tab}, which lists your whole "
             "inventory. The tool does not track most of what is on it, and the "
             "review will ask you many questions. Better record one tab at a "
-            "time: the first step on this page lists them.",
+            "time: the first step on this page lists them.\n\nReview it "
+            "anyway?",
             tab=gamelang.of(result.language).whole_tab))
         back = box.addButton(t("Choose again"), QMessageBox.RejectRole)
         anyway = box.addButton(t("Review anyway"), QMessageBox.AcceptRole)
@@ -880,10 +884,12 @@ class ImportView(QWidget):
         floor = max(theme.px(17), self.review_search.fontMetrics()
                     .horizontalAdvance(self.review_search.placeholderText())
                     + theme.px(5))
-        self.review_search.setMinimumWidth(floor)
+        # The floor is what it gets where there is room: a narrow window at a
+        # large text size has less, and then the hint is what gives way.
+        self.review_search.setMinimumWidth(theme.px(12))
         self.review_search.setMaximumWidth(max(theme.px(24), floor))
         self.review_search.textChanged.connect(self._search_review)
-        search_row.addWidget(self.review_search)
+        search_row.addWidget(self.review_search, 100)
         search_row.addStretch(1)
         layout.addLayout(search_row)
         # Its own line, wrapped: beside the search field it was one label 897px
@@ -912,21 +918,32 @@ class ImportView(QWidget):
         # beside three buttons at 20pt in a 1600x900 window.
         self.review_position_label.setWordWrap(True)
         footer.addWidget(self.review_position_label, 1)
+        # The buttons break onto a second line where the window is narrow.
+        buttons = FlowRow(spacing=theme.px(0.4))
         discard = QPushButton(t("Discard import"))
         discard.setToolTip(t("Throw this scan away. Nothing has been written "
                              "yet."))
         discard.clicked.connect(self._abort_import)
-        footer.addWidget(discard)
+        buttons.add(discard)
         next_btn = QPushButton(t("Next question  (Enter)"))
         next_btn.clicked.connect(self._advance)
-        footer.addWidget(next_btn)
+        buttons.add(next_btn)
         finish_btn = QPushButton(t("Finish review"))
         finish_btn.setObjectName("Primary")
         finish_btn.clicked.connect(self._finish_review)
-        footer.addWidget(finish_btn)
+        buttons.add(finish_btn)
+        footer.addWidget(buttons)
         layout.addLayout(footer)
 
-        return page
+        # A window too low for the hint, the list and the buttons scrolls the
+        # page instead of being kept tall enough for them.
+        self.review_list.setMinimumHeight(theme.px(8))
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setFocusPolicy(Qt.NoFocus)
+        scroll.setWidget(page)
+        return scroll
 
     def _filter_review(self, which: str) -> None:
         """Show one kind of row, or all of them.
@@ -1106,7 +1123,7 @@ class ImportView(QWidget):
             # A scan that recognised nothing lands here, and a blank page is
             # the least useful thing to show somebody who just waited minutes
             # for it. The commonest cause by far is an empty catalogue.
-            reason = (t("The catalogue is empty, so no tile could match "
+            reason = (t("There is no game data yet, so no tile could match "
                         "anything — open Setup, press Download game data, and "
                         "scan again.")
                       if self._catalogue_size() == 0 else
@@ -1661,11 +1678,10 @@ class ImportView(QWidget):
         if self.scan_result is None:
             self._reset()
             return
-        reply = QMessageBox.question(
-            self, t("Discard this import?"),
-            t("The scan and every decision made in the review will be thrown "
-              "away. Nothing has been written to the database."))
-        if reply == QMessageBox.Yes:
+        if ask(self, t("Discard the scan?"),
+               t("The scan and every decision made in the review will be thrown "
+                 "away. Nothing has been written to the database."),
+               t("Discard this import?")):
             self._reset()
 
     def _finish_review(self):
@@ -1677,14 +1693,12 @@ class ImportView(QWidget):
         # to be dropped when none are.
         unanswered = [i for i in unresolved if not self.clusters[i].accepted]
         if unanswered:
-            reply = QMessageBox.question(
-                self, t("Unreviewed readings"),
-                plain(tn("{n} reading(s) were never opened and will be skipped "
-                         "rather than guessed at. Continue?",
-                         "{n} reading(s) were never opened and will be skipped "
-                         "rather than guessed at. Continue?",
-                         len(unanswered))))
-            if reply != QMessageBox.Yes:
+            if not ask(self, t("Unreviewed readings"), tn(
+                    "{n} reading was never opened and will be skipped rather "
+                    "than guessed at.",
+                    "{n} readings were never opened and will be skipped rather "
+                    "than guessed at.", len(unanswered)),
+                    t("Continue without them?")):
                 return
         self._build_apply_table(unresolved)
         self.stack.setCurrentIndex(PAGE_APPLY)

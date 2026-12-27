@@ -31,7 +31,8 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 
-from wft import portable
+from wft import logfile, portable
+from wft.ages import age_phrase, calendar_days, local_time
 from wft.i18n import N_, dated, error_text, join, msg
 
 
@@ -108,9 +109,10 @@ def module_parts() -> list[Part]:
         try:
             loaded = importlib.import_module(module)
         except Exception as exc:  # noqa: BLE001 - a broken install can raise anything
+            logfile.write(f"module {module} not importable: "
+                          f"{type(exc).__name__}: {exc}")
             results.append((level, f"module {module}",
-                            msg("not importable ({hint}): {error}", hint=hint,
-                                error=type(exc).__name__)))
+                            msg("does not load ({hint})", hint=hint)))
             continue
         results.append(("OK", f"module {module}", str(getattr(loaded, "__version__", "") or "")))
     return results
@@ -226,7 +228,7 @@ def program_check() -> Check:
     state = "broken" if any(part[0] == "FAIL" for part in bad) else "limited"
     detail = join("; ", (msg("{name}: {text}", name=name, text=text)
                          for _level, name, text in bad))
-    return Check("program", state, False, detail, N_("see wf doctor"),
+    return Check("program", state, False, detail, N_("create a report: Settings, tab Rewards"),
                  {"parts": parts})
 
 
@@ -246,10 +248,11 @@ def data_check(cfg) -> Check:
         # update ever ran: there is nothing in it to match names against.
         return Check("data", "unrecorded", False,
                      N_("built, but no update time recorded"), todo)
-    stamp = dated(data.last_update.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
+    stamp = dated(local_time(data.last_update), time=True)
     days = data.age_days
     remind = int(cfg.get("update.remind_after_days", 14) or 0)
-    detail = msg("last update {stamp} ({days} days ago)", stamp=stamp, days=days)
+    detail = msg("last update {stamp} ({age})", stamp=stamp,
+                 age=age_phrase(days))
     info = {"stamp": stamp, "days": days, "remind": remind}
     if remind and days > remind:
         return Check("data", "old", True,
@@ -316,7 +319,7 @@ def hotkey_check(cfg) -> Check:
                      N_("install python-evdev"), info)
     if keys.key_code(key) is None:
         return Check("hotkey", "unknown", False,
-                     msg("{key} is not a known evdev key name", key=repr(key)),
+                     msg("{key} is not a known key name", key=repr(key)),
                      N_("choose the hotkey again"), info)
     return Check("hotkey", "ok", True, key, "", info)
 
@@ -334,10 +337,11 @@ def ee_log_check(cfg) -> Check:
                      msg("not found at {path}", path=path), "",
                      {"path": path, "found": found})
     age = (time.time() - modified) / 86400
-    when = dated(datetime.fromtimestamp(modified), time=True)
+    written = datetime.fromtimestamp(modified, tz=timezone.utc)
+    when = dated(local_time(written), time=True)
     return Check("ee_log", "found", True,
-                 msg("found, last written {when} ({days:.0f} days ago)",
-                     when=when, days=age), "",
+                 msg("found, last written {when} ({age})", when=when,
+                     age=age_phrase(calendar_days(written))), "",
                  {"path": path, "when": when, "days": age})
 
 
@@ -360,11 +364,8 @@ def window_check(cfg) -> Check:
 
 def _local_day(stamp: str) -> str | None:
     """The journal writes UTC (`datetime('now')`); the card names the user's day."""
-    try:
-        moment = datetime.strptime(str(stamp)[:19], "%Y-%m-%d %H:%M:%S")
-    except ValueError:
-        return None
-    return dated(moment.replace(tzinfo=timezone.utc).astimezone())
+    moment = local_time(str(stamp)[:19])
+    return dated(moment) if moment else None
 
 
 def inventory_check(cfg, connection=None) -> Check:
@@ -400,8 +401,9 @@ def inventory_check(cfg, connection=None) -> Check:
         summary = dbq.inventory_summary(connection)
         parts = summary["parts"].get("video")
         items = summary["items"].get("video")
-        info.update(parts=parts[1] if parts else 0, kinds=parts[0] if parts else 0,
-                    items=items[1] if items else 0)
+        held = dbq.holdings_counts(connection, "video")
+        info.update(parts=held["parts"][1], kinds=held["parts"][0],
+                    items=held["items"][1])
         try:
             row = connection.execute(
                 "SELECT MAX(written_at) FROM imports "
@@ -422,7 +424,8 @@ def inventory_check(cfg, connection=None) -> Check:
                      info)
     when = info["when"] or N_("date unknown")
     return Check("inventory", "held", True,
-                 msg("{parts} parts, {items} built items, last import {when}",
+                 msg("{parts} parts and {items} built items read from a "
+                     "recording, last import {when}",
                      parts=info["parts"], items=info["items"], when=when),
                  "", info)
 

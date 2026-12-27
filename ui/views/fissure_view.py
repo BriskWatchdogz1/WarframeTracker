@@ -29,9 +29,12 @@ from ui import theme
 from ui.widgets.filter_chips import ALL, FilterChips
 from ui.widgets.section import Section
 from ui.widgets.tables import (
-    Sort, fit_height, order_by, simple_table as _table, sortable,
+    Sort, fit_height, narrow, order_by, simple_table as _table, sortable,
 )
 from ui.workers.task import TaskWorker
+from wft import net
+from ui.widgets.empty_state import NO_DATA, no_game_data
+from ui.widgets.words import mission_word
 from wft.data import db as dbq
 from wft.i18n import shown, t, Text, tn
 from wft.world import fissures as fissures_mod
@@ -69,20 +72,21 @@ RETRY_SECONDS = fissures_mod.CACHE_SECONDS
 _in_flight: set = set()
 
 
-def wait_for_fetches(ms_each: int = 5000) -> None:
-    """Let a fetch still in flight finish before the interpreter goes.
+def wait_for_fetches(ms_each: int = 5000) -> bool:
+    """Give a fetch still in flight `ms_each` to finish; whether all ended.
 
     Holding the workers in `_in_flight` saves them from dying with their page,
     but not from dying with the process: a QThread still running when Python
-    tears down aborts just the same. The fetch now starts on the page's first
-    visit rather than at construction, so an application closed shortly after
-    opening Fissures - the self-test does exactly this - can reach exit with
-    the request still open. Called from the quit path; five seconds a worker
-    against a fifteen-second request timeout is enough for every fetch that
-    is going to finish at all.
+    tears down aborts just the same. The fetch starts on the page's first
+    visit, so an application closed shortly after opening Fissures can reach
+    exit with the request still open. Called from the quit path. Five seconds
+    are enough for a board that is answering, and no upper limit for one that
+    is not: the request has fifteen seconds for every step, and a second
+    source is asked after the first. On False the caller has to leave without
+    the teardown (`ui.app.leave`) - waiting it out here once ended a build of
+    the release in an abort, with the first source slow to answer.
     """
-    for worker in list(_in_flight):
-        worker.wait(ms_each)
+    return all([worker.wait(ms_each) for worker in list(_in_flight)])
 
 
 def _remaining(minutes: int) -> str:
@@ -95,6 +99,9 @@ def _remaining(minutes: int) -> str:
 class FissureView(QWidget):
     def __init__(self, cfg, parent=None):
         super().__init__(parent)
+        #: The eras and boards chosen with the buttons, empty for all.
+        self._eras: set = set()
+        self._boards: set = set()
         self.cfg = cfg
         # What counts as quick is read from this config on every row.
         fissures_mod.use_config(cfg)
@@ -202,7 +209,7 @@ class FissureView(QWidget):
             except Exception as exc:
                 # The worker's signal carries plain English; this keeps the
                 # words the page can translate.
-                self._reason = exc.args[0] if exc.args else None
+                self._reason = net.reason(exc)
                 raise
 
         worker = TaskWorker(ask)
@@ -219,8 +226,8 @@ class FissureView(QWidget):
 
     def _board_failed(self, message: str):
         error, reason = str(message), self._reason
-        if isinstance(reason, Text) and error.endswith(reason):
-            error = error[:-len(reason)] + shown(reason)
+        if reason:
+            error = str(shown(reason))
         self.fissures, self.error, self.answered = [], error, True
         self._render()
 
@@ -232,6 +239,8 @@ class FissureView(QWidget):
         self._board_rows = []
         self._board_table = None
         self._openings_table = None
+        #: The "no match" lines, made after their tables are first filled.
+        self._board_none = self._openings_none = None
         #: The order each table is in, kept on the page: the board is rebuilt
         #: every time the service answers, and an order living on the widget
         #: would be thrown away with it once a minute.
@@ -246,13 +255,14 @@ class FissureView(QWidget):
 
         # The chips come before either table because they belong to both. One
         # row of controls answering "which era am I playing" is the page.
-        on_shelf = {entry.tier for entry in ranked}
+        on_shelf = {entry.tier for entry in ranked} | self._eras
         on_board = {f.tier for f in self.fissures}
         eras = [tier for tier in ERA_ORDER if tier in on_shelf or tier in on_board]
         if eras:
             self._era_chips = FilterChips([(tier, tier) for tier in eras],
                                           all_label=t("Every era"))
-            self._era_chips.changed.connect(self._apply_era)
+            self._era_chips.choose(self._eras)
+            self._era_chips.changed.connect(self._keep_eras)
             self.body.addWidget(self._era_chips)
 
         self._board_section()
@@ -298,12 +308,14 @@ class FissureView(QWidget):
             [(kind, shown(fissures_mod.KIND_LABELS[kind]))
              for kind in fissures_mod.KINDS],
             all_label=t("All boards"))
-        self._board_chips.changed.connect(self._apply_era)
+        self._board_chips.choose(self._boards)
+        self._board_chips.changed.connect(self._keep_boards)
         layout.addWidget(self._board_chips)
 
         rows = list(self.fissures)
         table = _table([t("Era"), t("Node"), t("Mission"), t("Board"), t("Ends in")],
-                       len(rows), stretch=1)
+                       len(rows), stretch=1, scroll_x=True)
+        narrow(table, shrink=(1, 2), drop=(3,))
         # Era first, by the game's own order rather than the alphabet: Lith
         # before Axi is what the relic screen says, and A-to-Z would put Axi
         # at the top of a list nobody reads that way.
@@ -328,7 +340,7 @@ class FissureView(QWidget):
                     era.setToolTip(t("Takes a relic of any era"))
                 table.setItem(index, 0, era)
                 table.setItem(index, 1, QTableWidgetItem(fissure.node))
-                mission = QTableWidgetItem(fissure.mission)
+                mission = QTableWidgetItem(mission_word(fissure.mission))
                 if fissure.is_quick:
                     mission.setForeground(QColor(theme.GOOD))
                     mission.setToolTip(t("Short run — ten reactant and out"))
@@ -347,6 +359,8 @@ class FissureView(QWidget):
         fill()
         sortable(table, columns, self._order["board"], fill)
         layout.addWidget(table)
+        self._board_none = self._no_match(
+            layout, t("No open fissure matches the buttons above."))
         self._add_refresh(layout)
 
     def _add_refresh(self, layout):
@@ -367,6 +381,15 @@ class FissureView(QWidget):
         label.setStyleSheet(f"color: {theme.TEXT_FAINT};")
         label.setWordWrap(True)
         layout.addWidget(label)
+
+    def _no_match(self, layout, text: str) -> QLabel:
+        """The line under a table of which the chips hide every row."""
+        label = QLabel(text)
+        label.setStyleSheet(f"color: {theme.TEXT_FAINT};")
+        label.setWordWrap(True)
+        label.setVisible(False)
+        layout.addWidget(label)
+        return label
 
     def _openings_section(self, ranked):
         """Which relic to open next, and whether refining it is worth it.
@@ -392,14 +415,23 @@ class FissureView(QWidget):
         layout = section.body
 
         if not ranked:
-            self._faint(layout, t("No relic on the shelf drops anything missing. "
-                                  "Import your relics under Import if that looks "
-                                  "wrong."))
+            if no_game_data(self.conn):
+                why = str(shown(NO_DATA))
+            elif not dbq.owned_relics(self.conn):
+                why = t("No relics are recorded yet. Record your relics on the "
+                        "Import page, or add them under Collection → Add and "
+                        "correct.")
+            else:
+                why = t("None of your relics drops a part you are missing.")
+            self._faint(layout, why)
             return
 
         table = _table([t("Relic"), t("Held"), t("Refinement"), t("Chance"),
                         t("At Radiant"), t("What you want from it")],
                        len(ranked), stretch=5, wrap=True, scroll_x=True)
+        # What you want is the reason for the row and only wraps; the
+        # refinement goes, the chance beside it already counts it.
+        narrow(table, shrink=(0, 5), drop=(2, 4))
         from ui.widgets.relic_detail import RARITY_WORDS
 
         game = dbq.game_names(self.cfg, self.conn)
@@ -464,7 +496,13 @@ class FissureView(QWidget):
                 if len(entry.wanted) > 3:
                     wanted += "  " + t("+{count} more",
                                       count=len(entry.wanted) - 3)
-                table.setItem(index, 5, QTableWidgetItem(wanted))
+                cell = QTableWidgetItem(wanted)
+                cell.setToolTip(t("The letter and the number after a part: how "
+                                  "rare it is in this relic, and the chance to "
+                                  "get it from one opening.") + "\n" + ", ".join(
+                    f"{str(shown(word))[:1]} = {shown(word)}"
+                    for word in RARITY_WORDS.values()))
+                table.setItem(index, 5, cell)
             self._apply_era()
 
         fill()
@@ -475,6 +513,8 @@ class FissureView(QWidget):
         table.cellClicked.connect(
             lambda row, _column: self._open_relic(ranked[row].name))
         layout.addWidget(table)
+        self._openings_none = self._no_match(
+            layout, t("No relic of yours is of the era you picked."))
         # `simple_table` has already sized itself to its rows; this only caps
         # it, and the table keeps the cap when its wrapped rows change height.
         # Asking for `resizeRowsToContents` here instead blew the first row
@@ -489,6 +529,15 @@ class FissureView(QWidget):
                     names=dbq.game_names(self.cfg, self.conn)).exec()
 
     # -- filtering --------------------------------------------------------
+    def _keep_eras(self, chosen: set) -> None:
+        """The buttons are built anew with every answer; the choice stays."""
+        self._eras = chosen - {ALL}
+        self._apply_era()
+
+    def _keep_boards(self, chosen: set) -> None:
+        self._boards = chosen - {ALL}
+        self._apply_era()
+
     def _apply_era(self, *_args):
         """One filter, both tables.
 
@@ -507,6 +556,8 @@ class FissureView(QWidget):
                         and (boards == {ALL} or fissure.kind in boards))
                 self._board_table.setRowHidden(row, not keep)
                 shown_board += keep
+            if self._board_none is not None:
+                self._board_none.setVisible(not shown_board)
             section = self._board_table.parent()
             while section is not None and not isinstance(section, Section):
                 section = section.parent()
@@ -521,6 +572,9 @@ class FissureView(QWidget):
                 keep = eras == {ALL} or entry.tier in eras
                 self._openings_table.setRowHidden(row, not keep)
                 shown += keep
+            fit_height(self._openings_table, max_rows=OPENINGS_TABLE_ROWS)
+            if self._openings_none is not None:
+                self._openings_none.setVisible(not shown)
             total = len(self._openings_rows)
             self._openings_section_widget.toggle.setText(
                 tn("Open next — {shown} of {n} relic(s) can drop something "

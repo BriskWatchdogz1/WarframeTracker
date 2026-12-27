@@ -15,7 +15,7 @@ happened, which is the only half a tool outside the game can do.
 """
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QMessageBox, QPushButton, QScrollArea,
@@ -24,15 +24,52 @@ from PySide6.QtWidgets import (
 
 from ui import theme
 from ui.widgets import thumbs
+from ui.widgets.booked_line import BookedLine
+from ui.widgets.empty_state import nothing_yet
 from ui.widgets.market_lookup import MarketLookup
 from ui.widgets.section import Section
 from ui.widgets.tables import (
-    Sort, fit_height, order_by, simple_table as _table, sortable,
+    Sort, action_cell, fit_height, narrow, order_by, simple_table as _table,
+    sortable,
 )
-from ui.widgets.messages import plain
+from ui.widgets.messages import ask, plain
 from ui.widgets.words import category_word
 from wft.i18n import N_, grouped, join, msg, shown, t, tn
 from wft.data import db as dbq
+
+
+class _Cards(QScrollArea):
+    """The scrolling cards. Where the widest one does not fit beside the
+    margins at its left and right, the margins give way instead of the page
+    running sideways."""
+
+    _margins = None
+
+    def viewportEvent(self, event):  # noqa: N802 - Qt override
+        handled = super().viewportEvent(event)
+        if event.type() == QEvent.Resize:
+            self._fit_margins()
+        return handled
+
+    def eventFilter(self, watched, event):  # noqa: N802 - Qt override
+        handled = super().eventFilter(watched, event)
+        if watched is self.widget() and event.type() == QEvent.LayoutRequest:
+            self._fit_margins()
+        return handled
+
+    def _fit_margins(self) -> None:
+        layout = self.widget().layout() if self.widget() is not None else None
+        if layout is None:
+            return
+        if self._margins is None:
+            self._margins = layout.getContentsMargins()
+        left, top, right, bottom = self._margins
+        widest = max((layout.itemAt(i).minimumSize().width()
+                      for i in range(layout.count())), default=0)
+        if widest + left + right > self.viewport().width():
+            left = right = 0
+        if layout.getContentsMargins() != (left, top, right, bottom):
+            layout.setContentsMargins(left, top, right, bottom)
 
 
 def _clickable(view, table, entries) -> None:
@@ -69,12 +106,13 @@ GONE_HEADER = N_("Gone?")
 
 
 def _action(text: str = GONE) -> QTableWidgetItem:
-    cell = QTableWidgetItem(shown(text))
-    cell.setForeground(QColor(theme.ACCENT))
-    return cell
+    return action_cell(str(shown(text)))
 
 
 class DucatView(MarketLookup, QWidget):
+    #: Something was written to the inventory: the window's status line.
+    holdings_changed = Signal()
+
     def __init__(self, cfg, parent=None):
         super().__init__(parent)
         self.cfg = cfg
@@ -114,13 +152,15 @@ class DucatView(MarketLookup, QWidget):
         subtitle.setObjectName("ViewSubtitle")
         subtitle.setWordWrap(True)
         outer.addWidget(subtitle)
+        self.booked = BookedLine()
+        outer.addWidget(self.booked)
 
         self.body = QVBoxLayout()
         self.body.setSpacing(theme.px(1.2))
         inner = QWidget()
         inner.setLayout(self.body)
 
-        scroll = QScrollArea()
+        scroll = _Cards()
         scroll.setWidget(inner)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
@@ -264,6 +304,14 @@ class DucatView(MarketLookup, QWidget):
     # -- rendering --------------------------------------------------------
     def refresh(self):
         self._clear()
+        reason = nothing_yet(self.conn)
+        if reason:
+            hint = QLabel(reason)
+            hint.setWordWrap(True)
+            hint.setObjectName("ViewSubtitle")
+            self.body.addWidget(hint)
+            self.body.addStretch(1)
+            return
         spares = self._spares()
         sets = self._sellable_sets(self._survey())
         doubles = self._doubles()
@@ -428,6 +476,10 @@ class DucatView(MarketLookup, QWidget):
                         t("Total"), t("Platinum"), shown(GONE_HEADER)],
                        len(spares), stretch=2,
                        wrap=True, scroll_x=True)
+        # "Why" goes only when the name and it are as short as they get, then
+        # what the total already says and the two prices. The name, the number
+        # and the button stay.
+        narrow(table, shrink=(0, 2), drop=(2,), last=(3, 5, 4))
         game = dbq.game_names(self.cfg, self.conn)
         columns = {
             0: Sort(lambda row: game.key(row["name"])),
@@ -527,7 +579,7 @@ class DucatView(MarketLookup, QWidget):
             tn("Mastered sets — {total} ducats from {n} set(s)",
                "Mastered sets — {total} ducats from {n} set(s)", len(priced),
                total=total),
-            t("Every piece held, nothing built, and the mastery already banked. "
+            t("Every piece held and the mastery already banked. "
               "Building these earns no points, so the pieces are worth more at "
               "the kiosk than in the foundry — and the whole set is worth more "
               "to another player than to the kiosk."),
@@ -541,7 +593,9 @@ class DucatView(MarketLookup, QWidget):
         # columns are read differently: one says what the kiosk pays, the other
         # what another player might.
         table = _table([t("Set"), t("Category"), t("Pieces"), t("Ducats"),
-                        t("Platinum"), shown(GONE_HEADER)], len(priced))
+                        t("Platinum"), shown(GONE_HEADER)], len(priced),
+                       scroll_x=True)
+        narrow(table, shrink=(0,), drop=(1,), last=(2, 4, 3))
         game = dbq.game_names(self.cfg, self.conn)
         columns = {
             0: Sort(lambda pair: game.key(pair[0]["name"])),
@@ -596,6 +650,7 @@ class DucatView(MarketLookup, QWidget):
         table = _table([t("Item"), t("Built"), t("Verdict"),
                         shown(GONE_HEADER)],
                        len(doubles), stretch=2, wrap=True, scroll_x=True)
+        narrow(table, shrink=(0, 2), last=(2,))
         table.setIconSize(thumbs.row_size(table))
         table.verticalHeader().setDefaultSectionSize(thumbs.row_height(table))
         game = dbq.game_names(self.cfg, self.conn)
@@ -656,8 +711,8 @@ class DucatView(MarketLookup, QWidget):
         held = dbq.owned_count(self.conn, row["unique"])
         keeping = held - row["spare"]
         if keeping:
-            fate = t("The {count} its recipe asks for stay on the shelf.",
-                     count=keeping)
+            fate = tn("{n} copy stays for its recipe.",
+                      "{n} copies stay for its recipe.", keeping)
         elif row["built"]:
             fate = t("Nothing is kept back: its set is already built, and a "
                      "built item is not traded. Building another would earn "
@@ -668,16 +723,20 @@ class DucatView(MarketLookup, QWidget):
                      "would mean farming the pieces afresh.")
         else:
             fate = t("Nothing is kept back — this is the whole holding.")
-        spare = t("{count} spare for {ducats} ducats. {fate}",
-                  count=row['spare'], ducats=row['total'], fate=fate)
-        answer = QMessageBox.question(
-            self, t("{name} — gone?", name=name),
-            plain(f"{name}: {held} → {keeping}\n\n{spare}"),
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
-        if answer != QMessageBox.Yes:
+        said = t("The kiosk pays {ducats} ducats. You have {held} now and "
+                 "{after} afterwards. {fate}", ducats=row['total'], held=held,
+                 after=keeping, fate=fate)
+        if not ask(self, t("Mark as gone?"), said,
+                   tn("Mark {n} spare {name} as gone?",
+                      "Mark all {n} spare {name} as gone?", row['spare'],
+                      name=name)):
             return
         dbq.trade_spare(self.conn, row["unique"], row["spare"], "manual")
         self.refresh()
+        self.holdings_changed.emit()
+        self.booked.say(t("Marked as gone: {count} × {name}. You now have "
+                          "{after}.", count=row['spare'], name=name,
+                          after=keeping))
 
     def _traded_built(self, row) -> None:
         """One finished copy went to the kiosk."""
@@ -691,16 +750,18 @@ class DucatView(MarketLookup, QWidget):
             warning = "\n\n" + t("Careful: {names} is built out of this. "
                                  "Selling one may cost you that set.",
                                  names=names)
-        answer = QMessageBox.question(
-            self, t("{name} — one gone?", name=name),
-            plain(f"{name}: {row['count']} → {row['count'] - 1}\n\n"
-                  f"{t('Mastery is kept.')}{warning}"),
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No if consumers else QMessageBox.Yes)
-        if answer != QMessageBox.Yes:
+        said = t("You have {held} now and {after} afterwards. Mastery is "
+                 "kept.", held=row['count'], after=row['count'] - 1)
+        if not ask(self, t("Mark as gone?"), said + warning,
+                   t("Mark 1 built {name} as gone?", name=name),
+                   QMessageBox.No if consumers else QMessageBox.Yes):
             return
         dbq.trade_built(self.conn, row["unique"], 1, "manual")
         self.refresh()
+        self.holdings_changed.emit()
+        self.booked.say(t("Marked as gone: {count} × {name}. You now have "
+                          "{after}.", count=1, name=name,
+                          after=row['count'] - 1))
 
     def _gave_away(self, entry) -> None:
         """One whole set left the shelf without being built."""
@@ -716,16 +777,15 @@ class DucatView(MarketLookup, QWidget):
         listing = "\n".join(
             f"  {game(name)}: {now} → {after}" for _kind, _unique, name, now, after
             in pieces)
-        answer = QMessageBox.question(
-            self, t("{name} — gone?", name=title),
-            plain(t("These come off the shelf:\n\n{listing}\n\nMastery is "
-                    "kept — the points were banked at rank 30.",
-                    listing=listing)),
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
-        if answer != QMessageBox.Yes:
+        if not ask(self, t("Mark set as gone?"), t(
+                "These come off the shelf:\n\n{listing}\n\nMastery is kept — "
+                "the points were banked at rank 30.", listing=listing),
+                t("Mark 1 {name} set as gone?", name=title)):
             return
         dbq.remove_one_set(self.conn, entry["unique"], 1, "manual")
         self.refresh()
+        self.holdings_changed.emit()
+        self.booked.say(t("Marked as gone: 1 {name} set.", name=title))
 
     # -- the market -------------------------------------------------------
     def _current_price(self, unique_name: str):
@@ -752,6 +812,9 @@ class DucatView(MarketLookup, QWidget):
             text += "   " + t("(bid {price}p)", price=buy)
         cell = QTableWidgetItem(text)
         cell.setForeground(QColor(theme.ACCENT))
+        if buy is not None:
+            cell.setToolTip(t("The first figure is the lowest asking price; "
+                              "\"bid\" is the highest offer of a buyer."))
         return cell
 
     def _platinum_worth(self, unique_name: str) -> int:

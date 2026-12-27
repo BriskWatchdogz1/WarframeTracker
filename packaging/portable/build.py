@@ -5,8 +5,8 @@
 
 Writes OUTDIR/warframe-tracker-portable-x86_64.tar.gz: the release archive as
 it is, plus a folder `runtime/` beside install.sh with its own Python, the
-Python packages and tesseract with English and German data, their versions,
-checksums and license texts. For systems without pacman, such as atomic ones.
+Python packages and tesseract with the data of the eight languages the tool
+reads, their versions, checksums and license texts. For systems without pacman, such as atomic ones.
 
 Every version, address and checksum is in sources.toml, the packages with
 their hashes in requirements.lock. A download that does not match its checksum
@@ -52,6 +52,13 @@ def fail(message: str):
 
 def step(message: str) -> None:
     print(f"== {message}", flush=True)
+
+
+def models(sources: dict) -> str:
+    """The language models the runtime carries, English first: "eng, deu, ..."."""
+    names = [item["name"].removesuffix(".traineddata")
+             for item in sources["tessdata"]["files"]]
+    return ", ".join(names)
 
 
 def sha256(path: Path) -> str:
@@ -305,7 +312,8 @@ def add_licenses(sources: dict, runtime: Path, cache: Path, offline: bool) -> li
                     [keep("tesseract", runtime / "tesseract" / tesseract["license_file"],
                           "LICENSE")], covers=tesseract["covers"]))
     data = sources["tessdata"]
-    rows.append(row("tesseract language data (eng, deu)", data["version"], data["license"],
+    rows.append(row(f"tesseract language data ({models(sources)})", data["version"],
+                    data["license"],
                     ["licenses/tesseract/LICENSE"], "the same Apache-2.0 text"))
 
     for entry in sources["license"]:
@@ -426,15 +434,17 @@ def write_versions(sources: dict, runtime: Path, release: Path, home: Path) -> s
     listed = run([runtime / "bin" / "tesseract", "--list-langs"], env=clean_env(home))
     languages = sorted(listed.stdout.split("\n")[1:])
     languages = [language for language in languages if language]
-    if languages != ["deu", "eng"]:
-        fail(f"tesseract lists the languages {languages}")
+    wanted = sorted(item["name"].removesuffix(".traineddata")
+                    for item in sources["tessdata"]["files"])
+    if languages != wanted:
+        fail(f"tesseract lists the languages {languages}, not {wanted}")
     first = (tesseract.stdout or tesseract.stderr).splitlines()[0]
     if first.split()[-1].lstrip("v") != sources["tesseract"]["version"]:
         fail(f"tesseract calls itself {first!r}")
     leptonica = f"leptonica-{sources['tesseract']['leptonica']}"
     if leptonica not in (tesseract.stdout or tesseract.stderr).split():
         fail(f"tesseract was not built with {leptonica}: see sources.toml")
-    text = (modules + f"{first}\ntessdata {sources['tessdata']['version']} (eng, deu)\n"
+    text = (modules + f"{first}\ntessdata {sources['tessdata']['version']} ({models(sources)})\n"
             f"needs x86_64 and glibc {sources['target']['min_glibc']} or newer\n"
             f"built from {release.name} sha256={sha256(release)}\n")
     (runtime / "VERSIONS.txt").write_text(text)

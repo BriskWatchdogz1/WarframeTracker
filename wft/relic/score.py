@@ -653,8 +653,9 @@ def load_reward(connection, part_unique: str, position: int, raw_text: str,
                                                      language, english)
         shown_item = screen_names.get(item_label, item_label)
         missing = tuple(
-            dbq.display_name(connection, piece["unique_name"], language,
-                             piece["name"]).removeprefix(shown_item).strip(" :")
+            gamelang.part_only(
+                dbq.display_name(connection, piece["unique_name"], language,
+                                 piece["name"]), shown_item, language)
             or piece["name"] for piece, _lacking in short)
 
     return Reward(

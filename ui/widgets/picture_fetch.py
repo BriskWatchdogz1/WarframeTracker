@@ -19,15 +19,16 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QStyle,
+    QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QStyle,
     QVBoxLayout,
 )
 
-from ui import settings_io, theme
+from ui import scheduler, settings_io, theme
+from ui.widgets.wrap_check import WrapCheckBox
 from ui.workers import picture_fetch
 from wft.data import db as dbq
 from wft.data import pictures
-from wft.i18n import N_, dated, join, msg, shown, t
+from wft.i18n import N_, before_capitals, dated, join, msg, shown, t
 from wft.profile import fetch
 
 _HOW = {"auto": N_("automatic"), "import": N_("after an import"),
@@ -56,7 +57,7 @@ class PictureFetch(QFrame):
         layout.setContentsMargins(*theme.card_margins())
         layout.setSpacing(theme.px(0.5))
 
-        heading = QLabel(t("Item pictures"))
+        heading = QLabel(before_capitals(t("Item pictures")))
         heading.setObjectName("SectionHeader")
         layout.addWidget(heading)
 
@@ -66,7 +67,7 @@ class PictureFetch(QFrame):
         layout.addWidget(self.note)
 
         row = QHBoxLayout()
-        self.auto_box = QCheckBox(t("Fetch missing pictures by themselves"))
+        self.auto_box = WrapCheckBox(t("Fetch missing pictures by themselves"))
         self.auto_box.setChecked(bool(self.cfg.get("pictures.auto_fetch", True)))
         self.auto_box.toggled.connect(self._set_auto)
         row.addWidget(self.auto_box)
@@ -141,8 +142,9 @@ class PictureFetch(QFrame):
             when = fetch.next_due(self.conn, pictures.JOB) \
                 if last is not None else None
             lines.append(
-                t("Next automatic run: at the next check, if pictures are "
-                  "missing, and after the next import")
+                t("Next automatic run: within {minutes} minutes if pictures "
+                  "are missing, and after the next import",
+                  minutes=scheduler.EVERY_MS // 60_000)
                 if when is None or when <= fetch.utcnow() else
                 t("Next automatic run: after {time}, and after the next import",
                   time=dated(when.astimezone(), time=True)))

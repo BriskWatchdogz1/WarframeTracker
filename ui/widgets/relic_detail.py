@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 
 from ui import theme
 from ui.widgets.dialog_size import fit_dialog
-from ui.widgets.tables import simple_table
+from ui.widgets.tables import narrow, simple_table
 from wft.data import db as dbq
 from wft.i18n import figure, N_, shown, t
 
@@ -109,7 +109,7 @@ def fill(layout, connection, relic_name: str, with_heading: bool = True,
         "SELECT unique_name, vaulted FROM relics WHERE name = ?",
         (relic_name,)).fetchall()
     if not stock:
-        layout.addWidget(QLabel(t("This relic is not in the catalogue.")))
+        layout.addWidget(QLabel(t("This relic is not in the game data.")))
         return
 
     by_refinement = {dbq.refinement_of(row["unique_name"]): row for row in stock}
@@ -168,7 +168,8 @@ def fill(layout, connection, relic_name: str, with_heading: bool = True,
     retained = dbq.retained_counts(connection)
     table = simple_table([t("Reward"), t("Belongs to"), t("Rarity"),
                           t("Chance"), t("Ducats"), t("You")],
-                         len(rows), stretch=0, wrap=True)
+                         len(rows), stretch=0, wrap=True, scroll_x=True)
+    narrow(table, shrink=(0, 1), drop=(4, 1))
     for index, (_order, _name, reward) in enumerate(rows):
         rarity = (reward["rarity"] or "COMMON").upper()
         table.setItem(index, 0, QTableWidgetItem(

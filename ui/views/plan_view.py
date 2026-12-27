@@ -19,7 +19,7 @@ supply is finite, which is what makes it worth doing sooner than the rest.
 """
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QLineEdit,
@@ -29,13 +29,15 @@ from PySide6.QtWidgets import (
 
 from ui import theme
 from ui.widgets import progress_cell, thumbs
+from ui.widgets.booked_line import BookedLine
 from ui.widgets.diamond import Diamond
 from ui.widgets.filter_chips import ALL, FilterChips
 from ui.widgets.section import Section
 from ui.widgets.tables import (
-    Sort, fit_height, order_by, simple_table as _table, sortable,
+    Sort, fit_height, narrow, order_by, simple_table as _table, sortable,
 )
-from ui.widgets.messages import plain
+from ui.widgets.messages import ask, plain
+from ui.views.ducat_view import _action
 from ui.widgets.words import category_word
 
 #: Chip keys for the missing-pieces table. Three views of one list, which is
@@ -51,7 +53,7 @@ MASTERED = "__mastered__"
 WANTED = "__wanted__"
 from wft.data import db as dbq
 from wft.data.survey import set_survey
-from wft.i18n import shown, t, tn
+from wft.i18n import N_, shown, t, tn
 
 #: Sets this close to complete are worth a section of their own. Two missing
 #: pieces is still a project; one is an evening.
@@ -70,6 +72,9 @@ REAL_SET = 2
 
 
 class PlanView(QWidget):
+    #: Something was written to the inventory: the window's status line.
+    holdings_changed = Signal()
+
     def __init__(self, cfg, parent=None):
         super().__init__(parent)
         self.cfg = cfg
@@ -98,6 +103,8 @@ class PlanView(QWidget):
         subtitle.setObjectName("ViewSubtitle")
         subtitle.setWordWrap(True)
         outer.addWidget(subtitle)
+        self.booked = BookedLine()
+        outer.addWidget(self.booked)
 
         self.body = QVBoxLayout()
         self.body.setSpacing(theme.px(1.2))
@@ -244,8 +251,8 @@ class PlanView(QWidget):
         heading = QLabel(t("Mastered — {mastered} of {total} tracked items",
                          mastered=mastered, total=trackable))
         heading.setStyleSheet(theme.section_text(theme.ACCENT))
-        top.addWidget(heading)
-        top.addStretch(1)
+        heading.setWordWrap(True)
+        top.addWidget(heading, 1)
         layout.addLayout(top)
 
         note = QLabel(t(
@@ -326,6 +333,8 @@ class PlanView(QWidget):
                         t("Vault"), t("Relics held")],
                        len(rows), stretch=0, wrap=True,
                        scroll_x=True)
+        # The vault column goes last: the chips above the table choose by it.
+        narrow(table, shrink=(0, 1), drop=(4,))
         table.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         # The set's picture beside the set's name. Not beside the part: a
         # component's own texture is usually a generic blueprint, and forty of
@@ -426,6 +435,8 @@ class PlanView(QWidget):
                     keep = active <= matches
                 table.setRowHidden(row, not keep)
                 shown += keep
+            fit_height(table, max_rows=MISSING_TABLE_ROWS)
+            nothing.setVisible(not shown)
             heading.setText(t("Pieces you still need — {shown} of {count}",
                               shown=shown, count=len(rows))
                             if shown != len(rows)
@@ -440,6 +451,11 @@ class PlanView(QWidget):
                  lambda: (fill(), apply_filter()))
         self._make_clickable(table, owners)
         layout.addWidget(table)
+        nothing = QLabel(t("No piece matches the filter and the buttons above."))
+        nothing.setWordWrap(True)
+        nothing.setStyleSheet(f"color: {theme.TEXT_FAINT};")
+        nothing.setVisible(False)
+        layout.addWidget(nothing)
 
     def _cover_for(self, relic_cover, item_unique, part_name):
         """Held relics dropping the named part of the named set."""
@@ -487,7 +503,7 @@ class PlanView(QWidget):
         layout = self._section(
             tn("Ready to build — {n} complete set(s)",
                "Ready to build — {n} complete set(s)", len(ready)),
-            t("Every piece held, nothing built, and the mastery still owed. "
+            t("Every piece held and the mastery still owed. "
               "Building these is the shortest way to move the number at the top "
               "of the page."),
             theme.GOOD)
@@ -495,7 +511,8 @@ class PlanView(QWidget):
         # moment the build starts; the import cannot see the result until it
         # is finished, levelled and photographed, which is days away.
         table = _table([t("Set"), t("Category"), t("Pieces"), t("Built it?")],
-                       len(ready))
+                       len(ready), scroll_x=True)
+        narrow(table, shrink=(0,), drop=(1,))
         game = dbq.game_names(self.cfg, self.conn)
         columns = {
             0: Sort(lambda entry: game.key(entry["name"])),
@@ -511,8 +528,7 @@ class PlanView(QWidget):
                               QTableWidgetItem(
                     shown(category_word(entry["category"] or "—"))))
                 table.setItem(index, 2, QTableWidgetItem(f"{entry['total']}"))
-                made = QTableWidgetItem(t("Built it"))
-                made.setForeground(QColor(theme.ACCENT))
+                made = _action(N_("Built it"))
                 made.setToolTip(t("Take the pieces off the shelf and put a copy "
                                   "in the arsenal."))
                 table.setItem(index, 3, made)
@@ -523,6 +539,8 @@ class PlanView(QWidget):
             if column == 3:
                 self._built_it(ready[row])
                 return
+            from ui.widgets.item_detail import ItemDetail
+
             dialog = ItemDetail(self.conn, ready[row]["unique"],
                                 ready[row]["name"], self, names=game)
             dialog.exec()
@@ -554,15 +572,16 @@ class PlanView(QWidget):
         listing = "\n".join(
             f"  {game(name)}: {now} → {after}" for _kind, _unique, name, now, after
             in pieces)
-        answer = QMessageBox.question(
-            self, t("{name} — built it?", name=title),
-            plain(t("The foundry takes these:\n\n{listing}\n\n"
-                    "{name} goes into the arsenal. Mastery comes later — a "
-                    "fresh build is rank 0 and the profile import notices when it "
-                    "reaches 30.", listing=listing, name=title)),
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
-        if answer != QMessageBox.Yes:
+        if not ask(self, t("Mark as built?"), t(
+                "The foundry takes these:\n\n{listing}\n\n{name} goes into the "
+                "arsenal. Mastery comes later — a fresh build is rank 0 and the "
+                "profile import notices when it reaches 30.",
+                listing=listing, name=title),
+                t("Mark 1 {name} as built?", name=title)):
             return
         dbq.build_one_set(self.conn, entry["unique"], 1, "manual")
         self.refresh()
+        self.holdings_changed.emit()
+        self.booked.say(t("Marked as built: 1 {name}. The parts it took came "
+                          "off your inventory.", name=title))
 

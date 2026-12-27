@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from wft import gamelang, logfile
+from wft.ages import calendar_days
 
 
 def connect(db_path: Path) -> sqlite3.Connection:
@@ -182,6 +183,9 @@ class GameNames:
         self.active = bool(self._shown)
         self._typed = {self._key(shown): english
                        for english, shown in self._shown.items()} if self.active else {}
+        #: The relics as the database spells them: a code is not always capitals.
+        self._relics = {name.casefold(): name for (name,) in connection.execute(
+            "SELECT name FROM relics")} if self.active else {}
 
     def __call__(self, english):
         """A part, item or relic (with or without its refinement) as the game
@@ -198,7 +202,8 @@ class GameNames:
         level = match["level"]
         if not level:
             shape = shape.replace(" [{refinement}]", "")
-        return shape.format(era=match["era"], code=match["code"],
+        return shape.format(era=gamelang.era_shown(match["era"], self.language),
+                            code=match["code"],
                             refinement=self.refinement(level or ""))
 
     def unique(self, unique_name: str, english: str) -> str:
@@ -217,7 +222,8 @@ class GameNames:
     def short(self, part: str, item: str) -> str:
         """A part's name without its item's: "Systems" (English names in)."""
         whole, prefix = self(part), self(item or "")
-        rest = whole.removeprefix(prefix).strip(" :" if self.active else None)
+        rest = (gamelang.part_only(whole, prefix, self.language) if self.active
+                else whole.removeprefix(prefix).strip())
         return rest or whole
 
     def key(self, english: str) -> str:
@@ -226,7 +232,7 @@ class GameNames:
 
     def search(self, *english) -> list[str]:
         """Everything a search box matches these against: the English name, the
-        game's, and the game's without its dots."""
+        game's, and the game's without its dots and accents."""
         found: list[str] = []
         for name in english:
             shown = self(name)
@@ -237,13 +243,19 @@ class GameNames:
         return found
 
     def _key(self, text: str) -> str:
-        return " ".join(gamelang.fold(text, self.language)
-                        .casefold().replace(":", " ").split())
+        key = gamelang.fold(text, self.language).casefold()
+        if gamelang.of(self.language).base_letters:
+            # Dashes and brackets too; those of a refinement and the places of
+            # a relic's shape stay.
+            key = re.sub(r"[^\w\[\]{}]+", " ", key)
+        else:
+            key = key.replace(":", " ")
+        return " ".join(key.split())
 
     def english(self, text: str) -> str:
         """What a typed text means in the database's names: a name of the game's
         language becomes the English one, anything else comes back unchanged.
-        Case, the colon and the dots on letters do not matter."""
+        Case, the colon, accents and the dots on letters do not matter."""
         if not self.active or not text:
             return text
         key = self._key(text)
@@ -259,6 +271,7 @@ class GameNames:
         if not match:
             return text
         english = f"{match['era'].title()} {match['code'].upper()} Relic"
+        english = self._relics.get(english.casefold(), english)
         level = match["level"]
         if not level:
             return english
@@ -1348,20 +1361,59 @@ def set_item_count(connection: sqlite3.Connection, item_unique: str, count: int,
     connection.commit()
 
 
-def clear_source(connection: sqlite3.Connection, source: str) -> tuple[int, int]:
-    """Drop everything that came from one source. Returns (parts, items) removed."""
-    parts = connection.execute(
-        "DELETE FROM owned_parts WHERE source = ?", (source,)).rowcount
+def holdings_of(parts, items, relics) -> dict:
+    """What rows of holdings come to. The one counting of pieces and kinds.
+
+    "parts", "items" and "relics" are (kinds, pieces): how many different
+    things are held, and how many of them altogether. A row at 0 is not held;
+    for an item it can still carry mastery, counted in "mastered" (every item
+    marked) and "mastery_only" (marked, none held).
+    """
+    def tally(rows):
+        held = [row["count"] for row in rows if (row["count"] or 0) > 0]
+        return len(held), sum(held)
+
+    items = list(items)
+    return {"parts": tally(parts), "items": tally(items), "relics": tally(relics),
+            "mastered": sum(1 for row in items if row["mastered"]),
+            "mastery_only": sum(1 for row in items
+                                if row["mastered"] and (row["count"] or 0) <= 0)}
+
+
+def holdings_counts(connection: sqlite3.Connection,
+                    source: str | None = None) -> dict:
+    """`holdings_of` what is recorded, from one source or from all of them."""
+    where, values = ("", ()) if source is None else (" WHERE source = ?", (source,))
+    return holdings_of(
+        connection.execute("SELECT count FROM owned_parts" + where, values),
+        connection.execute("SELECT count, mastered FROM owned_items" + where, values),
+        connection.execute("SELECT count FROM owned_relics" + where, values))
+
+
+def holding_sources(connection: sqlite3.Connection) -> list[str]:
+    """Every source a row of holdings carries, in order."""
+    return [row[0] for row in connection.execute(
+        "SELECT source FROM owned_parts UNION SELECT source FROM owned_items "
+        "UNION SELECT source FROM owned_relics ORDER BY source")]
+
+
+def clear_source(connection: sqlite3.Connection, source: str) -> dict:
+    """Drop everything that came from one source: parts, built items and relics.
+
+    Returns what went, as `holdings_counts` counted it just before, so a
+    question asked with that count and this write cannot differ.
+    """
+    removed = holdings_counts(connection, source)
+    connection.execute("DELETE FROM owned_parts WHERE source = ?", (source,))
     # Mastery survives clearing an import: it is a fact about the account, not
     # about what a recording happened to show.
-    items = connection.execute(
-        "DELETE FROM owned_items WHERE source = ? AND mastered = 0",
-        (source,)).rowcount
+    connection.execute(
+        "DELETE FROM owned_items WHERE source = ? AND mastered = 0", (source,))
     connection.execute(
         "UPDATE owned_items SET count = 0 WHERE source = ?", (source,))
     connection.execute("DELETE FROM owned_relics WHERE source = ?", (source,))
     connection.commit()
-    return parts, items
+    return removed
 
 
 #: What the player put in, as opposed to what the game data and the markets
@@ -1379,13 +1431,21 @@ def delete_holdings(connection: sqlite3.Connection) -> dict[str, int]:
     Unlike `clear_source`, mastery goes too: this is the way back to an empty
     account, and a latch that survives it would be the one thing left behind.
     The scan revision goes with the scans it described, or an empty inventory
-    is reported as recorded by an old reader. Kept: the game data, the prices,
+    is reported as recorded by an old reader; the time and the copy's age of the
+    mastery import go too, and what the profile's requests reported. Kept: the game data, the prices,
     the riven history, the pictures (they show a thing, not who owns it) and
     the measured tile grid, which belongs to the screen.
     """
+    from wft.profile import fetch          # it imports this module
+
     removed = {table: connection.execute(f"DELETE FROM {table}").rowcount
                for table in HOLDINGS_TABLES}
-    connection.execute("DELETE FROM meta WHERE key = 'scan_revision'")
+    # What was remembered about the scans and the profile goes with what they
+    # wrote, or an empty account says its mastery was imported today.
+    connection.execute("DELETE FROM meta WHERE key IN "
+                       "('scan_revision', 'mastery_imported_at', ?)",
+                       (fetch.SNAPSHOT_KEY,))
+    fetch.forget_results(connection)
     connection.commit()
     return removed
 
@@ -1501,13 +1561,9 @@ def note_mastery_import(connection: sqlite3.Connection) -> None:
 
 
 def days_since(connection: sqlite3.Connection, stamp: str | None) -> int | None:
-    """Whole days from a stored UTC time (`datetime('now')`) to now, None without one."""
-    if not stamp:
-        return None
-    row = connection.execute(
-        "SELECT CAST(julianday('now') - julianday(?) AS INTEGER) AS days",
-        (stamp,)).fetchone()
-    return int(row["days"]) if row and row["days"] is not None else None
+    """Calendar days from a stored UTC time (`datetime('now')`) to today,
+    None without one (`i18n.calendar_days`)."""
+    return calendar_days(stamp) if stamp else None
 
 
 def vault_data_age(connection: sqlite3.Connection) -> int | None:
@@ -2383,25 +2439,13 @@ def import_rows(connection: sqlite3.Connection, import_id: int) -> list[sqlite3.
         (import_id,)).fetchall()
 
 
-def undo_import(connection: sqlite3.Connection, import_id: int) -> int:
-    """Put back what an import replaced, and say how many rows moved.
-
-    Only where the current value is still what the import wrote. Anything
-    changed since - by hand, by a relic pick, by a later import - is left
-    alone: undoing an import should not quietly undo the work that came after
-    it. That is also why this does not delete the journal entry; it marks it
-    undone, so the history stays readable.
-    """
-    already = connection.execute(
-        "SELECT undone_at FROM imports WHERE id = ?", (import_id,)).fetchone()
-    if already is None or already["undone_at"]:
-        # Taking one back twice is not a second undo, it is a chance to undo
-        # somebody else's work. Counts are protected by the value check below;
-        # mastery is not, and clearing a flag the user has since set by hand is
-        # exactly the kind of quiet damage this whole journal exists to stop.
-        return 0
-
-    restored = 0
+def _undo_plan(connection: sqlite3.Connection, import_id: int,
+               left: dict) -> list[tuple]:
+    """What taking an import back writes, as (kind, unique_name, before,
+    source), and in `left` what it leaves alone. Writes nothing."""
+    left.update(changed=0, already=0, mastery=0)
+    steps: list[tuple] = []
+    planned: dict = {}     # what an earlier step of the same plan will write
     for row in connection.execute(
             "SELECT kind, unique_name, before, after, before_source "
             "FROM observations WHERE import_id = ?", (import_id,)).fetchall():
@@ -2427,29 +2471,81 @@ def undo_import(connection: sqlite3.Connection, import_id: int) -> int:
                 "AND o.import_id <> ? AND o.after = 1 AND i.undone_at IS NULL "
                 "LIMIT 1", (unique_name, import_id)).fetchone()
             if elsewhere:
-                continue
-            connection.execute(
-                "UPDATE owned_items SET mastered = 0 WHERE item_unique = ?",
-                (unique_name,))
-            restored += 1
+                left["mastery"] += 1
+            elif (("mastery", unique_name) in planned
+                    or not is_mastered(connection, unique_name)):
+                left["already"] += 1
+            else:
+                planned["mastery", unique_name] = 0
+                steps.append((kind, unique_name, 0, None))
             continue
-        current = (relic_count(connection, unique_name) if kind == "relic"
+        key = ("relic" if kind == "relic" else "held", unique_name)
+        current = (planned[key] if key in planned
+                   else relic_count(connection, unique_name) if kind == "relic"
                    else owned_count(connection, unique_name) if kind == "part"
                    else item_built(connection, unique_name))
         if current != after:
+            left["already" if current == (before or 0) else "changed"] += 1
             continue
         # Back to the source it carried before, not to "undo". The source is
         # bookkeeping the next import depends on.
-        source = row["before_source"] or "manual"
-        if kind == "relic":
-            set_relic_count(connection, unique_name, before or 0, source)
+        planned[key] = before or 0
+        steps.append((kind, unique_name, before or 0,
+                      row["before_source"] or "manual"))
+    return steps
+
+
+def _taken_back(connection: sqlite3.Connection, import_id: int) -> bool:
+    row = connection.execute(
+        "SELECT undone_at FROM imports WHERE id = ?", (import_id,)).fetchone()
+    return row is None or bool(row["undone_at"])
+
+
+def undo_preview(connection: sqlite3.Connection, import_id: int,
+                 left: dict) -> int:
+    """What `undo_import` would return and put in `left`, without writing."""
+    left.update(changed=0, already=0, mastery=0)
+    if _taken_back(connection, import_id):
+        return 0
+    return len(_undo_plan(connection, import_id, left))
+
+
+def undo_import(connection: sqlite3.Connection, import_id: int,
+                left: dict | None = None) -> int:
+    """Put back what an import replaced, and say how many rows moved.
+
+    Only where the current value is still what the import wrote. Anything
+    changed since - by hand, by a relic pick, by a later import - is left
+    alone: undoing an import should not quietly undo the work that came after
+    it. That is also why this does not delete the journal entry; it marks it
+    undone, so the history stays readable.
+
+    `left`, when given, is filled with the changes that did not go back, by
+    reason: "changed" (altered since), "already" (stands as before the import)
+    and "mastery" (another import recorded the mark too).
+    """
+    if _taken_back(connection, import_id):
+        # Taking one back twice is not a second undo, it is a chance to undo
+        # somebody else's work. Counts are protected by the value check in the
+        # plan; mastery is not, and clearing a flag the user has since set by
+        # hand is exactly the kind of quiet damage this whole journal exists to
+        # stop.
+        return 0
+
+    steps = _undo_plan(connection, import_id, {} if left is None else left)
+    for kind, unique_name, before, source in steps:
+        if kind == "mastery":
+            connection.execute(
+                "UPDATE owned_items SET mastered = 0 WHERE item_unique = ?",
+                (unique_name,))
+        elif kind == "relic":
+            set_relic_count(connection, unique_name, before, source)
         elif kind == "part":
-            set_part_count(connection, unique_name, before or 0, source)
+            set_part_count(connection, unique_name, before, source)
         else:
-            set_item_count(connection, unique_name, before or 0, source)
-        restored += 1
+            set_item_count(connection, unique_name, before, source)
     connection.execute(
         "UPDATE imports SET undone_at = datetime('now') WHERE id = ?", (import_id,))
     connection.commit()
-    return restored
+    return len(steps)
 

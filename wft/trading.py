@@ -24,6 +24,7 @@ from typing import NamedTuple
 
 from wft.data import db as dbq
 from wft.data.survey import set_survey
+from wft.ages import age_phrase, calendar_days
 from wft.i18n import N_, dated, join, msg, msgn
 from wft.market import client as market
 
@@ -457,14 +458,13 @@ def _stamp(stamp: str | None) -> dt.datetime | None:
     return when if when.tzinfo else when.replace(tzinfo=dt.timezone.utc)
 
 
-def age_words(stamp: str | None, now: dt.datetime | None = None) -> str:
-    """"today", "1 d ago", "3 d ago" for a stored UTC time; "" without one."""
-    when = _stamp(stamp)
-    if when is None:
+def age_words(stamp: str | None, now: dt.datetime | None = None,
+              tz: dt.tzinfo | None = None) -> str:
+    """"today", "yesterday", "3 d ago" for a stored UTC time; "" without one."""
+    days = calendar_days(_stamp(stamp), now, tz)
+    if days is None:
         return ""
-    now = now or dt.datetime.now(dt.timezone.utc)
-    days = max(0, (now - when).days)
-    return msg("today") if days == 0 else msg("{days} d ago", days=days)
+    return age_phrase(days) if days < 2 else msg("{days} d ago", days=days)
 
 
 def need_text(row: Row, texts: dict | None = None) -> str:
@@ -494,7 +494,7 @@ def to_csv(rows: list[Row], kind: str) -> str:
     writer = csv.writer(out, lineterminator="\n")
     writer.writerow(CSV_COLUMNS + (["needs"] if kind == "want" else []))
     for r in rows:
-        when = _stamp(r.price_at)
+        when = _local_date(r.price_at)
         line = [kind, CATEGORIES[r.category], r.item, r.part, r.count,
                 "" if r.ducats is None else r.ducats,
                 "" if r.sell_min is None else r.sell_min,
@@ -581,7 +581,7 @@ td.num, th.num {{ text-align: right; white-space: nowrap; }}
                 if r.sell_min is None:
                     plat = "&mdash;"
                 else:
-                    age = age_words(r.price_at, now)
+                    age = age_words(r.price_at, now, tz)
                     plat = f"{r.sell_min}p" + (
                         f' <span class="note">{esc(age)}</span>' if age else "")
                 cells.append(f'<td class="num">{plat}</td>')

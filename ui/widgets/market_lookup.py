@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QLabel, QPushButton, QSizePolicy, QWidget
 
 from ui import theme
 from ui.widgets.filter_chips import Flow
+from wft import logfile, net
 from wft.i18n import error_text, join, msg, shown, t, tn
 
 
@@ -200,8 +201,9 @@ class MarketLookup:
         plan = self._lookup_plan(uniques, max_age)
         pending = plan.pending
         button = QPushButton(
-            t("Look up platinum prices ({count})", count=len(pending)) if pending
-            else t("Platinum prices are current"))
+            t("Platinum prices are current")
+            if not pending and market.CURRENT in plan.states.values()
+            else t("Look up platinum prices ({count})", count=len(pending)))
         button.setEnabled(bool(pending))
         if pending:
             older = self._older_count(plan, max_age)
@@ -340,8 +342,8 @@ class MarketLookup:
             import traceback
 
             traceback.print_exc()
-            failure = t("The lookup failed: {kind}: {error}",
-                        kind=type(exc).__name__, error=error_text(exc))
+            logfile.exception("prices: the lookup failed")
+            failure = t("The lookup failed: {error}", error=net.reason(exc))
         # Whatever was fetched before a failure is already stored, so the page
         # is rebuilt either way and the message survives it.
         self.refresh()

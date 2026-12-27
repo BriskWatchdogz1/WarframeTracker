@@ -49,7 +49,7 @@ from pathlib import Path
 
 from wft import net
 from wft.data import db as dbq
-from wft.i18n import error_text, msg
+from wft.i18n import msg
 #: Imported rather than copied. The string identifies this tool to the same
 #: publisher; a second copy is a second truth waiting to drift.
 from wft.world.fissures import USER_AGENT
@@ -194,8 +194,7 @@ def fetch(cfg) -> tuple[str, list[dict]]:
                              code=exc.code)) from exc
     except (urllib.error.URLError, TimeoutError, OSError,
             http.client.HTTPException) as exc:
-        raise RivenError(msg("could not reach {host}: {error}",
-                             host=request.host, error=error_text(exc))) from exc
+        raise RivenError(net.reason(exc, request.host)) from exc
     week = _week_from_last_modified(last_modified) or _current_week()
     return week, _parse(_decode(body))
 

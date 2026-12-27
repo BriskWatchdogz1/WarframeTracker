@@ -19,6 +19,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import datetime, timezone
 
+from wft import net
 from wft.i18n import N_, fill, read_back
 from wft.profile import fetch as log
 
@@ -40,7 +41,8 @@ _DONE = N_("{head}, vault status refreshed")
 def recall(detail: str) -> str:
     """A stored detail with its `Text`, for the interface; a failure's own
     words stay as they are."""
-    return read_back(detail, (_DONE, _ONE, _MANY, _UPDATED, _UNCHANGED, BEGUN))
+    return read_back(detail, (_DONE, _ONE, _MANY, _UPDATED, _UNCHANGED, BEGUN,
+                              net.NO_CONNECTION, net.NO_SERVER, net.UNEXPECTED))
 
 
 def enabled(cfg) -> bool:

@@ -90,6 +90,9 @@ RESCUE_LEAD = 8.0
 #: an "I" stays the job of `ocr_key`, where the substitution is weighed against
 #: a named alternative instead of asserted.
 _NOISE = re.compile(r"[^A-Za-z0-9| ]+")
+#: The same for a language compared on its base letters: every letter and digit
+#: of any script stays, the accents are gone before this.
+_NOISE_ANY_SCRIPT = re.compile(r"(?:[^\w| ]|_)+")
 _SPACES = re.compile(r"\s+")
 
 #: A bar at either end of a reading, dropped again. There it is not a letter,
@@ -155,7 +158,9 @@ def normalise(text: str, language: str = gamelang.DEFAULT,
     on the names it is compared with alike (`screen_key`). `rank` False keeps a
     trailing number: a name of the game has no rank to lose.
     """
-    cleaned = _NOISE.sub(" ", gamelang.fold(text, language))
+    noise = (_NOISE_ANY_SCRIPT if gamelang.of(language).base_letters
+             else _NOISE)
+    cleaned = noise.sub(" ", gamelang.fold(text, language))
     tidied = _EDGE_BAR.sub("", _SPACES.sub(" ", cleaned).strip())
     without_refinement = _REFINEMENT_SUFFIXES[
         gamelang.of(language).code].sub("", tidied).strip()
@@ -211,7 +216,7 @@ def _is_only_qualifiers(text: str, language: str = gamelang.DEFAULT) -> bool:
     which the rescue pass would happily align inside any blueprint on the list.
     """
     words = text.lower().split()
-    fillers = gamelang.of(language).fillers
+    fillers = gamelang.of(language).compared_fillers
     return bool(words) and all(w in fillers or w.isdigit() for w in words)
 
 
@@ -373,10 +378,46 @@ def match(text: str, candidates: list[Candidate],
             results = [(closest[0], results[0][1], 0)] + [
                 r for r in results if r[0] != closest[0]]
 
+    # "A Bronco Prime Blueprint", with a stray letter from the card's picture
+    # in front, is nearer to "Akbronco Prime Blueprint" than to the name it
+    # holds word for word. The name that stands there as whole words wins, with
+    # its own, lower score.
+    twin = _whole_word_twin(cleaned, results)
+    if twin is not None:
+        results = [results[twin]] + results[:twin] + results[twin + 1:]
+
     best_key, best_score, _ = results[0]
     best = lookup[best_key]
     return Match(best.part_unique, best.name, best_score, text,
                  [(lookup[key].name, score) for key, score, _ in results[1:4]])
+
+
+def _whole_word_twin(cleaned: str, results: list) -> int | None:
+    """Where in `results` a name stands that the reading holds as whole words,
+    while the best one differs from it by one word that only ends with the
+    reading's ("akbronco" for "bronco", "sarofang" for "fang"); None otherwise.
+
+    Nine pairs of prime names are like that. The longer name stays when the
+    reading has its word, or has it split in two ("Ak bronco").
+    """
+    read = _FOLD(cleaned).split()
+    best = _FOLD(results[0][0]).split()
+    for index, (key, _score, _) in enumerate(results[1:], start=1):
+        words = _FOLD(key).split()
+        if len(words) != len(best):
+            continue
+        differs = [at for at, (one, other) in enumerate(zip(best, words))
+                   if one != other]
+        if len(differs) != 1:
+            continue
+        longer, shorter = best[differs[0]], words[differs[0]]
+        if not longer.endswith(shorter) or shorter not in read or longer in read:
+            continue
+        before = "".join(read[:read.index(shorter)])
+        if before.endswith(longer[:-len(shorter)]):
+            continue
+        return index
+    return None
 
 
 def match_all(readings: list[str], candidates: list[Candidate],

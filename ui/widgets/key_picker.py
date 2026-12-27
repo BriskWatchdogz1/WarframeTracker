@@ -18,9 +18,13 @@ from __future__ import annotations
 import time
 
 from PySide6.QtCore import QTimer, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
+from PySide6.QtWidgets import (
+    QLabel, QVBoxLayout, QWidget,
+)
 
 from ui import settings_io, theme
+from ui.widgets.stack_row import StackRow
+from ui.widgets.wrap_button import WrapButton
 from ui.workers.hotkey import KeyCaptureWorker
 from wft.capture import keys
 from wft.i18n import t
@@ -54,20 +58,29 @@ class KeyPicker(QWidget):
         self.mode: str | None = None
         self._settled_at = 0.0
 
-        row = QHBoxLayout(self)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(theme.px(0.8))
-        self.choose_btn = QPushButton(t("Choose a key…"))
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(theme.px(0.3))
+        row = StackRow(spacing=theme.px(0.8))
+        column.addWidget(row)
+        self.choose_btn = WrapButton(t("Choose a key..."))
         self.choose_btn.setObjectName("Primary")
         self.choose_btn.clicked.connect(self._choose_clicked)
         row.addWidget(self.choose_btn)
-        self.check_btn = QPushButton(t("Test the key"))
+        self.check_btn = WrapButton(t("Test the key"))
         self.check_btn.clicked.connect(self._check_clicked)
         self.check_btn.setVisible(with_check_button)
         row.addWidget(self.check_btn)
         self.message = QLabel("")
         self.message.setWordWrap(True)
-        row.addWidget(self.message, 1)
+        row.addWidget(self.message, 1, least=theme.px(8))
+        #: Said for as long as the saved key is one the game uses.
+        self.caution = QLabel(t(
+            "Warframe probably uses this key itself. A key the game leaves "
+            "alone, such as a function key, is safer."))
+        self.caution.setWordWrap(True)
+        self.caution.setStyleSheet(f"color: {theme.WARN};")
+        column.addWidget(self.caution)
         self._sync_buttons()
 
     # -- buttons -----------------------------------------------------------
@@ -88,8 +101,9 @@ class KeyPicker(QWidget):
             self.start_check()
 
     def _sync_buttons(self) -> None:
+        self.caution.setVisible(keys.used_by_game(self._hotkey()))
         self.choose_btn.setText(t("Cancel") if self.mode == "pick"
-                                else t("Choose a key…"))
+                                else t("Choose a key..."))
         self.check_btn.setText(t("Stop testing") if self.mode == "check"
                                else t("Test the key"))
         self.check_btn.setEnabled(self.mode == "check" or (

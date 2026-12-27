@@ -15,17 +15,65 @@ own login.
 """
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
+    QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QStyle, QVBoxLayout,
 )
 
-from ui import file_dialogs, settings_io, theme
+from ui import scheduler, file_dialogs, settings_io, theme
+from ui.widgets.filter_chips import FieldRow
+from ui.widgets.wrap_button import WrapButton
+from ui.widgets.wrap_check import WrapCheckBox
 from ui.workers import profile_fetch
 from wft.data import db as dbq
 from wft.i18n import dated, error_text, shown, t
 from wft.profile import fetch
+
+
+class _Address(QLabel):
+    """The profile's address: one line where there is room, else broken into
+    lines anywhere (it has no spaces). `text` stays the address as it is, and
+    "Copy address" copies that. Marked with the mouse in a card too narrow for
+    it, the copy carries the line breaks; a browser's address bar drops them."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._full = ""
+
+    def setText(self, text: str) -> None:  # noqa: N802 - Qt override
+        self._full = text
+        self._break()
+
+    def text(self) -> str:
+        return self._full
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt override
+        self.ensurePolished()
+        metrics = self.fontMetrics()
+        return QSize(metrics.horizontalAdvance(self._full) + 1,
+                     super().sizeHint().height())
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt override
+        return QSize(0, super().minimumSizeHint().height())
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt override
+        super().resizeEvent(event)
+        self._break()
+
+    def _break(self) -> None:
+        metrics = self.fontMetrics()
+        room = self.contentsRect().width() - 1
+        lines = [""]
+        for letter in self._full:
+            if lines[-1] and metrics.horizontalAdvance(lines[-1] + letter) > room:
+                lines.append(letter)
+            else:
+                lines[-1] += letter
+        broken = "\n".join(lines)
+        if broken != super().text():
+            super().setText(broken)
+            self.updateGeometry()
 
 
 class ProfileImport(QFrame):
@@ -62,29 +110,34 @@ class ProfileImport(QFrame):
         what = QLabel(t("Marks everything this account has ever levelled to its "
                         "rank cap, including items levelled and sold long ago. "
                         "A scan cannot see those — nothing about them is on "
-                        "screen. Once your account id is in, the tool fetches "
-                        "your profile by itself, once a day."))
+                        "screen. With your account id in and the switch below on, "
+                        "the tool fetches your profile by itself, once a day."))
         what.setWordWrap(True)
         what.setStyleSheet(f"color: {theme.TEXT_DIM};")
         layout.addWidget(what)
 
-        row = QHBoxLayout()
         self.account_edit = QLineEdit(
             str(self.cfg.get("profile.account_id", "") or ""))
         self.account_edit.setPlaceholderText(t("Account id — 24 hex characters"))
         self.account_edit.textChanged.connect(self._update_profile_url)
         self.account_edit.editingFinished.connect(self._save_account_id)
-        copy_btn = QPushButton(t("Copy address"))
+        copy_btn = WrapButton(t("Copy address"))
         copy_btn.clicked.connect(self._copy_profile_url)
-        load_btn = QPushButton(t("Load saved profile..."))
+        load_btn = WrapButton(t("Load saved profile..."))
         load_btn.clicked.connect(self._load_mastery)
-        row.addWidget(self.account_edit, 3)
-        row.addWidget(copy_btn, 1)
-        row.addWidget(load_btn, 1)
-        layout.addLayout(row)
+        layout.addWidget(FieldRow(self.account_edit, copy_btn, load_btn,
+                                  least=theme.px(16), shares=(3, 1, 1)))
+        # What a button has to say, directly under the buttons: at the end of
+        # the card it stood below the instructions and, in a window 900 pixels
+        # high, below the edge of the window, so the press seemed to do nothing.
+        self.profile_notice = QLabel()
+        self.profile_notice.setWordWrap(True)
+        self.profile_notice.setStyleSheet(f"color: {theme.WARN};")
+        self.profile_notice.hide()
+        layout.addWidget(self.profile_notice)
 
         auto_row = QHBoxLayout()
-        self.auto_box = QCheckBox(t("Fetch my profile once a day"))
+        self.auto_box = WrapCheckBox(t("Fetch my profile once a day"))
         self.auto_box.setChecked(bool(self.cfg.get("profile.auto_fetch", True)))
         self.auto_box.toggled.connect(self._set_auto)
         self.reload_btn = QPushButton()
@@ -119,8 +172,7 @@ class ProfileImport(QFrame):
         review_row.addStretch(1)
         layout.addLayout(review_row)
 
-        self.profile_url_label = QLabel("")
-        self.profile_url_label.setWordWrap(True)
+        self.profile_url_label = _Address()
         self.profile_url_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.profile_url_label.setStyleSheet(f"color: {theme.TEXT_DIM}; font-family: monospace;")
         layout.addWidget(self.profile_url_label)
@@ -147,22 +199,32 @@ class ProfileImport(QFrame):
         from wft.profile import mastery as profile_mod
 
         account_id = self.account_edit.text().strip()
+        self._say()
         self.profile_url_label.setText(
             profile_mod.profile_url(account_id) if account_id else "")
 
     def _save_account_id(self) -> bool:
-        """Store the id as soon as it is valid, not only after a file was loaded."""
+        """Store the id as soon as it is valid, not only after a file was loaded.
+        An emptied field removes the stored one; other text leaves it alone."""
         account_id = self.account_edit.text().strip().lower()
-        if not fetch.valid_id(account_id):
+        if account_id and not fetch.valid_id(account_id):
             self.refresh_state()
             return False
         if account_id != str(self.cfg.get("profile.account_id", "") or ""):
             settings_io.set_value("profile", "account_id", account_id)
             self.cfg.override("profile.account_id", account_id)
         self.refresh_state()
-        return True
+        return bool(account_id)
+
+    def _say(self, text: str = "", warn: bool = False) -> None:
+        """What the last action of the card has to say; "" takes it away."""
+        self.profile_notice.setText(text)
+        self.profile_notice.setStyleSheet(
+            f"color: {theme.WARN if warn else theme.TEXT};")
+        self.profile_notice.setVisible(bool(text))
 
     def _set_auto(self, on: bool):
+        self._say()
         settings_io.set_value("profile", "auto_fetch", bool(on))
         self.cfg.override("profile.auto_fetch", bool(on))
         self.refresh_state()
@@ -208,7 +270,8 @@ class ProfileImport(QFrame):
         else:
             when = fetch.next_due(self.conn) if last is not None else None
             lines.append(
-                t("Next automatic fetch: at the next check")
+                t("Next automatic fetch: within {minutes} minutes",
+                  minutes=scheduler.EVERY_MS // 60_000)
                 if when is None or when <= now else
                 t("Next automatic fetch: after {time}", time=self._local(when)))
         self.state_label.setText("\n".join(lines))
@@ -239,6 +302,7 @@ class ProfileImport(QFrame):
     # --- fetching ------------------------------------------------------------
 
     def _reload(self):
+        self._say()
         if not self._save_account_id():
             self.state_label.setText(t("Enter a valid account id first "
                                        "(24 hex characters)."))
@@ -253,6 +317,7 @@ class ProfileImport(QFrame):
     def _review(self):
         from ui.widgets.mastery_import import MasteryImport
 
+        self._say()
         found = self._pending
         if found is None:
             return
@@ -267,17 +332,24 @@ class ProfileImport(QFrame):
     def _copy_profile_url(self):
         text = self.profile_url_label.text()
         if not text:
-            self.profile_feedback.setText(t("Enter your account id first."))
+            self._say(t("Enter your account id first."), warn=True)
+            return
+        if not fetch.valid_id(self.account_edit.text()):
+            # An address with a wrong id in it leads to an error page of the
+            # game's server, which says nothing about the id.
+            self._say(t(
+                "That is not an account id: it has 24 characters, only the "
+                "digits 0 to 9 and the letters a to f."), warn=True)
             return
         QApplication.clipboard().setText(text)
-        self.profile_feedback.setText(
-            t("Address copied. Open it in a browser, save what it shows as a "
-              "file, then load that file here."))
+        self._say(t("Address copied. Open it in a browser, save what it shows "
+                    "as a file, then load that file here."))
 
     def _load_mastery(self):
         from ui.widgets.mastery_import import MasteryImport
         from wft.profile import mastery as profile_mod
 
+        self._say()
         path = file_dialogs.open_file(
             self, t("The profile page you saved"), "",
             t("Profile data (*.json *.txt *.html);;All files (*)"))
@@ -287,7 +359,7 @@ class ProfileImport(QFrame):
         try:
             entries = profile_mod.load(path)
         except ValueError as exc:
-            self.profile_feedback.setText(shown(error_text(exc)))
+            self._say(shown(error_text(exc)), warn=True)
             return
 
         found = profile_mod.resolve(self.conn, entries)
@@ -295,7 +367,7 @@ class ProfileImport(QFrame):
 
         if not found["mastered"]:
             dbq.note_mastery_import(self.conn)
-            self.profile_feedback.setText(t(
+            self._say(t(
                 "{count} item(s) in the profile, nothing new — {already} already "
                 "marked, {short} not yet at their rank cap.", count=len(entries),
                 already=found['already'], short=found['short']))
@@ -307,7 +379,7 @@ class ProfileImport(QFrame):
             dbq.note_mastery_import(self.conn)
             self.imported.emit()
         done, total = dbq.mastered_count(self.conn)
-        self.profile_feedback.setText(t(
+        self._say(t(
             "{done} of {total} tracked items are marked as mastered.",
             done=done, total=total))
         self.refresh_state()

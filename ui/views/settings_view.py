@@ -23,10 +23,18 @@ from PySide6.QtWidgets import (
 
 from ui import settings_io, theme
 from ui.widgets.elided_label import ElidedLabel
+from ui.widgets.filter_chips import FlowRow
 from ui.widgets.key_picker import KeyPicker
 from ui.widgets.messages import plain
-from wft import i18n, uilang
-from wft.i18n import N_, dated, error_text, grouped, join, msg, msgn, shown, t
+from ui.widgets.wide_combo import WideComboBox
+from ui.widgets.wrap_check import WrapCheckBox
+from ui.widgets.tables import widths_held
+from ui.widgets.whole_tabs import WholeTabBar
+from ui.widgets.words import holdings_phrase, mission_word
+from ui.widgets.wrap_button import WrapButton
+from wft import i18n, net, uilang
+from wft.ages import age_phrase, local_time
+from wft.i18n import N_, dated, error_text, grouped, join, msg, shown, t
 from wft.data import build as build_mod, publicexport as pe, status as data_status
 from wft import gamelang
 from wft.data import db as dbq, localnames, reference as reference_mod
@@ -69,7 +77,7 @@ def _run_update(cfg, *, force: bool = False, report=lambda _msg: None) -> dict:
         local_error = exc
         report(msg("{language} NAMES NOT UPDATED: {error}",
                    language=gamelang.CAPITALS.get(language, language.upper()),
-                   error=error_text(exc)))
+                   error=net.reason(exc)))
 
     notes: list[str] = []
     report(msg("Building database..."))
@@ -153,6 +161,7 @@ class UpdateJob(QObject):
         self._row = self._log_begin(kind or ("force" if force else "manual"))
         self._status = None
         self._shown_failure = None
+        self._logged_failure = None
         worker = TaskWorker(self._work, force=force)
         worker.progress.connect(self.progress)
         worker.finished_ok.connect(self._done)
@@ -168,7 +177,8 @@ class UpdateJob(QObject):
             return _run_update(self.cfg, force=force,
                                report=lambda line: report(str(shown(line))))
         except Exception as exc:
-            self._shown_failure = f"{type(exc).__name__}: {shown(error_text(exc))}"
+            self._logged_failure = str(net.reason(exc))
+            self._shown_failure = str(shown(net.reason(exc)))
             self._status = reference_mod.error_status(exc)
             raise
 
@@ -203,7 +213,7 @@ class UpdateJob(QObject):
 
     def _failed(self, message: str) -> None:
         self._worker = None
-        self._log_end(self._status, message)
+        self._log_end(self._status, self._logged_failure or message)
         self.finished.emit(False, self._shown_failure or message)
 
     def wait(self, msec: int = 5000) -> None:
@@ -212,10 +222,34 @@ class UpdateJob(QObject):
             self._worker.wait(msec)
 
 
+class _Breaking(QLabel):
+    """A label that asks for one line, and breaks only where the window has
+    less: a plain wrapping label breaks in a wide window too."""
+
+    def sizeHint(self):
+        hint = super().sizeHint()
+        line = self.fontMetrics().horizontalAdvance(self.text())
+        hint.setWidth(line + theme.px(0.2))
+        hint.setHeight(self.heightForWidth(hint.width()))
+        return hint
+
+
+def _broken(text: str = "") -> QLabel:
+    """A form's label that breaks into lines in a narrow window."""
+    label = _Breaking(text)
+    label.setWordWrap(True)
+    # Without a width of its own a wrapped label asks for more than its
+    # longest word, and the form beside it is pushed out of a narrow window.
+    label.setMinimumWidth(theme.px(5))
+    return label
+
+
 class SettingsView(QWidget):
     def __init__(self, cfg, parent=None, relic_panel=None, update_job=None):
         super().__init__(parent)
         self.cfg = cfg
+        #: The fields `_sized` gave a width, to size them again.
+        self._fields: list = []
         #: Shared with the Setup page (see UpdateJob); a page built alone makes
         #: its own.
         self.update_job = update_job or UpdateJob(cfg, self)
@@ -258,6 +292,7 @@ class SettingsView(QWidget):
 
         self._build_footer = None
         self.tabs = QTabWidget()
+        self.tabs.setTabBar(WholeTabBar())
         outer.addWidget(self.tabs, 1)
 
         # Where the settings live and which build is running, at the bottom in
@@ -274,7 +309,7 @@ class SettingsView(QWidget):
         footer.setStyleSheet(theme.text("micro", theme.TEXT_FAINT))
         self.version_footer = footer
         footer_row.addWidget(footer, 1)
-        self.whatsnew_button = QPushButton(t("What's new"))
+        self.whatsnew_button = WrapButton(t("What's new"))
         self.whatsnew_button.clicked.connect(self._open_whatsnew)
         footer_row.addWidget(self.whatsnew_button)
         outer.addLayout(footer_row)
@@ -339,15 +374,15 @@ class SettingsView(QWidget):
         grid.setVerticalSpacing(theme.px(0.7))
         grid.setColumnStretch(2, 1)
 
-        grid.addWidget(QLabel(t("Theme")), 0, 0)
+        grid.addWidget(_broken(t("Theme")), 0, 0)
         self.theme_box = QComboBox()
         for name in theme.names():
             self.theme_box.addItem(shown(theme.LABELS.get(name, name)), name)
         self.theme_box.setCurrentIndex(self.theme_box.findData(theme.active()))
         self.theme_box.currentTextChanged.connect(self._apply_appearance)
-        grid.addWidget(self._sized(self.theme_box), 0, 1)
+        grid.addWidget(self._sized(self.theme_box), 0, 1, 1, 2)
 
-        grid.addWidget(QLabel(t("Text size")), 1, 0)
+        grid.addWidget(_broken(t("Text size")), 1, 0)
         size_row = QHBoxLayout()
         self.font_slider = QSlider(Qt.Horizontal)
         self.font_slider.setRange(theme.MIN_FONT_PT, theme.MAX_FONT_PT)
@@ -366,10 +401,10 @@ class SettingsView(QWidget):
         # no text, so counting glyph widths gave it fifty pixels.
         span = theme.MAX_FONT_PT - theme.MIN_FONT_PT + 1
         self.font_slider.setMinimumWidth(
-            self.font_slider.fontMetrics().height() * span // 2)
+            self.font_slider.fontMetrics().height() * span // 8)
         self.font_slider.setMaximumWidth(
-            self.font_slider.fontMetrics().height() * span)
-        size_row.addWidget(self.font_slider)
+            self.font_slider.fontMetrics().height() * span // 2)
+        size_row.addWidget(self.font_slider, 100)
         size_row.addSpacing(theme.px(0.7))
         self.font_value = QLabel(t("{size} pt", size=theme.font_size()))
         self.font_value.setMinimumWidth(theme.px(3.1))
@@ -377,19 +412,17 @@ class SettingsView(QWidget):
         size_row.addStretch(1)
         grid.addLayout(size_row, 1, 1)
 
-        grid.addWidget(QLabel(t("Dismissed readings")), 2, 0)
-        dismissed = QHBoxLayout()
-        # The text and the button had no gap: the label takes the slack and
-        # its text ran up to the button at 20pt (audit C7).
-        dismissed.setSpacing(theme.px(1))
-        self.learned_label = QLabel()
-        dismissed.addWidget(self.learned_label, 1)
-        forget = QPushButton(t("Forget all"))
+        grid.addWidget(_broken(t("Dismissed readings")), 2, 0)
+        # The button beside the text, and under it in a narrow window.
+        dismissed = FlowRow(spacing=theme.px(1))
+        self.learned_label = _broken()
+        dismissed.add(self.learned_label)
+        forget = self.forget_btn = WrapButton(t("Forget all"))
         forget.setToolTip(
             t("Ask about these readings again on the next import."))
         forget.clicked.connect(self._forget_learned)
-        dismissed.addWidget(forget)
-        grid.addLayout(dismissed, 2, 1)
+        dismissed.add(forget)
+        grid.addWidget(dismissed, 2, 1, 1, 2)
         self._refresh_learned()
 
         grid.setColumnStretch(1, 1)
@@ -409,10 +442,12 @@ class SettingsView(QWidget):
             # A database that cannot be read is not a reason for Settings to be
             # missing. It is the page somebody would go to in order to rebuild
             # it, so it has to open when everything else has failed.
+            self.forget_btn.setEnabled(False)
             self.learned_label.setText(
                 t("The database could not be read — use Update now below to "
                   "rebuild it."))
             return
+        self.forget_btn.setEnabled(bool(count))
         self.learned_label.setText(
             t("{count} reading(s) dismissed during past imports", count=count)
             if count else t("none yet"))
@@ -443,29 +478,34 @@ class SettingsView(QWidget):
 
         application = QApplication.instance()
         if application is not None:
-            application.setStyleSheet(theme.apply(name, size))
-            application.setFont(theme.base_font(size))
+            with widths_held(application):
+                sheet = theme.apply(name, size)
+                # The font first: paddings given in ems are measured against
+                # the font in force when the stylesheet arrives, and the other
+                # way round they stayed those of the size before.
+                application.setFont(theme.base_font(size))
+                application.setStyleSheet(sheet)
+            # The fields' width is in ems of the text just changed.
+            for field in self._fields:
+                self._sized(field)
 
         # The stylesheet covers everything set through it, but not colours a
         # view chose in Python - a red "need 2 more", a green section heading.
         # Those were read from the old theme when the widget was built, so the
-        # pages have to be rebuilt to pick up the new one.
-        self._refresh_pages()
+        # page has to be rebuilt to pick up the new one. This page only: the
+        # window rebuilds every other one as it shows it, and rebuilding them
+        # here asked the fissure and riven services each time.
+        self._refresh_shown_page()
 
         settings_io.set_value("display", "theme", name)
         settings_io.set_value("display", "font_size", str(size))
 
-    def _refresh_pages(self):
-        """Rebuild every page from the database and the theme as they are now."""
-        window = self.window()
-        for page in getattr(window, "_pages", {}).values():
-            refresh = getattr(page, "refresh", None)
-            if callable(refresh):
-                try:
-                    refresh()
-                except Exception as exc:  # noqa: BLE001
-                    print(f"warning: {type(page).__name__} did not refresh: {exc}",
-                          file=sys.stderr)
+    def _refresh_shown_page(self):
+        """Rebuild the page on display from the database and the theme as they
+        are now."""
+        refresh = getattr(self.window(), "refresh_shown_page", None)
+        if callable(refresh):
+            refresh()
 
     def _data_group(self) -> QGroupBox:
         group = QGroupBox(t("Reference data"))
@@ -482,7 +522,8 @@ class SettingsView(QWidget):
 
         # The switch of the daily run, saved like the ones on the Import
         # page: into the user's config file and into the running configuration.
-        self.auto_box = QCheckBox(t("Update the reference data by itself, once a day"))
+        self.auto_box = WrapCheckBox(
+            t("Update the reference data by itself, once a day"))
         self.auto_box.setChecked(reference_mod.enabled(self.cfg))
         self.auto_box.toggled.connect(self._set_auto_update)
         v.addWidget(self.auto_box)
@@ -498,16 +539,15 @@ class SettingsView(QWidget):
         self.fail_label.setVisible(False)
         v.addWidget(self.fail_label)
 
-        buttons = QHBoxLayout()
-        self.update_btn = QPushButton(t("Update now"))
+        buttons = FlowRow(spacing=theme.px(0.4))
+        self.update_btn = WrapButton(t("Update now"))
         self.update_btn.setObjectName("Primary")
         self.update_btn.clicked.connect(self._start_update)
-        self.force_btn = QPushButton(t("Force re-download"))
+        self.force_btn = WrapButton(t("Force re-download"))
         self.force_btn.clicked.connect(lambda: self._start_update(force=True))
-        buttons.addWidget(self.update_btn)
-        buttons.addWidget(self.force_btn)
-        buttons.addStretch(1)
-        v.addLayout(buttons)
+        buttons.add(self.update_btn)
+        buttons.add(self.force_btn)
+        v.addWidget(buttons)
 
         self.log_view = QPlainTextEdit()
         self.log_view.setReadOnly(True)
@@ -528,20 +568,19 @@ class SettingsView(QWidget):
         """
         group = QGroupBox(t("Interface language"))
         v = QVBoxLayout(group)
-        row = QHBoxLayout()
-        row.addWidget(QLabel(t("The tracker is in")))
-        self.interface_box = QComboBox()
+        row = FlowRow(spacing=theme.px(0.4))
+        row.add(QLabel(t("The tracker is in")))
+        self.interface_box = WideComboBox()
         for code in uilang.SETTINGS:
             # A language is named in itself.
             self.interface_box.addItem(
-                i18n.NAMES[code] if code in i18n.NAMES
-                else t("Automatic (the system's language)"), code)
+                t("Automatic (the system's language)") if code == i18n.AUTO
+                else uilang.listed(code), code)
         self.interface_box.setCurrentIndex(
             self.interface_box.findData(uilang.chosen(self.cfg)))
         self.interface_box.currentIndexChanged.connect(self._save_interface_language)
-        row.addWidget(self._sized(self.interface_box))
-        row.addStretch(1)
-        v.addLayout(row)
+        row.add(self.interface_box)
+        v.addWidget(row)
         note = QLabel(t("This decides the language of the tracker's own window, "
                         "overlay and messages; the names of things in the game "
                         "follow the game language below. It is read when the "
@@ -560,7 +599,7 @@ class SettingsView(QWidget):
         self.restart_label.setWordWrap(True)
         self.restart_label.setStyleSheet(theme.text("small", theme.WARN))
         restart_row.addWidget(self.restart_label, 1)
-        self.restart_btn = QPushButton(t("Restart now"))
+        self.restart_btn = WrapButton(t("Restart now"))
         self.restart_btn.clicked.connect(self._restart_for_language)
         restart_row.addWidget(self.restart_btn)
         v.addLayout(restart_row)
@@ -589,7 +628,7 @@ class SettingsView(QWidget):
             settings_io.save_value(self.cfg, "interface", "language",
                                    self.interface_box.currentData())
         except OSError as exc:
-            QMessageBox.warning(self, t("Could not save"), plain(str(exc)))
+            QMessageBox.warning(self, t("Could not save"), plain(str(shown(net.reason(exc)))))
         self._refresh_interface_language()
 
     def _restart_for_language(self) -> None:
@@ -603,7 +642,8 @@ class SettingsView(QWidget):
         imports = getattr(self.window(), "_pages", {}).get("Import")
         if imports is not None and imports.stack.currentIndex() and not self._confirm(
                 t("Restart the tracker?"),
-                t("What the Import page has read and not yet written is lost."),
+                t("What the Import page has read and not yet written is lost.")
+                + "\n\n" + t("Restart now?"),
                 t("Restart")):
             return
         self._restart()
@@ -617,18 +657,24 @@ class SettingsView(QWidget):
         """The language the game is set to, saved when chosen."""
         group = QGroupBox(t("Game language"))
         v = QVBoxLayout(group)
-        row = QHBoxLayout()
-        row.addWidget(QLabel(t("The game is set to")))
-        self.language_box = QComboBox()
-        for code in gamelang.SETTINGS:
-            self.language_box.addItem(shown(self.LANGUAGE_CHOICES[code]), code)
+        row = FlowRow(spacing=theme.px(0.4))
+        row.add(QLabel(t("The game is set to")))
+        self.language_box = WideComboBox()
         chosen = str(self.cfg.get("game.language", gamelang.AUTO)).strip().lower()
+        codes = list(gamelang.SETTINGS)
+        # One that is not released and set in the configuration is shown too.
+        if chosen in gamelang.LANGUAGES and chosen not in codes:
+            codes.append(chosen)
+        for code in codes:
+            name = shown(self.LANGUAGE_CHOICES[code])
+            if code != gamelang.AUTO and gamelang.of(code).untried:
+                name = t("{language} (not tried on a real game)", language=name)
+            self.language_box.addItem(name, code)
         self.language_box.setCurrentIndex(
             max(0, self.language_box.findData(chosen)))
         self.language_box.currentIndexChanged.connect(self._save_language)
-        row.addWidget(self._sized(self.language_box))
-        row.addStretch(1)
-        v.addLayout(row)
+        row.add(self.language_box)
+        v.addWidget(row)
         note = QLabel(t("This decides how the reward screen is read and how its "
                         "rewards are named, not the language of the tracker's own "
                         "texts. It applies to the next reading. The names of "
@@ -661,7 +707,7 @@ class SettingsView(QWidget):
             settings_io.save_value(self.cfg, "game", "language",
                                    self.language_box.currentData())
         except OSError as exc:
-            QMessageBox.warning(self, t("Could not save"), plain(str(exc)))
+            QMessageBox.warning(self, t("Could not save"), plain(str(shown(net.reason(exc)))))
         self._refresh_language()
 
     def _updates_group(self) -> QGroupBox:
@@ -671,7 +717,7 @@ class SettingsView(QWidget):
 
         group = QGroupBox(t("Program updates"))
         v = QVBoxLayout(group)
-        self.update_check_box = QCheckBox(
+        self.update_check_box = WrapCheckBox(
             t("Look for a new version of the tool by itself, once a day"))
         self.update_check_box.setChecked(updatecheck.enabled(self.cfg))
         self.update_check_box.toggled.connect(self._set_update_check)
@@ -685,7 +731,7 @@ class SettingsView(QWidget):
         note.setStyleSheet(theme.text("small", theme.TEXT_DIM))
         v.addWidget(note)
         row = QHBoxLayout()
-        self.update_check_btn = QPushButton(t("Check for updates"))
+        self.update_check_btn = WrapButton(t("Check for updates"))
         self.update_check_btn.clicked.connect(self._check_for_updates)
         row.addWidget(self.update_check_btn)
         row.addStretch(1)
@@ -746,18 +792,21 @@ class SettingsView(QWidget):
         grid.setColumnStretch(3, 1)
         row = 0
 
-        grid.addWidget(QLabel(t("Game window class")), row, 0)
+        grid.addWidget(_broken(t("Game window name")), row, 0)
         self.window_class_edit = QLineEdit(str(self.cfg.get("game.window_class", "")))
-        grid.addWidget(self._sized(self.window_class_edit), row, 1)
-        detect_btn = QPushButton(t("Detect..."))
+        # Spanning the empty columns too: a narrow window has no room to spare.
+        self.window_class_edit.setCursorPosition(0)    # a narrow field shows the start
+        grid.addWidget(self._sized(self.window_class_edit), row, 1, 1, 3)
+        detect_btn = WrapButton(t("Detect..."))
         detect_btn.clicked.connect(self._detect_window)
-        grid.addWidget(detect_btn, row, 2)
+        row += 1
+        grid.addWidget(detect_btn, row, 1, 1, 3, Qt.AlignLeft)
         row += 1
 
-        grid.addWidget(QLabel(t("Hotkey")), row, 0)
+        grid.addWidget(_broken(t("Hotkey")), row, 0)
         self.hotkey_edit = QLineEdit(str(self.cfg.get("hotkey.key", "")))
-        self.hotkey_edit.setPlaceholderText(t("evdev key name, e.g. F8"))
-        grid.addWidget(self._sized(self.hotkey_edit), row, 1)
+        self.hotkey_edit.setPlaceholderText(t("Key name, e.g. F8"))
+        grid.addWidget(self._sized(self.hotkey_edit), row, 1, 1, 3)
         row += 1
 
         # The same widget as on the Setup page: press the key instead of typing
@@ -765,7 +814,7 @@ class SettingsView(QWidget):
         # follows it rather than the other way round.
         self.key_picker = KeyPicker(self.cfg, with_check_button=False)
         self.key_picker.picked.connect(self.hotkey_edit.setText)
-        grid.addWidget(self.key_picker, row, 1, 1, 3)
+        grid.addWidget(self.key_picker, row, 0, 1, 4)
         row += 1
 
         self.detect_list = QListWidget()
@@ -782,18 +831,18 @@ class SettingsView(QWidget):
         # be measured from here either: only the person in front of the game
         # can say where the row is. The config file has been telling people to
         # run `wf calibrate` since before this existed.
-        calibrate_row = QHBoxLayout()
-        calibrate_row.setSpacing(theme.px(1))
-        calibrate_btn = QPushButton(t("Calibrate reward regions..."))
+        calibrate_row = QVBoxLayout()
+        calibrate_row.setSpacing(theme.px(0.4))
+        calibrate_btn = WrapButton(t("Calibrate reward regions..."))
         calibrate_btn.clicked.connect(self._calibrate_regions)
-        calibrate_row.addWidget(calibrate_btn)
+        calibrate_row.addWidget(calibrate_btn, 0, Qt.AlignLeft)
         calibrate_note = QLabel(
             t("One dragged box on a screenshot of a reward screen, and the "
               "Rewards page knows where to look — with a test that reads the "
               "names back before you trust it."))
         calibrate_note.setWordWrap(True)
         calibrate_note.setStyleSheet(f"color: {theme.TEXT_DIM};")
-        calibrate_row.addWidget(calibrate_note, 1)
+        calibrate_row.addWidget(calibrate_note)
         # Across all four columns, the last of which takes the slack: the note
         # was wrapped at 350px with the right half of the card empty.
         grid.addLayout(calibrate_row, row, 0, 1, 4)
@@ -801,15 +850,25 @@ class SettingsView(QWidget):
 
         # Which values the reward row is read with: nothing else shows that an
         # older calibration in config.toml overrides the measured ones.
+        self.measured_btn = WrapButton(t("Use the measured values"))
+        self.measured_btn.setToolTip(t(
+            "Remove your own reward-row values from config.toml, so the values "
+            "measured for the program apply again."))
+        self.measured_btn.clicked.connect(self._use_measured_regions)
+        grid.addWidget(self.measured_btn, row, 0, 1, 4, Qt.AlignLeft)
+        row += 1
+
         self.regions_status = QLabel("")
         self.regions_status.setStyleSheet(f"color: {theme.TEXT_DIM};")
+        self.regions_status.setWordWrap(True)
         grid.addWidget(self.regions_status, row, 0, 1, 4)
         row += 1
         self._refresh_regions_status()
 
         # Saved the moment it is clicked and in force at once: it is a switch,
         # not a field that waits for the button below.
-        self.notify_box = QCheckBox(t("Show the recommendation as a desktop notification"))
+        self.notify_box = WrapCheckBox(
+            t("Show the recommendation as a desktop notification"))
         self.notify_box.setChecked(bool(self.cfg.get("notifications.enabled", True)))
         self.notify_box.toggled.connect(self._save_notifications)
         grid.addWidget(self.notify_box, row, 0, 1, 4)
@@ -827,7 +886,7 @@ class SettingsView(QWidget):
         grid.addWidget(self.notify_note, row, 0, 1, 4)
         row += 1
 
-        save_btn = QPushButton(t("Save capture settings"))
+        save_btn = WrapButton(t("Save capture settings"))
         save_btn.setObjectName("Primary")
         save_btn.clicked.connect(self._save_capture_settings)
         grid.addWidget(save_btn, row, 0, 1, 2)
@@ -849,32 +908,34 @@ class SettingsView(QWidget):
         grid.setColumnStretch(3, 1)
         row = 0
 
-        self.keep_box = QCheckBox(t("Keep a picture of every reward screen"))
+        self.keep_box = WrapCheckBox(
+            t("Keep a picture of every reward screen"))
         self.keep_box.setChecked(bool(self.cfg.get("capture.keep_rewards", False)))
         self.keep_box.toggled.connect(self._save_keep)
         grid.addWidget(self.keep_box, row, 0, 1, 4)
         row += 1
 
-        grid.addWidget(QLabel(t("Folder")), row, 0)
+        grid.addWidget(_broken(t("Folder")), row, 0)
         self.keep_dir_edit = QLineEdit(
             str(self.cfg.get("capture.keep_rewards_dir", "") or ""))
         self.keep_dir_edit.setReadOnly(True)
-        grid.addWidget(self._sized(self.keep_dir_edit), row, 1)
+        grid.addWidget(self._sized(self.keep_dir_edit), row, 1, 1, 3)
         row += 1
 
-        buttons = QHBoxLayout()
-        self.keep_choose_btn = QPushButton(t("Choose folder..."))
+        buttons = FlowRow(spacing=theme.px(0.4))
+        self.keep_choose_btn = WrapButton(t("Choose folder..."))
         self.keep_choose_btn.clicked.connect(self._choose_keep_dir)
-        buttons.addWidget(self.keep_choose_btn)
-        self.keep_open_btn = QPushButton(t("Open folder"))
+        buttons.add(self.keep_choose_btn)
+        self.keep_open_btn = WrapButton(t("Open folder"))
         self.keep_open_btn.clicked.connect(self._open_keep_dir)
-        buttons.addWidget(self.keep_open_btn)
-        buttons.addStretch(1)
-        grid.addLayout(buttons, row, 1, 1, 3)
+        buttons.add(self.keep_open_btn)
+        grid.addWidget(buttons, row, 0, 1, 4)
         row += 1
 
-        grid.addWidget(QLabel(t("Move pictures older than")), row, 0)
-        days_row = QHBoxLayout()
+        # The field below its label: side by side they need a wider window.
+        grid.addWidget(_broken(t("Move pictures to the trash after")),
+                       row, 0, 1, 4)
+        row += 1
         self.keep_days_spin = QSpinBox()
         self.keep_days_spin.setRange(0, 3650)
         self.keep_days_spin.setSpecialValueText(t("never"))
@@ -882,10 +943,7 @@ class SettingsView(QWidget):
         self.keep_days_spin.setValue(
             int(self.cfg.get("capture.keep_rewards_days", 30) or 0))
         self.keep_days_spin.valueChanged.connect(self._save_keep_days)
-        days_row.addWidget(self.keep_days_spin)
-        days_row.addWidget(QLabel(t("to the trash")))
-        days_row.addStretch(1)
-        grid.addLayout(days_row, row, 1, 1, 3)
+        grid.addWidget(self.keep_days_spin, row, 0, 1, 4, Qt.AlignLeft)
         row += 1
 
         self.keep_status = QLabel("")
@@ -929,7 +987,7 @@ class SettingsView(QWidget):
         try:
             settings_io.save_value(self.cfg, "capture", key, value)
         except OSError as exc:
-            QMessageBox.warning(self, t("Could not save"), plain(str(exc)))
+            QMessageBox.warning(self, t("Could not save"), plain(str(shown(net.reason(exc)))))
 
     def _choose_keep_dir(self) -> None:
         import os
@@ -952,7 +1010,7 @@ class SettingsView(QWidget):
         try:
             folder.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
-            QMessageBox.warning(self, t("Could not open"), plain(str(exc)))
+            QMessageBox.warning(self, t("Could not open"), plain(str(shown(net.reason(exc)))))
             return
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
@@ -965,8 +1023,10 @@ class SettingsView(QWidget):
         text: the text size is a setting, and a width in pixels stops matching
         its contents the moment that changes.
         """
-        widget.setMinimumWidth(theme.px(12))
+        widget.setMinimumWidth(theme.px(6))
         widget.setMaximumWidth(theme.px(22))
+        if widget not in self._fields:
+            self._fields.append(widget)
         return widget
 
     # -- data status -----------------------------------------------------
@@ -996,11 +1056,8 @@ class SettingsView(QWidget):
             self.status_label.setStyleSheet(f"color: {theme.WARN};")
         else:
             age_days = data.age_days
-            stamp = join(" ", (dated(last_update, time=True), "UTC"))
-            # "1 days ago" reads as a typo and makes the rest of the line look
-            # careless. Zero has its own word: "0 days ago" is today.
-            age = (msg("today") if age_days == 0 else
-                   msgn("{n} day ago", "{n} days ago", age_days))
+            stamp = dated(local_time(last_update), time=True)
+            age = age_phrase(age_days)
             if remind_days and age_days > remind_days:
                 self.status_label.setText(t(
                     "Last updated {stamp} — {age}. That is older than the "
@@ -1033,9 +1090,8 @@ class SettingsView(QWidget):
                 # month, and the ranking leans on it heavily.
                 if data.vault_age is not None:
                     line += "\n" + (
-                        t("Vault status refreshed today.") if data.vault_age == 0
-                        else t("Vault status refreshed {days} days ago.",
-                               days=data.vault_age))
+                        t("Vault status refreshed {age}.",
+                          age=age_phrase(data.vault_age)))
                 self.counts_label.setText(line)
             else:
                 self.counts_label.setText("")
@@ -1133,7 +1189,7 @@ class SettingsView(QWidget):
         try:
             from ui.views.relic_control_view import RelicControlView
         except Exception as exc:  # noqa: BLE001 - one broken view is not fatal
-            layout.addWidget(QLabel(t("unavailable: {error}", error=str(exc))))
+            layout.addWidget(QLabel(t("unavailable: {error}", error=shown(net.reason(exc)))))
             return group
 
         self.relic_control = RelicControlView(
@@ -1150,7 +1206,7 @@ class SettingsView(QWidget):
         self.log_files_note.setStyleSheet(theme.text("small", theme.TEXT_FAINT))
         layout.addWidget(self.log_files_note)
         folder_row = QHBoxLayout()
-        self.log_folder_btn = QPushButton(t("Open folder"))
+        self.log_folder_btn = WrapButton(t("Open folder"))
         self.log_folder_btn.clicked.connect(self._open_log_folder)
         folder_row.addWidget(self.log_folder_btn)
         folder_row.addStretch(1)
@@ -1163,15 +1219,14 @@ class SettingsView(QWidget):
         self.reports_note.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.reports_note.setStyleSheet(theme.text("small", theme.TEXT_FAINT))
         layout.addWidget(self.reports_note)
-        report_row = QHBoxLayout()
-        self.report_btn = QPushButton(t("Create report"))
+        report_row = FlowRow(spacing=theme.px(0.4))
+        self.report_btn = WrapButton(t("Create report"))
         self.report_btn.clicked.connect(self._create_report)
-        report_row.addWidget(self.report_btn)
-        self.report_folder_btn = QPushButton(t("Open reports folder"))
+        report_row.add(self.report_btn)
+        self.report_folder_btn = WrapButton(t("Open reports folder"))
         self.report_folder_btn.clicked.connect(self._open_report_folder)
-        report_row.addWidget(self.report_folder_btn)
-        report_row.addStretch(1)
-        layout.addLayout(report_row)
+        report_row.add(self.report_folder_btn)
+        layout.addWidget(report_row)
         self._report_worker = None
         self._refresh_reports_note()
         return group
@@ -1231,10 +1286,17 @@ class SettingsView(QWidget):
         open_dialog(self.cfg, self, self.relic_panel)
         self._refresh_regions_status()
 
+    def _use_measured_regions(self) -> None:
+        from ui.views.calibrate_dialog import use_measured
+
+        use_measured(self.cfg, self)
+        self._refresh_regions_status()
+
     def _refresh_regions_status(self) -> None:
         from wft.relic import regions as regions_mod
 
         found = regions_mod.configured_overrides(self.cfg)
+        self.measured_btn.setVisible(bool(found))
         self.regions_status.setText(
             t("Reward regions: measured values") if not found else
             t("Reward regions: your own calibration in config.toml ({count} values)",
@@ -1244,7 +1306,7 @@ class SettingsView(QWidget):
         try:
             from wft.capture import window as cap
         except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self, t("Detection failed"), plain(str(exc)))
+            QMessageBox.warning(self, t("Detection failed"), plain(str(shown(net.reason(exc)))))
             return
 
         try:
@@ -1273,7 +1335,7 @@ class SettingsView(QWidget):
         try:
             settings_io.save_value(self.cfg, "notifications", "enabled", enabled)
         except OSError as exc:
-            QMessageBox.warning(self, t("Could not save"), plain(str(exc)))
+            QMessageBox.warning(self, t("Could not save"), plain(str(shown(net.reason(exc)))))
 
     def _save_capture_settings(self):
         key = self.hotkey_edit.text().strip()
@@ -1286,19 +1348,30 @@ class SettingsView(QWidget):
             QMessageBox.warning(
                 self, t("Not a key name"),
                 plain(t("\"{key}\" is not a key name the tool knows (it wants "
-                        "evdev names such as F8, PAUSE or BACKSLASH). Use "
-                        "\"Choose a key…\" and press the key instead.", key=key)))
+                        "names such as F8, PAUSE or BACKSLASH). Use "
+                        "\"Choose a key...\" and press the key instead.", key=key)))
+            return
+        window_class = self.window_class_edit.text().strip()
+        if not window_class:
+            QMessageBox.warning(
+                self, t("No window name"),
+                plain(t("Game window name is empty, so nothing was saved. It is "
+                        "the name the desktop knows the game's window by, and "
+                        "without it no screen can be read. With Warframe running, "
+                        "\"Detect...\" lists the open windows: double-click the "
+                        "game's.")))
             return
         try:
             path = settings_io.save_value(
-                self.cfg, "game", "window_class", self.window_class_edit.text().strip())
+                self.cfg, "game", "window_class", window_class)
             settings_io.save_value(self.cfg, "hotkey", "key", key)
         except OSError as exc:
-            QMessageBox.warning(self, t("Could not save"), plain(str(exc)))
+            QMessageBox.warning(self, t("Could not save"), plain(str(shown(net.reason(exc)))))
             return
+        self.key_picker.refresh()
         QMessageBox.information(
             self, t("Saved"),
-            plain(t("Written to {path}.\nThe hotkey and the window class are in "
+            plain(t("Written to {path}.\nThe hotkey and the window name are in "
                     "use from now on; no restart is needed.", path=path)))
 
     # -- the order of the recommendation -------------------------------------
@@ -1346,7 +1419,7 @@ class SettingsView(QWidget):
 
         group = QGroupBox(t("Platinum prices"))
         layout = QVBoxLayout(group)
-        self.reward_prices_box = QCheckBox(
+        self.reward_prices_box = WrapCheckBox(
             t("Look up platinum prices for the reward screen"))
         self.reward_prices_box.setChecked(reward_prices.enabled(self.cfg))
         self.reward_prices_box.toggled.connect(self._save_reward_prices)
@@ -1358,7 +1431,7 @@ class SettingsView(QWidget):
             settings_io.save_value(self.cfg, "sources", "market_reward_prices",
                                    enabled)
         except OSError as exc:
-            QMessageBox.warning(self, t("Could not save"), plain(str(exc)))
+            QMessageBox.warning(self, t("Could not save"), plain(str(shown(net.reason(exc)))))
 
     def _ranking_group(self) -> QGroupBox:
         """In what order the reward screen's options are weighed.
@@ -1390,6 +1463,7 @@ class SettingsView(QWidget):
             number = QLabel()
             number.setMinimumWidth(theme.px(1.6))
             name = QLabel()
+            name.setWordWrap(True)
             hint = QLabel()
             hint.setWordWrap(True)
             hint.setStyleSheet(theme.text("small", theme.TEXT_FAINT))
@@ -1401,6 +1475,12 @@ class SettingsView(QWidget):
             down = QPushButton("\u2193")
             up.setToolTip(t("Matters more"))
             down.setToolTip(t("Matters less"))
+            # An arrow needs no room beside it; with a button's padding the two
+            # held the card wider than a narrow window.
+            for arrow in (up, down):
+                arrow.setStyleSheet(f"padding-left: {theme.px(0.5)}px; "
+                                    f"padding-right: {theme.px(0.5)}px; "
+                                    f"min-width: 0;")
             up.clicked.connect(lambda _=False, at=row: self._move_criterion(at, -1))
             down.clicked.connect(lambda _=False, at=row: self._move_criterion(at, 1))
             grid.addWidget(number, row, 0)
@@ -1425,20 +1505,21 @@ class SettingsView(QWidget):
 
         self.type_spins: dict[str, QSpinBox] = {}
         types_grid = QGridLayout()
-        columns = 2
+        types_grid.setColumnStretch(2, 1)
+        columns = 1
         for index, kind in enumerate(score_mod.ITEM_TYPES):
             spin = QSpinBox()
             spin.setRange(1, score_mod.MAX_TYPE_NUMBER)
             spin.valueChanged.connect(
                 lambda value, kind=kind: self._save_item_type(kind, value))
             self.type_spins[kind] = spin
-            label = QLabel(shown(_CATEGORY_LABELS.get(kind, N_("Anything else"))))
+            label = _broken(shown(_CATEGORY_LABELS.get(kind, N_("Anything else"))))
             types_grid.addWidget(label, index // columns, (index % columns) * 2)
             types_grid.addWidget(spin, index // columns, (index % columns) * 2 + 1)
         layout.addLayout(types_grid)
 
         row = QHBoxLayout()
-        self.rank_reset_btn = QPushButton(t("Reset to default"))
+        self.rank_reset_btn = WrapButton(t("Reset to default"))
         self.rank_reset_btn.clicked.connect(self._reset_ranking)
         row.addWidget(self.rank_reset_btn)
         row.addStretch(1)
@@ -1511,17 +1592,16 @@ class SettingsView(QWidget):
         layout.addWidget(note)
 
         self.quick_boxes: dict[str, QCheckBox] = {}
-        grid = QGridLayout()
-        columns = 3
-        for index, mission in enumerate(fissures_mod.MISSION_TYPES):
-            box = QCheckBox(mission)
+        boxes = FlowRow(spacing=theme.px(1.2))
+        for mission in fissures_mod.MISSION_TYPES:
+            box = QCheckBox(mission_word(mission))
             box.toggled.connect(self._save_quick_missions)
             self.quick_boxes[mission] = box
-            grid.addWidget(box, index // columns, index % columns)
-        layout.addLayout(grid)
+            boxes.add(box)
+        layout.addWidget(boxes)
 
         row = QHBoxLayout()
-        self.quick_reset_btn = QPushButton(t("Reset to default"))
+        self.quick_reset_btn = WrapButton(t("Reset to default"))
         self.quick_reset_btn.clicked.connect(self._reset_quick_missions)
         row.addWidget(self.quick_reset_btn)
         row.addStretch(1)
@@ -1568,8 +1648,7 @@ class SettingsView(QWidget):
         group = QGroupBox(t("Reset"))
         grid = QGridLayout(group)
         grid.setVerticalSpacing(theme.px(0.7))
-        grid.setHorizontalSpacing(theme.px(0.95))
-        grid.setColumnStretch(1, 1)
+        grid.setColumnStretch(0, 1)
 
         rows = (
             (t("Delete my inventory..."), self._delete_inventory,
@@ -1583,13 +1662,13 @@ class SettingsView(QWidget):
                "tracker starts again as on its first launch.")),
         )
         for row, (label, action, text) in enumerate(rows):
-            button = QPushButton(label)
+            button = WrapButton(label)
             button.clicked.connect(action)
-            grid.addWidget(button, row, 0, Qt.AlignTop)
+            grid.addWidget(button, 2 * row, 0, Qt.AlignLeft)
             note = QLabel(text)
             note.setWordWrap(True)
             note.setStyleSheet(f"color: {theme.TEXT_DIM};")
-            grid.addWidget(note, row, 1)
+            grid.addWidget(note, 2 * row + 1, 0)
         return group
 
     def _confirm(self, title: str, text: str, action: str) -> bool:
@@ -1621,13 +1700,14 @@ class SettingsView(QWidget):
                   "history stay.\n\nA backup of what is deleted goes to the trash "
                   "first; \"Restore from a backup...\" on the Collection page, "
                   "tab \"Add and correct\", reads it.\n\nThe tracker then starts "
-                  "again."),
+                  "again.") + "\n\n" + t("Delete your inventory now?"),
                 t("Delete my inventory")):
             return
         try:
             connection = db_mod.connect(self.cfg.db_path)
             try:
                 saved = reset.backup_before_deleting(self.cfg, connection)
+                held = db_mod.holdings_counts(connection)
                 removed = db_mod.delete_holdings(connection)
             finally:
                 connection.close()
@@ -1646,12 +1726,10 @@ class SettingsView(QWidget):
                       path=saved[0])
         QMessageBox.information(
             self, t("Inventory deleted"),
-            plain(t("Deleted {parts} part(s), {items} item(s) and {relics} "
-                    "relic(s), and {imports} import(s) from the history.\n\n"
-                    "{where}\n\nThe tracker starts again now.",
-                    parts=removed['owned_parts'], items=removed['owned_items'],
-                    relics=removed['owned_relics'], imports=removed['imports'],
-                    where=where)))
+            plain(t("Deleted {holdings}, and {imports} import(s) from the "
+                    "history.\n\n{where}\n\nThe tracker starts again now.",
+                    holdings=holdings_phrase(held, mastery=True),
+                    imports=removed['imports'], where=where)))
         self._restart()
 
     def _delete_everything(self):
@@ -1674,7 +1752,8 @@ class SettingsView(QWidget):
                 "the current week.\n\n"
                 "The files go to the trash. Recordings and screenshots in your "
                 "own folders stay, and so does the program itself.\n\nThe "
-                "tracker then starts again as on its first launch."),
+                "tracker then starts again as on its first launch.")
+                + "\n\n" + t("Delete everything now?"),
                 t("Delete everything")):
             return
         window = self.window()

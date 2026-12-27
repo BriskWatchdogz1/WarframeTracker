@@ -17,11 +17,12 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+    QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from ui import theme
 from ui.widgets.diamond import Diamond
+from ui.widgets.wrap_button import WrapButton
 from wft.i18n import t
 
 
@@ -45,7 +46,7 @@ class Section(QFrame):
         head.setSpacing(2)
         head.addWidget(Diamond(colour))
 
-        self.toggle = QPushButton(title)
+        self.toggle = WrapButton(title)
         self.toggle.setObjectName("SectionToggle")
         self.toggle.setCursor(Qt.PointingHandCursor)
         self.toggle.setCheckable(True)
@@ -64,13 +65,15 @@ class Section(QFrame):
         head.addWidget(self.toggle)
 
         self.hint = QLabel("")
+        self.hint.setWordWrap(True)
         self.hint.setStyleSheet(theme.text("small", theme.TEXT_FAINT))
         head.addWidget(self.hint)
         head.addStretch(1)
         outer.addLayout(head)
 
+        self.caption = None
         if note:
-            caption = QLabel(note)
+            caption = self.caption = QLabel(note)
             caption.setObjectName("ViewSubtitle")
             caption.setWordWrap(True)
             outer.addWidget(caption)
@@ -85,6 +88,8 @@ class Section(QFrame):
 
     def _on_toggled(self, shown: bool):
         self.body_host.setVisible(shown)
+        if self.caption is not None:
+            self.caption.setVisible(shown)
         self.hint.setText("" if shown else t("click to show"))
 
     def add(self, widget: QWidget):

@@ -14,16 +14,19 @@ from __future__ import annotations
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
-    QComboBox, QFrame, QHBoxLayout, QLabel, QMessageBox,
-    QPushButton, QTableWidgetItem, QVBoxLayout,
+    QComboBox, QFrame, QLabel, QMessageBox,
+    QTableWidgetItem, QVBoxLayout,
 )
 
 from ui import theme
+from ui.widgets.filter_chips import FieldRow
+from ui.widgets.wrap_button import WrapButton
 from ui.widgets.tables import fit_height, simple_table
-from ui.widgets.messages import plain
+from ui.widgets.messages import ask, plain
 from ui.widgets.words import kind_word
 from wft.data import db as dbq
-from wft.i18n import dated, shown, t, tn
+from wft.ages import local_time
+from wft.i18n import before_capitals, dated, shown, t, tn
 
 #: Rows shown for one import. Enough to see the shape of what it did; the
 #: journal keeps all of them either way.
@@ -54,11 +57,15 @@ class ImportHistory(QFrame):
         layout.setContentsMargins(*theme.card_margins())
         layout.setSpacing(theme.px(0.7))
 
-        heading = QLabel(t("What past imports wrote"))
+        heading = QLabel(before_capitals(t("What past imports wrote")))
         heading.setObjectName("SectionHeader")
+        # Wraps only in a card too narrow for it (`resizeEvent`): a wrapping
+        # label asks for two lines before it has a width, and the card would
+        # keep that room.
+        heading.setMinimumWidth(1)
+        self.heading, self._heading_width = heading, 0
         layout.addWidget(heading)
 
-        row = QHBoxLayout()
         self.picker = QComboBox()
         self.picker.currentIndexChanged.connect(self._show_selected)
         # May be narrower than its longest entry: its minimum was that entry's
@@ -66,12 +73,11 @@ class ImportHistory(QFrame):
         # 1600x900 window. The entries are full in the open list.
         self.picker.setSizeAdjustPolicy(
             QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.picker.setMinimumContentsLength(24)
-        row.addWidget(self.picker, 1)
-        self.undo_button = QPushButton(t("Take this import back"))
+        self.picker.setMinimumContentsLength(16)
+        self.undo_button = WrapButton(t("Take this import back"))
         self.undo_button.clicked.connect(self._undo)
-        row.addWidget(self.undo_button)
-        layout.addLayout(row)
+        layout.addWidget(FieldRow(self.picker, self.undo_button,
+                                  least=theme.px(18)))
 
         self.note = QLabel("")
         self.note.setWordWrap(True)
@@ -88,13 +94,22 @@ class ImportHistory(QFrame):
             wrap=True)
         layout.addWidget(self.table)
 
+    def resizeEvent(self, event):  # noqa: N802 - Qt override
+        super().resizeEvent(event)
+        if not self.heading.wordWrap():
+            self._heading_width = self.heading.sizeHint().width()
+        margins = self.layout().contentsMargins()
+        self.heading.setWordWrap(
+            self.width() - margins.left() - margins.right() < self._heading_width)
+
     def refresh(self):
         self.picker.blockSignals(True)
         self.picker.clear()
         self._imports = dbq.recent_imports(self.conn, HISTORY_DEPTH)
         for entry in self._imports:
             label = t("#{id}  ·  {time}  ·  {changed} change(s) of {rows}",
-                      id=entry["id"], time=dated(entry["written_at"]),
+                      id=entry["id"],
+                      time=dated(local_time(entry["written_at"]), time=True),
                       changed=entry["changed"], rows=entry["rows"])
             if entry["undone_at"]:
                 label += "   " + t("(taken back)")
@@ -121,7 +136,8 @@ class ImportHistory(QFrame):
             t("{tiles} tile(s) read, {questions} needed review. From {source}.",
               tiles=entry["tiles"] or "?", questions=entry["questions"] or 0,
               source=source)
-            + ("  " + t("Already taken back.") if undone else ""))
+            + ("  " + t("Already taken back. The table still shows what the "
+                        "import wrote.") if undone else ""))
 
         rows = dbq.import_rows(self.conn, entry["id"])[:ROW_LIMIT]
         game = self.names()
@@ -157,19 +173,48 @@ class ImportHistory(QFrame):
         entry = self._current()
         if entry is None:
             return
-        reply = QMessageBox.question(
-            self, t("Take import #{id} back?", id=entry["id"]),
-            plain(t("Every number this import wrote goes back to what stood "
-                    "there before it — {changed} of {rows} rows actually "
-                    "changed.\n\nAnything altered since, by hand or by a "
-                    "later import, is left alone.",
-                    changed=entry["changed"], rows=entry["rows"])))
-        if reply != QMessageBox.Yes:
+        # Counted by the function that does the taking back, so the question
+        # names the numbers the answer will have.
+        left: dict = {}
+        restored = dbq.undo_preview(self.conn, entry["id"], left)
+        will = [tn("{n} row(s) will be put back as they were.",
+                   "{n} row(s) will be put back as they were.", restored)]
+        if left["changed"]:
+            will.append(tn("{n} row(s) will be left alone: changed since this "
+                           "import.",
+                           "{n} row(s) will be left alone: changed since this "
+                           "import.", left["changed"]))
+        if left["already"]:
+            will.append(tn("{n} row(s) already stand as before this import.",
+                           "{n} row(s) already stand as before this import.",
+                           left["already"]))
+        if left["mastery"]:
+            will.append(tn("{n} mastery mark(s) will be kept: another import "
+                           "recorded them too.",
+                           "{n} mastery mark(s) will be kept: another import "
+                           "recorded them too.", left["mastery"]))
+        if not ask(
+                self, t("Take import back?"), "\n".join(will),
+                t("Take import #{id} back?", id=entry["id"]), QMessageBox.No):
             return
-        restored = dbq.undo_import(self.conn, entry["id"])
+        left = {}
+        restored = dbq.undo_import(self.conn, entry["id"], left)
+        said = [tn("{n} row(s) put back as they were.",
+                   "{n} row(s) put back as they were.", restored)]
+        if left["changed"]:
+            said.append(tn("{n} row(s) left alone: changed since this import.",
+                           "{n} row(s) left alone: changed since this import.",
+                           left["changed"]))
+        if left["already"]:
+            said.append(tn("{n} row(s) already stood as before this import.",
+                           "{n} row(s) already stood as before this import.",
+                           left["already"]))
+        if left["mastery"]:
+            said.append(tn("{n} mastery mark(s) kept: another import recorded "
+                           "them too.",
+                           "{n} mastery mark(s) kept: another import recorded "
+                           "them too.", left["mastery"]))
         QMessageBox.information(
-            self, t("Import taken back"),
-            plain(tn("{n} row(s) put back as they were.",
-                     "{n} row(s) put back as they were.", restored)))
+            self, t("Import taken back"), plain("\n".join(said)))
         self.refresh()
         self.changed.emit()

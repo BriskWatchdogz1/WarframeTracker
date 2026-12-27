@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import Qt as GuiQt
+from PySide6.QtWidgets import QMessageBox
 
 
 def plain(text) -> str:
@@ -19,3 +20,14 @@ def plain(text) -> str:
     if not GuiQt.mightBeRichText(text):
         return text
     return GuiQt.convertFromPlainText(text, Qt.WhiteSpaceNormal)
+
+
+def ask(parent, title: str, details: str, question: str,
+        default=QMessageBox.Yes) -> bool:
+    """One Yes/No question, True for Yes. `title` is a few words; `details`
+    say what changes and `question` ends the text, so the last line read is
+    the one the buttons answer."""
+    text = f"{details}\n\n{question}" if details else str(question)
+    return QMessageBox.question(
+        parent, title, plain(text), QMessageBox.Yes | QMessageBox.No,
+        default) == QMessageBox.Yes

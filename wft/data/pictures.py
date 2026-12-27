@@ -28,6 +28,7 @@ import http.client
 import io
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Callable
 from urllib.parse import urlsplit
@@ -164,8 +165,8 @@ def fetch_missing(connection, progress: Callable[[int, int, str], None] | None =
             break
         except (urllib.error.URLError, http.client.HTTPException, OSError,
                 ValueError) as exc:
-            reason = getattr(exc, "reason", None) or exc
-            stopped = " ".join(f"{type(exc).__name__}: {reason}".split())[:MAX_REASON]
+            stopped = net.reason(
+                exc, urllib.parse.urlsplit(base or CONTENT_BASE).hostname)
             break
         small = _shrink(payload)
         if small:
@@ -199,7 +200,9 @@ def recall(detail: str) -> str:
     """A stored line of `summary` with its `Text`, for the interface."""
     line, stopped, reason = detail.partition(STOPPED)
     if stopped:
-        return fill(_ENDED, line=recall(line), reason=reason)
+        return fill(_ENDED, line=recall(line),
+                    reason=read_back(reason, (net.NO_CONNECTION, net.NO_SERVER,
+                                              net.UNEXPECTED)))
     if detail.endswith(_BY_YOU):
         return fill(_CANCELLED, line=recall(detail[:-len(_BY_YOU)]))
     pieces = [read_back(piece, (_FETCHED, _GONE, _BAD, log.NO_ANSWER))

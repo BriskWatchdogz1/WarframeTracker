@@ -302,7 +302,8 @@ check(job.start(kind="auto"), "job: start refused (vault)")
 with contextlib.redirect_stderr(io.StringIO()):
     wait_for(job)
 r = rows(cfg)[-1]
-check(r["status"] is None and "DropTableError" in r["detail"], f"vault failure row: {r}")
+check(r["status"] is None and "download of x failed" in r["detail"]
+      and "DropTableError" not in r["detail"], f"vault failure row: {r}")
 check(isinstance(reference.error_status(
     vaulted_mod.DropTableError("x")), type(None)), "error_status: a code from nowhere")
 try:

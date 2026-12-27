@@ -15,6 +15,7 @@ from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QStyledItemDelegate
 
 from ui import theme
+from wft.i18n import capitals
 
 #: The value a cell carries for this delegate: (held, total).
 PROGRESS_ROLE = Qt.UserRole + 17
@@ -97,7 +98,7 @@ def fit_column(table, column: int) -> None:
     # an arrow whether this column carries one at the moment or not - the
     # arrow moves from column to column as the headings are clicked, and a
     # width that changed with it would shuffle the table sideways.
-    heading = (item.text().upper() + " \u25be") if item is not None else ""
+    heading = (capitals(item.text()) + " \u25be") if item is not None else ""
     label = (header.fontMetrics().horizontalAdvance(heading)
              + theme.px(1.5) + len(heading) * 2)
     header.resizeSection(column, max(bar, label))

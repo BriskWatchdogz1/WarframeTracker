@@ -25,6 +25,7 @@ Exit status: 0 nothing found, 1 something found, 2 the list or a tool is missing
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import shutil
 import subprocess
@@ -93,7 +94,11 @@ def ocr(image: Path, language: str = "") -> str:
     command = ["tesseract", str(image), "stdout", "--psm", "11"]
     if language:
         command += ["-l", language]
-    done = subprocess.run(command, capture_output=True, text=True)
+    # One thread: tesseract's four spin against each other where the build is
+    # held to two processor threads (beside a running game). Measured there on
+    # one screenshot: 9.5 s with four, 0.8 s with one, the same text.
+    done = subprocess.run(command, capture_output=True, text=True,
+                          env={**os.environ, "OMP_THREAD_LIMIT": "1"})
     if done.returncode != 0:
         raise RuntimeError(f"tesseract failed on {image}: {done.stderr.strip()}")
     return done.stdout

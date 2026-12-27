@@ -183,11 +183,15 @@ def table_cells(root, max_rows=400) -> list:
                               "rows below the table, no scrollbar"))
         fm = table.fontMetrics()
         cut_columns: dict[int, list] = {}
+        # A column of names may end in "..." with its text as a tooltip, so
+        # that the buttons and figures beside it stay in sight
+        # (`tables.narrow`).
+        shortened = getattr(table, "shrink_columns", ())
         for row in range(min(table.rowCount(), max_rows)):
             if table.isRowHidden(row):
                 continue
             for column in range(table.columnCount()):
-                if table.isColumnHidden(column):
+                if table.isColumnHidden(column) or column in shortened:
                     continue
                 item = table.item(row, column)
                 if item is None or not item.text():

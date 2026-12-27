@@ -8,16 +8,28 @@ catalogue's own module holds no texts of the catalogue. No Qt.
 from __future__ import annotations
 
 from wft import i18n
-from wft.i18n import join, msg
+from wft.i18n import join, msg, t
 
-#: The settings `interface.language` takes, in the order Settings offers them.
-SETTINGS = (i18n.AUTO, *i18n.LANGUAGES)
+#: The settings `interface.language` takes, in the order Settings offers them:
+#: the released languages.
+SETTINGS = (i18n.AUTO, *i18n.RELEASED)
 
 
 def chosen(cfg) -> str:
-    """The setting as one of `SETTINGS`; anything else reads as "auto"."""
+    """The setting as "auto" or a language's code, which may be one that is not
+    released and so not among `SETTINGS`; anything else reads as "auto"."""
     value = str(cfg.get("interface.language", i18n.AUTO) or i18n.AUTO).strip().lower()
-    return value if value in SETTINGS else i18n.AUTO
+    return value if value in i18n.LANGUAGES else i18n.AUTO
+
+
+def listed(code: str) -> str:
+    """A language as the list in Settings shows it: named in itself, with a word
+    about a translation nobody has proofread."""
+    language = i18n.DESCRIPTIONS[code]
+    if language.untried:
+        return t("{language} (translated by machine, not proofread)",
+                 language=language.name)
+    return language.name
 
 
 def describe(language: str, source: str) -> str:

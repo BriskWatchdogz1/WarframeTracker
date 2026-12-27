@@ -12,15 +12,19 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
-    QBoxLayout, QCheckBox, QColorDialog, QComboBox, QFrame, QGridLayout, QGroupBox, QHBoxLayout,
+    QBoxLayout, QColorDialog, QComboBox, QFrame, QGridLayout, QGroupBox, QHBoxLayout,
     QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QSpinBox, QVBoxLayout,
     QWidget,
 )
 
 from ui import geometry, settings_io, theme
 from ui.overlay import drawing, looks
+from ui.widgets.filter_chips import FlowRow
 from ui.widgets.messages import plain
 from ui.widgets.overlay_preview import OverlayPreview
+from ui.widgets.wrap_button import WrapButton
+from ui.widgets.wrap_check import WrapCheckBox
+from wft import net
 from wft.i18n import N_, msg, shown, t
 
 ALIGN_HELP = N_(
@@ -56,6 +60,84 @@ def _clear_ground(widget: QWidget) -> None:
     a patch in the window's colour; the widgets in it keep theirs."""
     widget.setObjectName("PlainBox")
     widget.setStyleSheet("#PlainBox { background: transparent; }")
+
+
+class _Fields(QWidget):
+    """The fields of "Custom colours": label, field, swatch and button in one
+    line each; where that is too wide, the label above the field and the button
+    under it."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        _clear_ground(self)
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setVerticalSpacing(theme.px(0.5))
+        self.grid.setHorizontalSpacing(theme.px(0.8))
+        #: (label, field, swatch, button, hint) per part, and the button for all.
+        self.rows: list = []
+        self.every: QPushButton | None = None
+        self._narrow: bool | None = None
+
+    def place(self, narrow: bool) -> None:
+        if narrow == self._narrow:
+            return
+        self._narrow = narrow
+        grid = self.grid
+        for widgets in (*self.rows, (self.every,)):
+            for widget in widgets:
+                grid.removeWidget(widget)
+        lines = 3 if narrow else 2
+        for number, (label, edit, swatch, back, hint) in enumerate(self.rows):
+            line = lines * number
+            label.setWordWrap(narrow or label.property("wraps") is True)
+            if narrow:
+                grid.addWidget(label, line, 0, 1, 5)
+                grid.addWidget(edit, line + 1, 0)
+                grid.addWidget(swatch, line + 1, 1)
+                grid.addWidget(back, line + 2, 0, 1, 5)
+                grid.addWidget(hint, line + 1, 2, 1, 3)
+            else:
+                grid.addWidget(label, line, 0)
+                grid.addWidget(edit, line, 1)
+                grid.addWidget(swatch, line, 2)
+                grid.addWidget(back, line, 3, Qt.AlignLeft)
+                grid.addWidget(hint, line + 1, 0, 1, 4)
+        grid.addWidget(self.every, lines * len(self.rows), 0, 1,
+                       5 if narrow else 4, Qt.Alignment() if narrow else Qt.AlignLeft)
+        grid.setColumnStretch(4, 1)
+        self.updateGeometry()
+
+    def _line_width(self) -> int:
+        """The width of the one-line form."""
+        if not self.rows:
+            return 0
+        gap = self.grid.horizontalSpacing()
+        labels = max((row[0].minimumSizeHint().width()
+                      if row[0].property("wraps") else
+                      row[0].fontMetrics().horizontalAdvance(row[0].text()))
+                     for row in self.rows)
+        _label, edit, swatch, back, _hint = self.rows[0]
+        return max(labels + edit.width() + swatch.width()
+                   + back.sizeHint().width() + 3 * gap,
+                   self.every.sizeHint().width())
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt override
+        # Always that of one line, or `_Beside` would keep the narrow form.
+        return QSize(self._line_width(), super().sizeHint().height())
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt override
+        if not self.rows:
+            return super().minimumSizeHint()
+        _label, edit, swatch, back, _hint = self.rows[0]
+        width = max(edit.width() + self.grid.horizontalSpacing() + swatch.width(),
+                    back.minimumSizeHint().width(),
+                    self.every.minimumSizeHint().width())
+        return QSize(width, super().minimumSizeHint().height())
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt override
+        super().resizeEvent(event)
+        self.place(self.width() < self._line_width())
 
 
 class _Beside(QWidget):
@@ -149,9 +231,12 @@ class OverlaysView(QWidget):
 
         title = QLabel(t("Overlays"))
         title.setObjectName("ViewTitle")
-        subtitle = QLabel(t("Drawings over the game window. They only draw: "
-                            "mouse clicks go through to the game, and nothing is "
-                            "read from the game or sent to it."))
+        subtitle = QLabel(t(
+            "Drawings over the game window. Mouse clicks go through them to "
+            "the game, and nothing is sent to it. While the reward overlay is "
+            "up, the tool looks at the heading of the reward screen to know "
+            "when to take it away, and at your left clicks if it counts your "
+            "pick."))
         subtitle.setObjectName("ViewSubtitle")
         subtitle.setWordWrap(True)
         outer.addWidget(title)
@@ -193,13 +278,13 @@ class OverlaysView(QWidget):
         grid.addWidget(what, row, 0, 1, 4)
         row += 1
 
-        self.rewards_box = QCheckBox(t("Show the recommendation over the game"))
+        self.rewards_box = WrapCheckBox(t("Show the recommendation over the game"))
         self.rewards_box.setChecked(bool(self.cfg.get("overlay.rewards", True)))
         self.rewards_box.toggled.connect(self._rewards_toggled)
         grid.addWidget(self.rewards_box, row, 0, 1, 4)
         row += 1
 
-        self.click_box = QCheckBox(t("Count the card I click as my pick"))
+        self.click_box = WrapCheckBox(t("Count the card I click as my pick"))
         self.click_box.setToolTip(t(
             "While the overlay is up, left clicks in the game are read to see "
             "which card you click. A tick shows on it, the last card you click "
@@ -214,6 +299,10 @@ class OverlaysView(QWidget):
 
         grid.addWidget(QLabel(t("Colours")), row, 0)
         self.colours_box = QComboBox()
+        # May be narrower than its longest entry, which is full in the list.
+        self.colours_box.setSizeAdjustPolicy(
+            QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.colours_box.setMinimumContentsLength(8)
         self.colours_box.addItem(_swatch(looks.FIXED["red-green"]), t("Red frame, green text"), "red-green")  # i18n: the key
         self.colours_box.addItem(_swatch(looks.FIXED["blue-orange"]),
                                  t("Orange frame, blue text (colour-blind safe)"),
@@ -245,16 +334,11 @@ class OverlaysView(QWidget):
         self.custom_swatches: dict[str, QPushButton] = {}
         self.custom_hints: dict[str, QLabel] = {}
         self.custom_labels: list[QLabel] = []
-        self.custom_fields = QWidget()
-        _clear_ground(self.custom_fields)
-        fields = QGridLayout(self.custom_fields)
-        fields.setContentsMargins(0, 0, 0, 0)
-        fields.setVerticalSpacing(theme.px(0.5))
-        fields.setHorizontalSpacing(theme.px(0.8))
+        self.custom_back: dict[str, QPushButton] = {}
+        self.custom_fields = fields = _Fields()
         saved = looks.custom_from_config(self.cfg)
-        for line, (key, title) in enumerate(PARTS):
+        for key, title in PARTS:
             label = QLabel(shown(title))
-            fields.addWidget(label, 2 * line, 0)
             self.custom_labels.append(label)
             edit = QLineEdit(saved[key])
             edit.setMaxLength(7)
@@ -264,22 +348,30 @@ class OverlaysView(QWidget):
                                   "Rewards page."))
                 label.setText(t("Best value of a line (also on the Rewards page)"))
                 label.setWordWrap(True)
+                label.setProperty("wraps", True)
             edit.editingFinished.connect(lambda k=key: self._custom_edited(k))
             # A whole colour typed shows at once, without leaving the field.
             edit.textEdited.connect(
                 lambda text, k=key: looks.valid_hex(text) and self._custom_edited(k))
-            fields.addWidget(edit, 2 * line, 1)
             button = QPushButton("")
             button.setFixedWidth(theme.px(3))
             button.setToolTip(t("Pick the colour in a dialog"))
             button.clicked.connect(lambda _checked=False, k=key: self._custom_pick(k))
-            fields.addWidget(button, 2 * line, 2)
+            back = WrapButton(t("Back to the theme's colour"))
+            back.clicked.connect(
+                lambda _checked=False, k=key: self._theme_colours((k,)))
+            self.custom_back[key] = back
             hint = QLabel("")
             hint.setWordWrap(True)
-            fields.addWidget(hint, 2 * line + 1, 0, 1, 3)
+            fields.rows.append((label, edit, button, back, hint))
             self.custom_edits[key], self.custom_swatches[key] = edit, button
             self.custom_hints[key] = hint
-        fields.setColumnStretch(3, 1)
+        every = WrapButton(t("All back to the theme's colours"))
+        every.clicked.connect(
+            lambda _checked=False: self._theme_colours(tuple(self.custom_edits)))
+        fields.every = every
+        fields.place(False)
+        self.custom_back["all"] = every
 
         shown_look = QWidget()
         _clear_ground(shown_look)
@@ -314,7 +406,7 @@ class OverlaysView(QWidget):
         row += 1
 
         buttons = QHBoxLayout()
-        self.test_btn = QPushButton(t("Show over the last reward screen"))
+        self.test_btn = WrapButton(t("Show over the last reward screen"))
         self.test_btn.setToolTip(t("Draws the last reading over the game window "
                                    "for 5 seconds, without checking that the "
                                    "reward screen is still up"))
@@ -336,7 +428,7 @@ class OverlaysView(QWidget):
         group = QGroupBox(t("Palette grid"))
         grid = QGridLayout(group)
         grid.setVerticalSpacing(theme.px(0.7))
-        grid.setHorizontalSpacing(theme.px(0.8))
+        grid.setHorizontalSpacing(theme.px(0.5))
         row = 0
 
         what = QLabel(t("Lays a grid with the letters A to E and the numbers 1 to "
@@ -361,28 +453,27 @@ class OverlaysView(QWidget):
         grid.addWidget(self.error, row, 0, 1, 4)
         row += 1
 
-        buttons = QHBoxLayout()
-        self.start_btn = QPushButton(t("Start"))
+        buttons = FlowRow()
+        self.start_btn = WrapButton(t("Start"))
         self.start_btn.setObjectName("Primary")
         self.start_btn.clicked.connect(self._start)
-        self.stop_btn = QPushButton(t("Stop"))
+        self.stop_btn = WrapButton(t("Stop"))
         self.stop_btn.clicked.connect(self._stop)
-        self.unlock_btn = QPushButton(t("Unlock"))
+        self.unlock_btn = WrapButton(t("Unlock"))
         self.unlock_btn.setToolTip(t("Align the grid again"))
         self.unlock_btn.clicked.connect(lambda: self.client.send({"cmd": "palette_unlock"}))
-        self.lock_btn = QPushButton(t("Lock"))
+        self.lock_btn = WrapButton(t("Lock"))
         self.lock_btn.setToolTip(
             t("Keep the grid where it is; clicks go through again"))
         self.lock_btn.clicked.connect(lambda: self.client.send({"cmd": "palette_lock"}))
-        self.reset_btn = QPushButton(t("Reset position"))
+        self.reset_btn = WrapButton(t("Reset position"))
         self.reset_btn.setToolTip(
             t("Forget the stored position and align the grid anew"))
         self.reset_btn.clicked.connect(self._reset)
         for button in (self.start_btn, self.stop_btn, self.unlock_btn,
                        self.lock_btn, self.reset_btn):
-            buttons.addWidget(button)
-        buttons.addStretch(1)
-        grid.addLayout(buttons, row, 0, 1, 4)
+            buttons.add(button)
+        grid.addWidget(buttons, row, 0, 1, 4)
         row += 1
 
         help_label = QLabel(shown(ALIGN_HELP))
@@ -392,14 +483,16 @@ class OverlaysView(QWidget):
         row += 1
 
         style = drawing.style_from_config(self.cfg)
-        self.names_box = QCheckBox(t("Cell names"))
+        self.names_box = WrapCheckBox(t("Cell names"))
         self.names_box.setToolTip(t("Write each cell's name into the cell"))
         self.names_box.setChecked(style["cell_names"])
         self.names_box.toggled.connect(self._names_changed)
         grid.addWidget(self.names_box, row, 0, 1, 4)
         row += 1
 
-        grid.addWidget(QLabel(t("Font size")), row, 0)
+        font_label = QLabel(t("Font size"))
+        font_label.setWordWrap(True)
+        grid.addWidget(font_label, row, 0)
         self.font_spin = QSpinBox()
         self.font_spin.setRange(6, 60)
         self.font_spin.setSuffix(t(" pt"))
@@ -408,7 +501,9 @@ class OverlaysView(QWidget):
         grid.addWidget(self.font_spin, row, 1)
         row += 1
 
-        grid.addWidget(QLabel(t("Line opacity")), row, 0)
+        opacity_label = QLabel(t("Line opacity"))
+        opacity_label.setWordWrap(True)
+        grid.addWidget(opacity_label, row, 0)
         self.opacity_spin = QSpinBox()
         self.opacity_spin.setRange(5, 100)
         self.opacity_spin.setSuffix(" %")
@@ -444,7 +539,7 @@ class OverlaysView(QWidget):
         try:
             settings_io.save_value(self.cfg, "overlay", "rewards", bool(checked))
         except OSError as exc:
-            QMessageBox.warning(self, t("Could not save"), plain(str(exc)))
+            QMessageBox.warning(self, t("Could not save"), plain(str(shown(net.reason(exc)))))
         self.click_box.setEnabled(checked)
         self._sync_custom()
         if not checked and self.rewards is not None:
@@ -463,7 +558,7 @@ class OverlaysView(QWidget):
                     self.custom_edits[key].setText(colour)
             settings_io.save_value(self.cfg, "overlay", "colours", wanted)
         except OSError as exc:
-            QMessageBox.warning(self, t("Could not save"), plain(str(exc)))
+            QMessageBox.warning(self, t("Could not save"), plain(str(shown(net.reason(exc)))))
         self._notes()
         self._sync_custom()
 
@@ -475,15 +570,18 @@ class OverlaysView(QWidget):
         self.colours_box.setEnabled(on)
         self.custom_fields.setVisible(custom)
         for widget in (*self.custom_labels, *self.custom_edits.values(),
-                       *self.custom_swatches.values()):
+                       *self.custom_swatches.values(),
+                       *self.custom_back.values()):
             widget.setVisible(custom)
             widget.setEnabled(on)
         for hint in self.custom_hints.values():
             hint.setVisible(custom and bool(hint.text()))
         for key, edit in self.custom_edits.items():
-            colour = looks.valid_hex(edit.text())
+            # While the field holds no colour, the one in use stays on show.
+            colour = (looks.valid_hex(edit.text())
+                      or looks.custom_from_config(self.cfg)[key])
             self.custom_swatches[key].setStyleSheet(
-                f"background-color: {colour or theme.BG_CARD};")
+                f"background-color: {colour};")
         self.colour_area.arrange()
         look = looks.look_from_config(self.cfg)
         self.preview.set_look(look)
@@ -509,9 +607,17 @@ class OverlaysView(QWidget):
             try:
                 settings_io.save_value(self.cfg, "overlay", f"custom_{key}", colour)
             except OSError as exc:
-                QMessageBox.warning(self, t("Could not save"), plain(str(exc)))
+                QMessageBox.warning(self, t("Could not save"), plain(str(shown(net.reason(exc)))))
             self._notes()
         self._sync_custom()
+
+    def _theme_colours(self, keys) -> None:
+        """Put the fields of `keys` back to the colours of the app's theme (the
+        built-in ones where that theme reads badly on a light picture)."""
+        preset = looks.theme_presets().get(theme.active(), drawing.DEFAULT_LOOK)
+        for key in keys:
+            self.custom_edits[key].setText(preset[key])
+            self._custom_edited(key)
 
     def _notes(self) -> None:
         """Under each field, what is hard to see with the saved custom colours
@@ -534,7 +640,7 @@ class OverlaysView(QWidget):
         try:
             settings_io.save_value(self.cfg, "overlay", "click_to_pick", bool(checked))
         except OSError as exc:
-            QMessageBox.warning(self, t("Could not save"), plain(str(exc)))
+            QMessageBox.warning(self, t("Could not save"), plain(str(shown(net.reason(exc)))))
         if self.rewards is not None:
             self.rewards.refresh_arming()
 
@@ -596,7 +702,7 @@ class OverlaysView(QWidget):
         try:
             settings_io.save_value(self.cfg, "palette_grid", key, value)
         except OSError as exc:
-            QMessageBox.warning(self, t("Could not save"), plain(str(exc)))
+            QMessageBox.warning(self, t("Could not save"), plain(str(shown(net.reason(exc)))))
         if self.client.running:
             self.client.send({"cmd": "palette_style", "style": self._style()})
 

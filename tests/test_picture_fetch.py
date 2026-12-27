@@ -117,9 +117,11 @@ check(pictures.summary(counts) == "4 fetched, 1 missing on the server",
       pictures.summary(counts))
 
 # --- 3. any other failure ends the run at once --------------------------------------
+#: No server: a sentence, not the error's name; the log keeps the raw one.
+OFFLINE = "could not reach content.warframe.com; check your internet connection"
 for step, reason, status in (("503", "HTTP 503", 503), ("403", "HTTP 403", 403),
-                             ("429", "HTTP 429", 429), ("net", "URLError: no route", None),
-                             ("timeout", "TimeoutError: timed out", None)):
+                             ("429", "HTTP 429", 429), ("net", OFFLINE, None),
+                             ("timeout", OFFLINE, None)):
     cfg, conn = make(5)
     script.clear()
     script["/img/2.png"] = step

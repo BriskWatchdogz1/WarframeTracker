@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """The interface's texts (`wft.i18n`): every key is written out in the source,
-the German table holds no text the source no longer has, its placeholders and
-HTML tags are those of the English one, the files already converted show no
-text past the catalogue, and the catalogue behaves.
+no language's catalogue holds a text the source no longer has, its placeholders,
+HTML tags, plural forms and quotation marks are right, the files already
+converted show no text past the catalogue, and the catalogue behaves.
 
     python3 tests/test_i18n.py                  the checks
-    python3 tests/test_i18n.py --missing [PATH] also list the texts without a
-                                                German one, of the files below PATH
+    python3 tests/test_i18n.py --missing [PATH] also list the texts a catalogue
+                                                lacks, of the files below PATH
 
-While German is not released (`i18n.RELEASED`), a text without a German one is
-counted and not a failure.
+While a language is not released (`i18n.RELEASED`), a text without one of its
+own is counted and not a failure, and it may have no catalogue at all.
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ import pin_language  # noqa: E402,F401  the interface in English
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from wft import i18n  # noqa: E402
+from wft import guide, i18n  # noqa: E402
 from wft.i18n import de  # noqa: E402
 
 #: The catalogue's functions, and how many of their first arguments are the key.
@@ -251,38 +251,196 @@ def shape(text: str) -> tuple:
 #: A word between straight double quotes, and a tag (whose quotes are syntax).
 STRAIGHT_QUOTES = re.compile(r'"\w[^"]*"')
 TAG = re.compile(r"<[^>]*>")
+#: The quotation marks a language may set a word in.
+QUOTE_MARKS = frozenset("\u201e\u201c\u201d\u00ab\u00bb")
+#: Languages whose two plural forms may read the same, so that the first one
+#: holds `{n}` where the English singular writes the 1 out.
+SAME_FORMS = ("tr",)
+#: The language with a guide of its own; every other names the English one.
+OWN_GUIDE = ("de",)
 
 
-def check_table(found: dict) -> None:
-    for kind, table in (("text", de.TEXTS), ("plural", de.PLURALS)):
-        for key, german in table.items():
+def translations() -> list[str]:
+    return [code for code in i18n.LANGUAGES if code != i18n.DEFAULT]
+
+
+def same_shape(source: str, target: str) -> bool:
+    try:
+        return shape(source) == shape(target)
+    except ValueError:
+        return False
+
+
+def english_of(code: str, index: int, forms: tuple, english: tuple) -> str:
+    """The English form a translated form has to agree with."""
+    if index:
+        return english[-1]
+    language = i18n.DESCRIPTIONS[code]
+    # A first form that also counts other numbers than 1 must name the number.
+    if len(english) == 2 and any(language.plural(n) == 0 for n in (0, 2, 21, 101)):
+        return english[1]
+    if (code in SAME_FORMS and len(forms) == 2 and forms[0] == forms[1]
+            and same_shape(english[1], forms[0])):
+        return english[1]
+    return english[0]
+
+
+def check_no_terminal_commands(found: dict) -> None:
+    """A first-time user is sent to a button, not to a command."""
+    for where, english in found.values():
+        for text in english:
+            check(not re.search(r"\bwf (doctor|windows)\b", text),
+                  f"{where}: names a terminal command: {text!r}")
+
+
+def check_table(found: dict, code: str) -> None:
+    language = i18n.DESCRIPTIONS[code]
+    path = ROOT / "wft" / "i18n" / f"{code}.py"
+    if not path.is_file():
+        check(code not in i18n.RELEASED, f"{language.name} is released and has no catalogue")
+        return
+    texts, plurals = i18n.catalogue(code)
+    opening, closing = (mark.strip() for mark in language.quotes)
+    for kind, table in (("text", texts), ("plural", plurals)):
+        for key, translated in table.items():
             if (kind, key) not in found:
-                problems.append(f"German text without a source: {key!r}")
+                problems.append(f"{code}: text without a source: {key!r}")
                 continue
             where, english = found[(kind, key)]
-            forms = (german,) if kind == "text" else german
-            if not (isinstance(forms, tuple) and len(forms) == len(english)
+            forms = (translated,) if kind == "text" else translated
+            wanted = 1 if kind == "text" else language.forms
+            if not (isinstance(forms, tuple) and len(forms) == wanted
                     and all(isinstance(f, str) and f for f in forms)):
-                problems.append(f"{where}: the German forms of {key!r} are incomplete")
+                problems.append(f"{where}: the {code} forms of {key!r} are incomplete")
                 continue
             # A text without values is shown as written, braces included.
-            for source, target in zip(english, forms):
-                try:
-                    same = shape(source) == shape(target)
-                except ValueError:
-                    same = False
-                check(same, f"{where}: placeholders or tags differ: {source!r} / {target!r}")
+            for index, target in enumerate(forms):
+                source = english_of(code, index, forms, english)
+                check(same_shape(source, target),
+                      f"{where}: placeholders or tags differ ({code}): "
+                      f"{source!r} / {target!r}")
                 # German quotes a word as „this“; 15 texts had kept the straight
                 # marks of the English one. Inside a tag they are syntax.
-                check(not STRAIGHT_QUOTES.search(TAG.sub("", target)),
-                      f"{where}: straight quotation marks in German: {target!r}")
+                bare = TAG.sub("", target)
+                check(not STRAIGHT_QUOTES.search(bare),
+                      f"{where}: straight quotation marks ({code}): {target!r}")
+                foreign = (QUOTE_MARKS & set(bare)) - {opening, closing} - set(source)
+                check(not foreign,
+                      f"{where}: quotation marks of another language ({code}): {target!r}")
+                if opening == "\u00ab":
+                    check(bare.count("\u00ab") == bare.count("\u00ab\u00a0")
+                          and bare.count("\u00bb") == bare.count("\u00a0\u00bb"),
+                          f"{where}: no protected space inside the marks: {target!r}")
+    if code not in OWN_GUIDE:
+        for name in (guide.PDF, guide.SOURCE, guide.UPDATE_CHAPTER):
+            key = str(name)
+            check(texts.get(key, key) == key,
+                  f"{code}: {key!r} names the English guide and stays as it is")
     # A key written twice in the table would silently keep the second.
-    tree = ast.parse((ROOT / "wft" / "i18n" / "de.py").read_text(encoding="utf-8"))
+    tree = ast.parse(path.read_text(encoding="utf-8"))
     for node in ast.walk(tree):
         if isinstance(node, ast.Dict):
             seen = [ast.dump(key) for key in node.keys]
             for key in {k for k in seen if seen.count(k) > 1}:
-                problems.append(f"wft/i18n/de.py: written twice: {key}")
+                problems.append(f"wft/i18n/{code}.py: written twice: {key}")
+
+
+def check_descriptions() -> None:
+    """Each language's plural rule, numbers, date and quotation marks."""
+    numbers = (0, 1, 2, 5, 12, 21, 22, 25, 101)
+    one = (1, 0, 1, 1, 1, 1, 1, 1, 1)
+    plural = {"en": one, "de": one, "es": one, "it": one, "pt": one, "tr": one,
+              "fr": (0, 0, 1, 1, 1, 1, 1, 1, 1),
+              "pl": (2, 0, 1, 2, 2, 2, 1, 2, 2)}
+    #: figure, grouped, placeholder, date with its time, quoted
+    written = {
+        "en": ("1,234.5", "4585", "4585", "2026-10-14 12:00", "'x'"),
+        "de": ("1.234,5", "4.585", "4.585", "14.10.2026 12:00", "\u201ex\u201c"),
+        "fr": ("1\u202f234,5", "4\u202f585", "4\u202f585", "14/10/2026 12:00",
+               "\u00ab\u00a0x\u00a0\u00bb"),
+        "es": ("1.234,5", "4.585", "4.585", "14/10/2026 12:00", "\u201cx\u201d"),
+        "it": ("1.234,5", "4.585", "4.585", "14/10/2026 12:00", "\u201cx\u201d"),
+        "pt": ("1.234,5", "4.585", "4.585", "14/10/2026 12:00", "\u201cx\u201d"),
+        "pl": ("1\u00a0234,5", "4\u00a0585", "4\u00a0585", "14.10.2026 12:00",
+               "\u201ex\u201d"),
+        "tr": ("1.234,5", "4.585", "4.585", "14.10.2026 12:00", "\u201cx\u201d"),
+    }
+    check(set(plural) == set(written) == set(i18n.LANGUAGES),
+          "a language without its expected forms here")
+    saved = i18n.active()
+    try:
+        for code, language in i18n.DESCRIPTIONS.items():
+            got = tuple(language.plural(n) for n in numbers)
+            check(got == plural.get(code), f"plural rule of {code}: {got}")
+            check(set(got) <= set(range(language.forms)), f"plural forms of {code}")
+            i18n.activate(code)
+            got = tuple(str(i18n.shown(x)) for x in (
+                i18n.figure(1234.5, ",.1f"), i18n.grouped(4585),
+                i18n.msg("{untranslated}", untranslated=4585),
+                i18n.dated("2026-10-14 12:00"), i18n.quoted("x")))
+            check(got == written.get(code), f"numbers, date or quotes of {code}: {got}")
+            wanted = "KOLEKS\u0130YON ILIK" if code == "tr" else "KOLEKSIYON ILIK"
+            got = i18n.capitals("Koleksiyon \u0131l\u0131k")
+            check(got == wanted, f"capitals of {code}: {got}")
+            # What the theme sets in capitals itself gets only the letters
+            # that would go wrong there; the theme's capitals do the rest.
+            before = i18n.before_capitals("Koleksiyon \u0131l\u0131k")
+            check(before == ("Koleks\u0130yon IlIk" if code == "tr"
+                             else "Koleksiyon \u0131l\u0131k")
+                  and (code != "tr" or before.upper() == wanted),
+                  f"before the theme's capitals in {code}: {before}")
+    finally:
+        i18n.activate(saved)
+
+
+def check_headings_in_capitals() -> None:
+    """The theme sets three kinds of text in capitals (`text-transform`), and
+    Qt's capital of i has no dot. Every label of those kinds and every table
+    heading gets its text through `before_capitals`, so Turkish reads right."""
+    theme = (ROOT / "ui" / "theme.py").read_text()
+    kinds = [block.split(" {{")[0].strip().splitlines()[-1]
+             for block in theme.split("}}\n")
+             if "text-transform: uppercase" in block]
+    check(sorted(kinds) == ["QHeaderView::section", "QLabel#SectionHeader",
+                            "QLabel#StatCaption"],
+          f"the theme sets other texts in capitals than the test knows: {kinds}")
+    tables = (ROOT / "ui" / "widgets" / "tables.py").read_text()
+    check("[before_capitals(label) for label in labels]" in tables,
+          "table headings do not go through before_capitals")
+    for path in sorted((ROOT / "ui").rglob("*.py")):
+        # A caption there is a name or a reading of the game: its own letters.
+        if path.name == "tile_view.py":
+            continue
+        lines = path.read_text().splitlines()
+        for number, line in enumerate(lines):
+            found = re.search(r'(\w+)\.setObjectName\("(SectionHeader|StatCaption)"\)', line)
+            if not found:
+                continue
+            written = " ".join(lines[max(0, number - 8):number])
+            made = written.rfind(f"{found.group(1)} = QLabel(")
+            check(made >= 0 and "before_capitals(" in written[max(0, made - 200):],
+                  f"{path.relative_to(ROOT)}:{number + 1}: a heading the theme "
+                  "sets in capitals without before_capitals")
+
+
+def check_without_catalogue() -> None:
+    """The variable selects any language, released or in the making, and a
+    text its catalogue lacks is the English one."""
+    saved, before = i18n.active(), os.environ.get(i18n.ENVIRONMENT)
+    try:
+        for code in i18n.LANGUAGES:
+            if code == i18n.DEFAULT:
+                continue
+            os.environ[i18n.ENVIRONMENT] = code
+            check(i18n.resolve("en") == code, f"the variable does not select {code}")
+            i18n.activate(code)
+            check(i18n.t("no such {x}", x="text") == "no such text",
+                  f"{code}: a missing text is not the English one")
+            check(i18n.tn("no {n}", "none {n}", 1) == "no 1",
+                  f"{code}: a missing singular is not the English one")
+    finally:
+        os.environ[i18n.ENVIRONMENT] = before or i18n.DEFAULT
+        i18n.activate(saved)
 
 
 def check_behaviour() -> None:
@@ -393,7 +551,12 @@ def check_choice() -> None:
         check(i18n.resolve("auto") == "de" and i18n.resolve("en") == "en",
               "the released German is not chosen")
         i18n.RELEASED = released
-        check("de" in i18n.RELEASED, "German is not released")
+        check(i18n.RELEASED == i18n.LANGUAGES,
+              f"not every language is released: {i18n.RELEASED}")
+        environment(LANG="tr_TR.UTF-8")
+        check(i18n.resolve("auto") == "tr" and i18n.resolve("pl") == "pl",
+              "a released language is not chosen by the system or the setting")
+        environment(LANG="de_DE.UTF-8")
         check_settings_of_a_start(environment)
         environment(**{i18n.ENVIRONMENT: "de"})
         check(i18n.resolve("en") == "de", "the variable does not win")
@@ -435,7 +598,8 @@ def check_settings_of_a_start(environment) -> None:
     before = i18n.active()
     try:
         for locale, system in (("de_DE.UTF-8", "de"), ("en_US.UTF-8", "en"),
-                               ("fr_FR.UTF-8", "en"), ("C", "en")):
+                               ("fr_FR.UTF-8", "fr"), ("pt_BR.UTF-8", "pt"),
+                               ("ja_JP.UTF-8", "en"), ("C", "en")):
             environment(LANG=locale)
             for held, want in ((Held(), system), (Held("auto"), system),
                                (Held(None), system), (Held(""), system),
@@ -580,24 +744,34 @@ def main(argv=None) -> int:
     found: dict = {}
     for path in sources():
         keys_of(path, found, problems)
-    check_table(found)
+    for code in translations():
+        check_table(found, code)
+    check_no_terminal_commands(found)
+    check_descriptions()
+    check_headings_in_capitals()
+    check_without_catalogue()
     check_converted()
     check_behaviour()
     check_stored_lines()
     check_choice()
     check_numbers_months_and_errors()
     check_dates()
-    tables = {"text": de.TEXTS, "plural": de.PLURALS}
-    missing = [(where, key) for (kind, key), (where, _english) in found.items()
-               if key not in tables[kind]]
-    print(f"{len(found) - len(missing)} of {len(found)} texts have a German one")
-    if "--missing" in argv:
-        below = argv[argv.index("--missing") + 1:]
-        for where, key in sorted(missing, key=lambda pair: pair[0]):
-            if not below or where.startswith(tuple(below)):
-                print(f"  {where}: {key!r}")
-    if missing and "de" in i18n.RELEASED:
-        problems.append(f"German is released and {len(missing)} text(s) have none")
+    for code in translations():
+        if code not in i18n.RELEASED and not (ROOT / "wft" / "i18n" / f"{code}.py").is_file():
+            continue
+        texts, plurals = i18n.catalogue(code)
+        tables = {"text": texts, "plural": plurals}
+        missing = [(where, key) for (kind, key), (where, _english) in found.items()
+                   if key not in tables[kind]]
+        name = "German" if code == "de" else i18n.NAMES[code]
+        print(f"{len(found) - len(missing)} of {len(found)} texts have a {name} one")
+        if "--missing" in argv:
+            below = argv[argv.index("--missing") + 1:]
+            for where, key in sorted(missing, key=lambda pair: pair[0]):
+                if not below or where.startswith(tuple(below)):
+                    print(f"  {where}: {key!r}")
+        if missing and code in i18n.RELEASED:
+            problems.append(f"{name} is released and {len(missing)} text(s) have none")
     for problem in problems:
         print(f"FAIL {problem}")
     print("ok" if not problems else f"{len(problems)} problem(s)")

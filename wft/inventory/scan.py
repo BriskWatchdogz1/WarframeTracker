@@ -533,8 +533,11 @@ class ScreenNames(list):
     """
 
     def __init__(self, language: str, english: dict[str, str],
-                 shown: dict[str, str]):
+                 shown: dict[str, str], heads: dict[str, str] | None = None):
         super().__init__(english)
+        #: The word of a key that tells its thing apart, where that is not
+        #: simply the first one (`_head_words`).
+        self.heads = heads or {}
         self.language = language
         self.english = english
         self.shown = shown
@@ -592,7 +595,43 @@ def screen_lookup(connection: sqlite3.Connection,
         key = match_mod.normalise(name, language, rank=False)
         if key and key not in english:
             decoys[key] = None
-    return Lookup(entries, ScreenNames(language, english, shown), list(decoys))
+    heads = (_head_words(connection, game, english, language)
+             if gamelang.of(language).base_letters else None)
+    return Lookup(entries, ScreenNames(language, english, shown, heads),
+                  list(decoys))
+
+
+def _head_words(connection: sqlite3.Connection, game, english: dict[str, str],
+                language: str) -> dict[str, str]:
+    """{key: the word that tells its thing apart}, for a language that may put
+    the part or the word for relic in front of the name.
+
+    It is the first word of the item's name in the game's language that the key
+    holds; for what has no item, the first word of the key that names something.
+    """
+    entry = gamelang.of(language)
+    generic = entry.compared_fillers | {
+        match_mod.normalise(entry.relic_word, language).casefold()}
+    item_of = dict(connection.execute(
+        "SELECT p.name, i.name FROM parts p "
+        "JOIN items i ON i.unique_name = p.item_unique").fetchall())
+    heads: dict[str, str] = {}
+    for key, name in english.items():
+        own = [word for word in key.split()
+               if len(word) > 1 and word.casefold() not in generic]
+        if not own:
+            continue
+        head = own[0]
+        item = item_of.get(name)
+        if item:
+            have = {word.casefold(): word for word in own}
+            for word in match_mod.normalise(game(item), language,
+                                            rank=False).split():
+                if word.casefold() in have:
+                    head = have[word.casefold()]
+                    break
+        heads[key] = head
+    return heads
 
 
 #: Where a tile actually starts, relative to the grid's row position, as a
@@ -1004,9 +1043,13 @@ SECOND_LINE_BELOW = 0.2
 SECOND_LINE_TOP = 0.55
 
 
-def _judge_built_item(name: str, texts: list[str], blueprint: str) -> str | None:
+def _judge_built_item(name: str, texts: list[str], blueprint: str,
+                      language: str = gamelang.DEFAULT) -> str | None:
     """What the lines under a built item's name say: None when they show a rank,
     else why it has to be asked. `blueprint` is the game's word for one."""
+    if gamelang.of(language).base_letters:
+        blueprint = gamelang.fold(blueprint, language)
+        texts = [gamelang.fold(text, language) for text in texts]
     word = blueprint.casefold()
     if any(fuzz.partial_ratio(word, text.casefold()) >= NAME_FLOOR
            for text in texts if len(text) >= len(word) - 2):
@@ -1084,7 +1127,7 @@ def _prove_built_items(candidates, names: ScreenNames, cells, grid, frame_files,
     asked = 0
     for candidate in todo:
         doubt = _judge_built_item(candidate.name, texts.get(id(candidate), []),
-                                  word)
+                                  word, names.language)
         if doubt is None:
             continue
         candidate.alternative = f"{candidate.name} Blueprint"
@@ -3182,19 +3225,20 @@ def decide_cell(hypotheses, names: list[str], ignored: list[str],
     # Prime twin is a question, and the review shows both.
     doubt = None
     doubt_word = None
+    head = getattr(names, "heads", {}).get(best[0])
     #: The winner's name as the game writes it, and as the database does.
     written = names.shown[best[0]] if language != gamelang.DEFAULT else best[0]
     name = names.english[best[0]] if language != gamelang.DEFAULT else best[0]
     if best[1] < 100 and _has_prime_twin(best[0], names):
         doubt = msg("{name} has a Prime version, and a reading that lost the "
                     "word would look exactly like this", name=written)
-    elif _head_score(best[2], best[0]) < HEAD_MATCH_MIN:
+    elif _head_score(best[2], head or best[0]) < HEAD_MATCH_MIN:
         # The first word of a name is the part that identifies it: hundreds of
         # names end "Prime Blueprint", and only one begins "Pandero". A reading
         # that lost the beginning scores high on what everything shares and
         # says nothing about which one it is - "le Prime Blueprint" matched Lex
         # Prime Blueprint at 97.3 and went straight into the inventory.
-        doubt_word = best[0].split()[0]
+        doubt_word = head or best[0].split()[0]
         doubt = msg("the reading does not clearly carry the word {word}",
                     word=quoted(doubt_word))
 
@@ -3266,6 +3310,8 @@ def shows_whole_inventory(words: list, scrolls: dict, heights: dict,
     away. Counted per file, so that one such recording in a folder is enough.
     """
     title = gamelang.of(language).whole_tab
+    if not title:                       # not known in this language
+        return False
     read: dict[int, set] = {}
     titled: dict[int, set] = {}
     for word in words:

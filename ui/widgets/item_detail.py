@@ -16,13 +16,14 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QCheckBox, QDialog, QLabel, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QDialog, QLabel, QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 
 from ui import theme
 from ui.widgets.dialog_size import fit_dialog
 from ui.widgets.relic_detail import RARITY_WORDS
 from ui.widgets.tables import simple_table
+from ui.widgets.wrap_check import WrapCheckBox
 from wft.data import db as dbq
 from wft.i18n import shown, t
 
@@ -97,7 +98,7 @@ def add_keep_box(connection, layout, item_unique: str, item_name: str,
                    "the items built from it needs, and holds that many sets "
                    "of pieces back.", item=item_name)
 
-    box = QCheckBox(label)
+    box = WrapCheckBox(label)
     box.setChecked(dbq.is_kept(connection, item_unique))
 
     def write(checked: bool) -> None:

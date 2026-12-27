@@ -67,6 +67,7 @@ _REVIEW = N_("{count} item(s) reached their rank cap — review them before they
 _APPLIED = N_("{count} newly mastered: {names}")
 _MORE = N_("{names} (+{more} more)")
 _COPY = N_("{message}; server copy from {time} UTC")
+_FORGOTTEN = N_("the inventory has been deleted since")
 
 _STAMP = "%Y-%m-%d %H:%M:%S"
 _ID = re.compile(r"[0-9a-f]{24}", re.IGNORECASE)
@@ -185,8 +186,8 @@ def request(url: str, limit: int = MAX_BYTES) -> Fetched:
         return Fetched(int(exc.code), b"", {}, f"HTTP {exc.code}")
     except (urllib.error.URLError, http.client.HTTPException, OSError,
             ValueError) as exc:
-        reason = getattr(exc, "reason", None) or exc
-        return Fetched(None, b"", {}, f"{type(exc).__name__}: {reason}")
+        # The raw error is already in the log (`net.recorded`).
+        return Fetched(None, b"", {}, net.reason(exc))
 
 
 def snapshot_time(headers: dict, now: datetime) -> datetime:
@@ -286,8 +287,18 @@ def names_line(found: dict, limit: int = 3) -> str:
 def recall(detail: str) -> str:
     """A stored detail of a profile request with its `Text`, for the interface."""
     return read_back(detail, (_COPY, _APPLIED, _MORE, _NOTHING, _REVIEW, _OLD,
-                              _UNSAVED, _UNUSABLE, NO_ANSWER,
+                              _UNSAVED, _UNUSABLE, NO_ANSWER, _FORGOTTEN,
+                              net.NO_CONNECTION, net.NO_SERVER, net.UNEXPECTED,
                               *mastery.PROBLEMS))
+
+
+def forget_results(connection: sqlite3.Connection) -> None:
+    """Take out of the log what the answered requests reported, for a deleted
+    inventory: "2 newly mastered" would name mastery that is gone. The requests
+    stay, so the pause between two of them still holds. Does not commit."""
+    connection.execute(
+        "UPDATE fetch_log SET detail = ? WHERE job = ? AND status = 200",
+        (str(_FORGOTTEN), JOB))
 
 
 def apply_entries(connection: sqlite3.Connection, entries: list) -> dict:

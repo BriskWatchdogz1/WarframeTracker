@@ -415,6 +415,14 @@ def apply(name: str = DEFAULT_THEME, font_pt: int = DEFAULT_FONT_PT) -> str:
     global _gap, _scroll, _arrow_box, _arrow_w, _arrow_h, _spin_w, _spin_arrow
     font_px = _font_pt * 96 / 72
     _gap = max(8, round(font_px * 0.62))
+    # A button's padding (0.53em by 1.07em; Qt's em is the line, about 1.25
+    # times the font's pixels) less the pixel the focus ring adds.
+    global _focus_down, _focus_across
+    _focus_down = max(1, round(font_px * 1.25 * 0.53) - 1)
+    _focus_across = max(1, round(font_px * 1.25 * 1.07) - 1)
+    global _primary_down, _primary_across
+    _primary_down = max(0, _focus_down - 1)
+    _primary_across = max(0, _focus_across - 1)
     _scroll = max(12, round(font_px * 0.8))
     _arrow_box = max(22, round(font_px * 1.7))
     _arrow_w = max(10, round(font_px * 0.7))
@@ -763,6 +771,31 @@ QPushButton {{
     color: {TEXT};
 }}
 
+/* Where the keyboard is: a ring of the text's colour, two pixels wide, which
+   stands out on every theme's ground and on its accent. The padding gives up
+   the pixel the ring adds, so nothing moves. */
+QPushButton:focus {{
+    border: 2px solid {TEXT};
+    padding: {_focus_down}px {_focus_across}px;
+}}
+
+QToolButton#FilterChip:focus {{
+    border: 2px solid {TEXT};
+}}
+
+QCheckBox::indicator:focus, QRadioButton::indicator:focus {{
+    border-color: {TEXT};
+}}
+
+QCheckBox:focus, QRadioButton:focus {{
+    text-decoration: underline;
+}}
+
+QTabBar::tab:selected:focus {{
+    border-bottom: {_edge}px solid {TEXT};
+    color: {TEXT};
+}}
+
 QPushButton:hover {{
     background-color: {ACCENT_DIM};
     border-color: {ACCENT};
@@ -787,6 +820,13 @@ QPushButton#Primary:hover {{
 QPushButton#Primary:disabled {{
     background-color: {BORDER};
     color: {TEXT_FAINT};
+}}
+
+/* The rule for QPushButton:focus loses against the "border: none" above. It
+   has no border of its own to take a pixel from, hence the smaller padding. */
+QPushButton#Primary:focus {{
+    border: 2px solid {TEXT};
+    padding: {_primary_down}px {_primary_across}px;
 }}
 
 QLineEdit, QComboBox, QSpinBox {{
@@ -912,6 +952,12 @@ QTabBar::tab:selected {{
 QTabBar::tab:hover:!selected {{
     color: {TEXT};
     border-bottom: {_edge}px solid {BORDER};
+}}
+
+/* The arrows of a tab bar that does not fit: as wide as the text asks for,
+   not the 16 pixels they are at every size otherwise. */
+QTabBar::scroller {{
+    width: {_arrow_box}px;
 }}
 
 /* A message box wraps its text at whatever width the first line happens to

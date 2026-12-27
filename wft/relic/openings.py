@@ -56,9 +56,9 @@ class Opening:
 
 
 def percent(chance: float) -> str:
-    """A chance as the pages show it: "38 %". One place, so the Fissures
+    """A chance as the pages show it: "38%". One place, so the Fissures
     table, the Rewards briefing and the tests read the same figure."""
-    return f"{min(1.0, max(0.0, chance)) * 100:.0f} %"
+    return f"{min(1.0, max(0.0, chance)) * 100:.0f}%"
 
 
 def needed(connection, part_unique: str,

@@ -77,7 +77,12 @@ def run_trigger(cfg, report=lambda _msg: None) -> TriggerResult:
     R.load_overrides(cfg)
     language = gamelang.current(cfg).code
     window_class = str(cfg.get("game.window_class", ""))
-    game = cap.find_game(window_class) if window_class else None
+    try:
+        game = cap.find_game(window_class) if window_class else None
+    except cap.CaptureError as exc:
+        return TriggerResult(None, msg(
+            "The game window could not be looked for: {detail}",
+            detail=error_text(exc)), 0)
     if game is None:
         return TriggerResult(None, msg("Game window not found (class {name}).",
                                        name=repr(window_class)), 0)
