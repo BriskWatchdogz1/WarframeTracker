@@ -3,6 +3,12 @@
 Die Änderungen, die man wissen sollte, die neuesten zuerst. Wie jetzt alles
 funktioniert, steht in GUIDE.de.pdf.
 
+## 1.7.3 — 2026-12-28
+
+Ersetzt 1.7.2 (2026-12-27).
+
+- **Ein Belohnungsbildschirm mit 3 Belohnungen kommt nicht mehr als 4 nicht erkannte Karten heraus.**
+
 ## 1.7.2 — 2026-12-27
 
 Ersetzt 1.7.1 (2026-12-27).

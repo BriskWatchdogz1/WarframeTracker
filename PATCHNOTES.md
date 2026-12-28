@@ -3,6 +3,12 @@
 The changes worth knowing about, newest first. How everything works now is in
 GUIDE.pdf.
 
+## 1.7.3 — 2026-12-28
+
+Replaces 1.7.2 (2026-12-27).
+
+- **A reward screen with three rewards no longer comes out as four cards that are not recognised.**
+
 ## 1.7.2 — 2026-12-27
 
 Replaces 1.7.1 (2026-12-27).

@@ -338,11 +338,12 @@ def _read_and_rank(cfg, connection, candidates, reward_count, report, grab,
                                           connection, report, wide,
                                           ahead.tiles(attempt), language)
                 attempts.append((attempt, clean, rewards))
-                # Every tile read as a name; nothing to gain by trying a layout
-                # that fits fewer of them.
-                if clean == attempt:
+                # Every tile holds a name for sure; nothing to gain by trying
+                # a layout that fits fewer of them. Tiles that only pass for a
+                # name do not end the search: halves of two names do that too.
+                if sure_tiles(rewards, narrowed) == attempt:
                     break
-            rewards = pick_layout(attempts)
+            rewards = pick_layout(attempts, narrowed)
     except E.OcrUnavailable as exc:
         return TriggerResult(None, error_text(exc), reward_count,
                              language=language)
@@ -360,11 +361,40 @@ def _read_and_rank(cfg, connection, candidates, reward_count, report, grab,
                          language=language)
 
 
-def pick_layout(attempts: list[tuple[int, int, list]]) -> list:
+def _sure(raw: str, named: bool, score: float, narrowed: bool) -> bool:
+    """Whether a tile's reading is a name for sure, not something that passes
+    for one.
+
+    Forma is, and so is a part from the relics the log named: that list holds
+    what can be on the screen. A part out of every prime part there is counts
+    only from the score its name may go on the board at. Under it six hundred
+    names answer half a name as readily as a whole one: "Sevagoth Pt Blue",
+    the left half of one tile and the right half of the next, is Sevagoth
+    Prime Blueprint at 75.
+    """
+    from wft.relic import match as M, score as S
+
+    if S.looks_like_forma(raw):
+        return True
+    return named and (narrowed or score >= M.WIDE_NAME_SCORE)
+
+
+def sure_tiles(rewards: list, narrowed: bool) -> int:
+    """How many of a layout's tiles hold a name for sure (`_sure`)."""
+    return sum(1 for reward in rewards
+               if _sure(reward.raw_text, bool(reward.part_unique),
+                        reward.match_confidence, narrowed))
+
+
+def pick_layout(attempts: list[tuple[int, int, list]],
+                narrowed: bool = True) -> list:
     """Choose between the layouts that were read. `(slots, clean, rewards)`.
 
-    Most tiles read as a name wins, and **a tie goes to the layout with fewer
-    slots.** That second half is the whole function.
+    Most tiles that hold a name for sure wins (`sure_tiles`). Three rewards
+    read at the four-tile positions gave four tiles that each passed for a
+    name read badly, and that layout was kept over the one that read all
+    three outright. Then most tiles read as a name at all, and **a tie
+    goes to the layout with fewer slots.**
 
     A two-reward screen puts its two tiles either side of the centre, which is
     exactly where slots two and three of a four-tile layout fall. So the
@@ -379,7 +409,8 @@ def pick_layout(attempts: list[tuple[int, int, list]]) -> list:
     """
     if not attempts:
         return []
-    return max(attempts, key=lambda a: (a[1], -a[0]))[2]
+    return max(attempts,
+               key=lambda a: (sure_tiles(a[2], narrowed), a[1], -a[0]))[2]
 
 
 #: How much the second look blows a failed crop up. Measured on the Daikyu
@@ -420,19 +451,31 @@ def _identified(found, anything) -> bool:
     return bool(found.part_unique or anything.part_unique)
 
 
+def _answer(found, anything):
+    """The match a tile is named by: the narrow list's, or the wide list's
+    where that one is good enough to be named at all and strictly better."""
+    from wft.relic import match as M
+
+    if (anything.part_unique and anything.score >= M.WIDE_NAME_SCORE
+            and (not found.part_unique or anything.score > found.score)):
+        return anything
+    return found
+
+
 def _read_tile(engine, image, candidates, wide, first_look=None, stop=None,
                language=gamelang.DEFAULT):
     """OCR and match one crop: `(raw, found, anything)`.
 
     No database and no report, so it may run off the reading thread.
-    `first_look` is told once, after the first pass, whether that pass
-    identified the tile (False too when it raised). A set `stop` means nobody
-    will ask for the answer any more, so the second look is left out.
+    `first_look` is told once, after the first pass, whether that pass read
+    a name for sure (`_sure`; False too when it raised). A set `stop` means
+    nobody will ask for the answer any more, so the second look is left out.
     """
     from wft.ocr import engine as E
     from wft.relic import match as M
 
     identified = False
+    sure = False
     try:
         raw = E.read_lines(engine.read(image))
         found = M.match(raw, candidates, language=language)
@@ -445,9 +488,12 @@ def _read_tile(engine, image, candidates, wide, first_look=None, stop=None,
         anything = (M.match(raw, wide, language=language)
                     if wide is not None else found)
         identified = _identified(found, anything)
+        named = _answer(found, anything)
+        sure = _sure(raw, bool(named.part_unique), named.score,
+                     wide is not None)
     finally:
         if first_look is not None:
-            first_look(identified)
+            first_look(sure)
 
     # A tile neither list identified gets one more look, enlarged. The name is
     # usually there and legible - the Daikyu screen's first tile was, to a
@@ -474,9 +520,10 @@ class _ReadAhead:
     One `tesseract` call is mostly its own start-up, and a screen with two or
     three rewards needed all three layouts - a dozen calls in a row, three
     seconds of the fifteen. The tiles of the first layout are started
-    together; the moment one of them misses on its first look, the other
-    layouts are started too, without waiting for its second one. A screen
-    that reads clean at the first try costs the same calls as before.
+    together; the moment one of them is not a name for sure on its first
+    look, the other layouts are started too, without waiting for its second
+    one. A screen that reads clean at the first try costs the same calls as
+    before.
 
     Only the reading runs on the threads. Grabbing, the database and the log
     lines stay on the caller's thread, in the old order. An engine that is not
@@ -581,9 +628,7 @@ def _read_at(reward_count, engine, grab, candidates, connection, report,
         # good enough to be named at all *and* strictly better than the
         # narrow one — held to WIDE_NAME_SCORE, since six hundred candidates
         # forgive far less than twenty-three.
-        if (anything.part_unique and anything.score >= M.WIDE_NAME_SCORE
-                and (not found.part_unique or anything.score > found.score)):
-            found = anything
+        found = _answer(found, anything)
 
         # Read at all, whichever list answered. The narrow list's rescue pass
         # identifies readings the wide ratio rejects, and an identified tile

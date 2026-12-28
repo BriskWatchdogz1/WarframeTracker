@@ -2,6 +2,12 @@
 # same number of lines in the same order. The date stands in the English file only.
 
 [[release]]
+version = "1.7.3"
+lines = [
+    "Ein Belohnungsbildschirm mit 3 Belohnungen kommt nicht mehr als 4 nicht erkannte Karten heraus",
+]
+
+[[release]]
 version = "1.7.2"
 lines = [
     "Ein Relikt, das du vor dem Lauf verfeinert hast, wird ohne Rückfrage von seinem Stapel abgezogen, wenn nur einer in Frage kommt",

@@ -7279,6 +7279,78 @@ def _check_the_reward_layouts_are_read_side_by_side(cfg, problems: list) -> None
         patches.restore()
 
 
+def _check_weak_guesses_do_not_keep_the_wrong_layout(cfg, problems: list) -> None:
+    """Three rewards are read as three, though the four-tile layout guesses at every tile.
+
+    A screen seen in play: two two-line names with a Forma between them. Read
+    at the four-tile positions every crop held halves of two names, and each
+    half was near enough to some prime part to pass for a name read badly
+    ("Sevagoth Pt Blue" for Sevagoth Prime Blueprint at 75). Four tiles out of
+    four counted as read, the search stopped there, and the three-tile layout,
+    which reads all three names outright, was never tried: four cards, none of
+    them recognised. The readings below are the ones tesseract gave for that
+    screen, so no picture and no tesseract are needed.
+    """
+    import numpy
+
+    from ui.workers import relic_trigger as RT
+    from wft.data import db as dbq
+    from wft.ocr import engine as E
+    from wft.relic import match as M, regions as R
+
+    seen = {4: ["Sevagoth Pt Blue", "me Systems il print FormaE",
+                "S AT eyre Prim lueprint ~ Blue", "a'Systems print"],
+            3: ["Sevagoth Prime Systems' Blueprint", "e 137 Ui Forma Blueprint",
+                "Gyre Prime Systems ~ Blueprint"],
+            # Two tiles sit where the middle two of four do: the same crops.
+            2: ["me Systems il print FormaE", "S AT eyre Prim lueprint ~ Blue"]}
+    shown = ["Sevagoth Prime Systems Blueprint", "Forma Blueprint",
+             "Gyre Prime Systems Blueprint"]
+
+    connection = dbq.connect(cfg.db_path)
+    wide = M.all_prime_parts(connection)
+    connection.close()
+    by_name = {c.name: c for c in wide}
+    if any(name not in by_name for name in shown):
+        print("SKIPPED: weak guesses: the game data has no Sevagoth Prime or "
+              "Gyre Prime")
+        return
+    # What the log would give: the parts on the screen and a relic's worth of
+    # others, none of them one of the parts the halves pass for.
+    others = [c for c in wide if c.name not in shown
+              and not any(word in c.name for word in ("Sevagoth", "Gyre", "Ash"))]
+    narrow = [by_name[name] for name in shown] + others[:15]
+
+    marks: dict = {}
+    for count in seen:
+        for position in range(count):
+            marks.setdefault(R.name_region(position, count).as_tuple(),
+                             count * 10 + position)
+
+    def grab(region):
+        return numpy.full((4, 4), marks[region.as_tuple()], numpy.uint8)
+
+    def canned(_engine, image, psm=None):
+        mark = int(round(float(numpy.asarray(image).mean())))
+        return E.Reading(seen[mark // 10][mark % 10])
+
+    patches = _Patches()
+    try:
+        patches.set(E.Engine, "read", canned)
+        for label, candidates, narrowed in (("with the log", narrow, True),
+                                            ("without the log", wide, False)):
+            result = RT._read_and_rank(cfg, dbq.connect(cfg.db_path), candidates,
+                                       4, lambda _line: None, grab,
+                                       narrowed=narrowed)
+            names = [r.name for r in result.verdict.rewards] if result.verdict else []
+            if names != shown:
+                problems.append(f"weak guesses, {label}: three rewards were read "
+                                f"as {result.reward_count}: {names}")
+    finally:
+        patches.restore()
+    print("weak guesses       : three rewards stay three")
+
+
 def _check_the_hotkey_keeps_the_last_reward_screen(app, cfg, problems: list) -> None:
     """A press keeps the window's picture and its reading in memory, and only there.
 
@@ -19732,6 +19804,7 @@ def main() -> int:
         (_check_relic_panel_reads_a_screen, ("cfg",)),
         (_check_read_at_reads_the_squad_screen, ("cfg",)),
         (_check_the_reward_layouts_are_read_side_by_side, ("cfg",)),
+        (_check_weak_guesses_do_not_keep_the_wrong_layout, ("cfg",)),
         (_check_a_german_reward_screen, ("app", "cfg")),
         (_check_a_german_inventory_picture, ("app", "cfg")),
         (_check_the_hotkey_keeps_the_last_reward_screen, ("app", "cfg")),

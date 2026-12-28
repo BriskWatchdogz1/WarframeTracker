@@ -7,6 +7,13 @@
 # lines    1 to 6 very short lines
 
 [[release]]
+version = "1.7.3"
+date = "2026-12-28"
+lines = [
+    "A reward screen with three rewards no longer comes out as four cards that are not recognised",
+]
+
+[[release]]
 version = "1.7.2"
 date = "2026-12-27"
 lines = [
