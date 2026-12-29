@@ -3,6 +3,12 @@
 Die Änderungen, die man wissen sollte, die neuesten zuerst. Wie jetzt alles
 funktioniert, steht in GUIDE.de.pdf.
 
+## 1.8.1 — 2026-12-29
+
+Ersetzt 1.8 (2026-12-29).
+
+- **2 Befehle schreiben deinen Bestand für ein anderes Programm in eine Datei: wf upgrades write-holdings und wf inventory --write.**
+
 ## 1.8 — 2026-12-29
 
 Ersetzt 1.7.3 (2026-12-28).

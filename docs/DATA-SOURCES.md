@@ -100,8 +100,9 @@ found that tells which entries the game leaves out.
 
 `wft/upgrades/transfer.py` reads and writes one JSON format. `wf upgrades
 import FILE` reads it (`--dry-run` only says what would happen), `wf upgrades
-write-prices FILE` writes the prices of the database in it, and `wf upgrades
-status` shows what is there. Both sections may be left out.
+write-prices FILE` writes the prices of the database in it, `wf upgrades
+write-holdings FILE` the mods and arcanes held, and `wf upgrades status` shows
+what is there. Both sections may be left out.
 
 ```json
 {"format": "warframe-tracker-upgrades", "version": 1,
@@ -127,6 +128,55 @@ status` shows what is there. Both sections may be left out.
   be left out with `--skip-unknown`.
 
 `write-prices` cuts `fetched_at` to the day (`00:00:00Z`).
+
+`write-holdings` writes the `holdings` section alone, so that another program
+can read what is held, and `wf upgrades import` takes the file back.
+
+- Each kind, `mod` and `arcane`, is there with `"complete": true`, also with no
+  rows: what the file does not name is not held.
+- A row is one thing at one rank: `unique_name`, `name`, `rank`, `count` and
+  `max_rank` (the highest rank the thing has). `name` and `max_rank` are for the
+  reader, an import passes over them. Rows are sorted by `unique_name`, then
+  rank, an unknown one (`null`) first.
+- `read_at` is the time of the newest import of that kind that still stands, and
+  left out where there is none. A count corrected by hand does not move it.
+- `written_at`, beside `holdings`, is when the file was written.
+- A thing only the market or the curated file knows is an unknown name to an
+  installation that does not have it (`--skip-unknown`).
+
+### The file of parts, built items and relics
+
+`wf inventory --write FILE` writes what is held of them. Nothing reads
+this file back; a backup is what restores.
+
+```json
+{"format": "warframe-tracker-inventory", "version": 1,
+ "written_at": "2026-01-02T15:00:00Z",
+ "parts": [{"unique_name": "/Lotus/...", "name": "Rhino Prime Blueprint",
+            "item": "/Lotus/...", "needed": 1, "blueprint": true, "count": 2,
+            "source": "manual", "updated_at": "2026-01-02T12:00:00Z"}],
+ "items": [{"unique_name": "/Lotus/...", "name": "Rhino Prime",
+            "category": "warframe", "prime": true, "count": 0,
+            "mastered": true, "source": "profile", "updated_at": null}],
+ "relics": [{"unique_name": "/Lotus/...", "name": "Axi H3 Relic [Radiant]", "count": 3,
+             "source": "video", "updated_at": "2026-01-02T12:00:00Z"}]}
+```
+
+- `parts` and `relics` hold what has a count above 0. `items` also holds what is
+  mastered and no longer held, with a count of 0.
+- Each refinement of a relic is a row of its own; all but Intact name it in
+  brackets.
+- `name` is English, and null where the game data does not have the thing.
+- A row of `items` says what it is: `category` as the tracker files it (such as
+  `warframe`, `primary` or `melee`) and `prime`.
+- A row of `parts` says what it belongs to: `item` is the `unique_name` of that
+  item (null where there is none), `needed` how many of the part the item takes,
+  and `blueprint` whether the part is a blueprint.
+- `category`, `prime`, `item`, `needed` and `blueprint` are null where the game
+  data does not have the thing.
+- Times are UTC. `updated_at` is null where the row carries none, as for an item
+  known only as mastered.
+- Rows are sorted by `unique_name`.
 
 A release brings prices in `wft/data/upgrade_prices.json`, written with
 `write-prices` before it is built. A start of the tracker or of `wf` takes them

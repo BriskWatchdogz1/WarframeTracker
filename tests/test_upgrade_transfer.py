@@ -357,6 +357,41 @@ check(price_rows(empty) == expected,
       f"round trip: {price_rows(empty)} != {expected}")
 check(catalogue.get(empty, A)["name"] == "Parry", "the name of a brought thing")
 
+# --- the holdings written ------------------------------------------------------
+conn = database()
+held_file = home / "holdings.json"
+check(T.write_holdings(conn, held_file) == 0, "the count of an empty database")
+got = T.load(held_file)
+check(not got.problems and not got.prices
+      and got.holdings == {k: {"complete": True, "read_at": None, "rows": {}}
+                           for k in catalogue.KINDS},
+      f"nothing held, written: {got}")
+
+T.apply_holdings(conn, loaded(holdings={"mod": section(
+    row(V, 10, 1), row(V, 0, 3), row(B, None, 2),
+    read_at="2026-01-02T12:00:00Z")}), T.SOURCE)
+holdings.set_count(conn, E, 0, 4)
+check(T.write_holdings(conn, held_file) == 4, "the count of rows")
+data = json.loads(held_file.read_text(encoding="utf-8"))
+mods = data["holdings"]["mod"]
+check(list(data["holdings"]) == list(catalogue.KINDS)
+      and data["written_at"].endswith("Z")
+      and mods["read_at"] == "2026-01-02T12:00:00Z"
+      and "read_at" not in data["holdings"]["arcane"], f"the head: {data}")
+check([(r["unique_name"], r["name"], r["rank"], r["count"], r["max_rank"])
+       for r in mods["rows"]] == [(B, "Parry", None, 2, 5),
+                                  (V, "Vitality", 0, 3, 10),
+                                  (V, "Vitality", 10, 1, 10)],
+      f"order, names and the unknown rank: {mods['rows']}")
+got = T.load(held_file)
+plan = T.preview(conn, got)
+check(not got.problems and not plan["problems"]
+      and (plan["new"], plan["changed"], plan["zeroed"], plan["unchanged"])
+      == (0, 0, 0, 4), f"read back into the same database: {plan}")
+empty = database()
+T.apply_holdings(empty, got, T.SOURCE)
+check(stored(empty) == stored(conn), f"into an empty database: {stored(empty)}")
+
 # --- the command ----------------------------------------------------------------
 cli = home / "cli"
 env = dict(os.environ, HOME=str(cli), XDG_CONFIG_HOME=str(cli / "config"),
@@ -416,6 +451,13 @@ check(done.returncode == 0
       and {r["slug"] for r in T.load(home / "cli-out.json").prices}
       - {r["slug"] for r in shipped.prices} == {only["slug"]},
       f"write-prices: {done.stdout}{done.stderr}")
+
+done = wf("write-holdings", str(home / "cli-held.json"))
+check(done.returncode == 0 and "Wrote 1 row(s) of mods and arcanes to"
+      in done.stdout, f"write-holdings: {done.stdout}{done.stderr}")
+done = wf("write-holdings", str(home / "no-such-folder" / "file.json"))
+check(done.returncode == 1 and "Could not write" in done.stderr
+      and "Traceback" not in done.stderr, f"a path that fails: {done.stderr}")
 
 # --- an id of the market's own, and its twin ---------------------------------
 REFLEX = thing("Reflex", unique="/Lotus/Export/Reflex")

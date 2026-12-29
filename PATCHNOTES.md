@@ -3,6 +3,12 @@
 The changes worth knowing about, newest first. How everything works now is in
 GUIDE.pdf.
 
+## 1.8.1 — 2026-12-29
+
+Replaces 1.8 (2026-12-29).
+
+- **Two commands write what you hold to a file for another program: wf upgrades write-holdings and wf inventory --write.**
+
 ## 1.8 — 2026-12-29
 
 Replaces 1.7.3 (2026-12-28).

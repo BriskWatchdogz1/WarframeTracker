@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from wft import config  # noqa: E402
 from wft import gamelang  # noqa: E402
-from wft.data import build, db as dbq, localnames, publicexport as pe, vaulted  # noqa: E402
+from wft.data import build, db as dbq, inventory_file, localnames, publicexport as pe, vaulted  # noqa: E402
 from wft.upgrades import catalogue, holdings, transfer  # noqa: E402
 
 
@@ -270,6 +270,16 @@ def cmd_inventory(args) -> int:
     """What is recorded, and where each number came from."""
     cfg = config.load()
     conn = dbq.connect(cfg.db_path)
+
+    if args.write:
+        try:
+            parts, items, relics = inventory_file.write(conn, args.write)
+        except OSError as exc:
+            print(f"Could not write {args.write}: {exc}", file=sys.stderr)
+            return 1
+        print(f"Wrote {parts} part(s), {items} built item(s) and {relics} "
+              f"relic(s) to {args.write}")
+        return 0
 
     if args.clear:
         removed = dbq.clear_source(conn, args.clear)
@@ -539,6 +549,19 @@ def cmd_upgrades_write_prices(args) -> int:
     return 0
 
 
+def cmd_upgrades_write_holdings(args) -> int:
+    """Write the mods and arcanes held to a file."""
+    cfg = config.load()
+    conn = dbq.connect(cfg.db_path)
+    try:
+        written = transfer.write_holdings(conn, args.file)
+    except OSError as exc:
+        print(f"Could not write {args.file}: {exc}", file=sys.stderr)
+        return 1
+    print(f"Wrote {written} row(s) of mods and arcanes to {args.file}")
+    return 0
+
+
 def _upgrade_lines(conn) -> list[tuple[int, str]]:
     """(names held, the line that says so) for mods and for arcanes."""
     lines = []
@@ -614,8 +637,11 @@ def main() -> int:
 
     inventory = sub.add_parser("inventory", help="what is recorded, and from where")
     inventory.add_argument("-v", "--verbose", action="store_true")
-    inventory.add_argument("--clear", metavar="SOURCE",
-                           help="remove everything from one source (manual, video, pick)")
+    change = inventory.add_mutually_exclusive_group()
+    change.add_argument("--clear", metavar="SOURCE",
+                        help="remove everything from one source (manual, video, pick)")
+    change.add_argument("--write", metavar="FILE",
+                        help="write the parts, built items and relics to a file")
     inventory.set_defaults(func=cmd_inventory)
 
     scan = sub.add_parser(
@@ -654,6 +680,10 @@ def main() -> int:
         "write-prices", help="write the stored prices to a file")
     action.add_argument("file")
     action.set_defaults(func=cmd_upgrades_write_prices)
+    action = actions.add_parser(
+        "write-holdings", help="write the mods and arcanes held to a file")
+    action.add_argument("file")
+    action.set_defaults(func=cmd_upgrades_write_holdings)
     action = actions.add_parser("status", help="what is held, and the prices")
     action.set_defaults(func=cmd_upgrades_status)
 

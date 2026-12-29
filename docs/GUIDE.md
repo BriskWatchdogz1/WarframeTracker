@@ -1027,6 +1027,10 @@ that came with the file stay. The format is described in the text file
 `docs/DATA-SOURCES.md` in the program folder, under "The file of holdings and
 prices". Download the game data first.
 
+**For another program.** `wf upgrades write-holdings FILE` writes your mods and
+arcanes to a file of the same format, and `wf inventory --write FILE` writes
+your parts, built items and relics to a file.
+
 **What you hold.** The pages **Mods** and **Arcanes** in the group
 **Collection** show a row for each, with **Have** (how many at which rank),
 **Copies**, and two prices: **Rank 0** (not ranked up) and **Max rank**. Each

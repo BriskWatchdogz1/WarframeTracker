@@ -1131,6 +1131,10 @@ die mit der Datei kamen, bleiben. Das Format steht auf Englisch in der Textdatei
 `docs/DATA-SOURCES.md` im Programmordner, unter „The file of holdings and
 prices“. Lade vorher die Spieldaten herunter.
 
+**Für ein anderes Programm.** `wf upgrades write-holdings FILE` schreibt deine
+Mods und Arkana in eine Datei desselben Formats, und `wf inventory --write FILE`
+schreibt deine Teile, gebauten Dinge und Relikte in eine Datei.
+
 **Was du hast.** Die Seiten **Mods** und **Arkana** in der Gruppe **Sammlung**
 zeigen je eine Zeile mit **Bestand** (wie viele auf welchem Rang), **Stück** und
 zwei Preisen: **Rang 0** (nicht gelevelt) und **Rang max**. Jeder ist das, was

@@ -27,6 +27,15 @@ def tilde(value) -> str:
     return text
 
 
+def write_whole(path, text: str) -> None:
+    """Write `text` to `path` as UTF-8 through a file beside it, so that a
+    reader finds the old content or the new one, never half of it."""
+    target = Path(path)
+    part = target.with_name(target.name + ".part")
+    part.write_text(text, encoding="utf-8")
+    os.replace(part, target)
+
+
 def private_dir(path: Path) -> Path:
     """Create the folder, for its owner only when it is new (mode 0700).
 

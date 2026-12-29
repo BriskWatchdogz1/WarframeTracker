@@ -7,6 +7,13 @@
 # lines    1 to 6 very short lines
 
 [[release]]
+version = "1.8.1"
+date = "2026-12-29"
+lines = [
+    "Two commands write what you hold to a file for another program: wf upgrades write-holdings and wf inventory --write",
+]
+
+[[release]]
 version = "1.8"
 date = "2026-12-29"
 lines = [

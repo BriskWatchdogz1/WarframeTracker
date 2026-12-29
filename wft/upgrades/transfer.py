@@ -1,13 +1,14 @@
-"""Holdings and prices of mods and arcanes read from a file, and prices written.
+"""Holdings and prices of mods and arcanes read from a file, and written.
 
 The file is JSON, described in `docs/DATA-SOURCES.md`. It serves 3 things: a
 player brings in what another program has read (`wf upgrades import`), a
 release is given the prices of the machine that builds it
 (`wf upgrades write-prices`), and a start takes those in (`load_shipped`).
+Another program gets the holdings with `wf upgrades write-holdings`.
 
 `load` reads a file and checks its shape. `preview` holds it against a database
-and writes nothing. `apply_holdings` and `apply_prices` write; what they would
-write is decided by the same functions `preview` counts with.
+and writes nothing. `apply_holdings` and `apply_prices` write to the database;
+what they would write is decided by the same functions `preview` counts with.
 
 Times in the file are UTC as `2026-01-02T03:04:05Z`; in the database they are
 as SQLite writes them.
@@ -16,7 +17,6 @@ from __future__ import annotations
 
 import datetime
 import json
-import os
 import re
 import sqlite3
 from pathlib import Path
@@ -24,6 +24,7 @@ from typing import NamedTuple
 
 from wft import logfile
 from wft.market import upgrades as market
+from wft.paths import write_whole
 from wft.upgrades import catalogue, holdings
 
 FORMAT = "warframe-tracker-upgrades"
@@ -330,10 +331,7 @@ def write_prices(connection: sqlite3.Connection, path) -> int:
     text = (f'{{"format": "{FORMAT}", "version": {VERSION},\n'
             f' "prices": {{"written_at": "{_file_time(_now())}", "rows": ['
             + (f"\n{lines}\n" if rows else "") + "]}}\n")
-    target = Path(path)
-    part = target.with_name(target.name + ".part")
-    part.write_text(text, encoding="utf-8")
-    os.replace(part, target)
+    write_whole(path, text)
     return len(rows)
 
 
@@ -472,6 +470,40 @@ def apply_holdings(connection: sqlite3.Connection, transfer: Transfer,
                 complete=transfer.holdings[kind]["complete"], source=source,
                 read_at=transfer.holdings[kind]["read_at"])
             for kind, rows in taken.items()]
+
+
+def write_holdings(connection: sqlite3.Connection, path) -> int:
+    """Write the mods and arcanes held to `path`, and say how many rows.
+
+    Each kind is a complete section: what it does not name is not held, also
+    where nothing of the kind is. `written_at` stands beside `holdings`, where
+    `load` passes over it.
+    """
+    sections = []
+    total = 0
+    for kind in catalogue.KINDS:
+        things = {row["unique_name"]: row
+                  for row in catalogue.all_of(connection, kind)}
+        rows = []
+        for unique, ranks in sorted(holdings.all_held(connection, kind).items()):
+            for rank, count in sorted(ranks.items()):
+                rows.append({
+                    "unique_name": unique, "name": things[unique]["name"],
+                    "rank": None if rank == holdings.UNKNOWN_RANK else rank,
+                    "count": count, "max_rank": things[unique]["max_rank"]})
+        total += len(rows)
+        head = {"complete": True}
+        read_at = holdings.totals(connection, kind).read_at
+        if read_at is not None:
+            head["read_at"] = _file_time(read_at)
+        lines = ",\n".join("   " + json.dumps(row, ensure_ascii=False)
+                           for row in rows)
+        sections.append(f'  "{kind}": {json.dumps(head)[:-1]}, "rows": ['
+                        + (f"\n{lines}\n  " if rows else "") + "]}")
+    write_whole(path, (f'{{"format": "{FORMAT}", "version": {VERSION},\n'
+                       f' "written_at": "{_file_time(_now())}",\n'
+                       ' "holdings": {\n' + ",\n".join(sections) + "}}\n"))
+    return total
 
 
 # -- what is there -----------------------------------------------------------
