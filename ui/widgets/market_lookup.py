@@ -5,10 +5,13 @@ throttle of two requests a second is not here but in `wft.market.client`, where
 it holds for every thread, so the buttons and the reward screen's lookup share
 it.
 A page uses this by inheriting `MarketLookup` and providing `conn`, `cfg`,
-`refresh()` and the two attributes set in `init_market_lookup`.
+`refresh()` and the two attributes set in `init_market_lookup`. A page that asks
+for something else than parts (the trading pages of mods and arcanes) builds its
+own button and runs its requests through `_run_lookup`.
 """
 from __future__ import annotations
 
+import contextlib
 from functools import partial
 from typing import NamedTuple
 
@@ -19,6 +22,26 @@ from ui import theme
 from ui.widgets.filter_chips import Flow
 from wft import logfile, net
 from wft.i18n import error_text, join, msg, shown, t, tn
+
+
+#: How many button lookups of any page are running. They run in the interface
+#: thread and let events through, so what asks by itself looks here first.
+_running = 0
+
+
+@contextlib.contextmanager
+def lookup_running():
+    global _running
+    _running += 1
+    try:
+        yield
+    finally:
+        _running -= 1
+
+
+def running() -> bool:
+    """Whether a page's price button is asking the market right now."""
+    return _running > 0
 
 
 class _LookupFlow(Flow):
@@ -261,11 +284,7 @@ class MarketLookup:
         """Ask the market for these rows, one at a time, and stop when told.
 
         A price younger than `max_age_hours` is not asked for. `again` is
-        "Refresh all prices": its button becomes Stop, and the pause after a
-        refusal holds for it, also when that came after the page was built. A
-        refusal that comes while this runs ends either button's run, whoever
-        got it: the reward screen asks from a thread of its own, and another
-        page can run its own lookup inside this one.
+        "Refresh all prices", see `_run_lookup`.
 
         Synchronous on purpose: one request after the other is all the rate
         allows, so threads would gain nothing here. The interval itself is
@@ -279,6 +298,20 @@ class MarketLookup:
         button becomes the way out, and the rows fetched before it was pressed
         are kept. `processEvents` is already in the loop for the progress
         line; the stop flag rides along with it.
+        """
+        self._run_lookup(key, again, lambda note, may_ask: self._ask_each(
+            uniques, max_age_hours, note, may_ask))
+
+    def _run_lookup(self, key: str, again: bool, ask) -> None:
+        """One press of a button of section `key`: `ask(note, may_ask)` sends
+        its requests, saying its progress in `note` and asking `may_ask()`
+        right before each one.
+
+        The button becomes Stop. With `again` the pause after a refusal holds
+        for it, also when that came after the page was built. A refusal that
+        comes while this runs ends the run, whoever got it: the reward screen
+        asks from a thread of its own, and another page can run its own lookup
+        inside this one.
         """
         from PySide6.QtWidgets import QApplication
         from wft.market import client as market
@@ -315,23 +348,44 @@ class MarketLookup:
         button.setText(t("Stop"))
         button.clicked.disconnect()
         button.clicked.connect(self.stop_fetching)
+        with lookup_running():
+            failure = self._failure_of(lambda: ask(note, may_ask))
+        # Whatever was fetched before a failure is already stored, so the page
+        # is rebuilt either way and the message survives it.
+        self.refresh()
+        if failure:
+            self._market_widgets[key].note.setText(shown(failure))
+        if failure or self._stop_fetch:
+            self._hold_buttons()
+
+    def _ask_each(self, uniques: list[str], max_age_hours: float,
+                  note: QLabel, may_ask) -> None:
+        """The requests of one run of `_fetch_prices`."""
+        from wft.market import client as market
+
+        # At most one item list per click: after it the list is recent, so the
+        # second plan asks for prices only. A part still missing from it is not
+        # traded there and is left out of the requests.
+        if self._lookup_plan(uniques, max_age_hours).catalogue:
+            note.setText(t("Fetching the market's item list…"))
+            if may_ask():
+                market.refresh_catalogue(self.conn)
+                uniques = self._lookup_plan(uniques, max_age_hours).pending
+        for done, unique in enumerate(uniques, start=1):
+            note.setText(t("Asking warframe.market… {done} of {total}",
+                           done=done, total=len(uniques)))
+            if not may_ask():
+                break
+            market.price_for(self.conn, unique, fetch=True,
+                             max_age_hours=max_age_hours)
+
+    def _failure_of(self, run) -> str:
+        """Run the requests of one press; what went wrong, or ""."""
+        from wft.market import client as market
+
         failure = ""
         try:
-            # At most one item list per click: after it the list is recent, so
-            # the second plan asks for prices only. A part still missing from
-            # it is not traded there and is left out of the requests.
-            if self._lookup_plan(uniques, max_age_hours).catalogue:
-                note.setText(t("Fetching the market's item list…"))
-                if may_ask():
-                    market.refresh_catalogue(self.conn)
-                    uniques = self._lookup_plan(uniques, max_age_hours).pending
-            for done, unique in enumerate(uniques, start=1):
-                note.setText(t("Asking warframe.market… {done} of {total}",
-                               done=done, total=len(uniques)))
-                if not may_ask():
-                    break
-                market.price_for(self.conn, unique, fetch=True,
-                                 max_age_hours=max_age_hours)
+            run()
         except market.MarketError as exc:
             failure = error_text(exc)
             if isinstance(exc, market.MarketRefused) and exc.code is not None:
@@ -344,13 +398,7 @@ class MarketLookup:
             traceback.print_exc()
             logfile.exception("prices: the lookup failed")
             failure = t("The lookup failed: {error}", error=net.reason(exc))
-        # Whatever was fetched before a failure is already stored, so the page
-        # is rebuilt either way and the message survives it.
-        self.refresh()
-        if failure:
-            self._market_widgets[key].note.setText(shown(failure))
-        if failure or self._stop_fetch:
-            self._hold_buttons()
+        return failure
 
     def _hold_buttons(self) -> None:
         """Keep the new buttons off for as long as a double click lasts.

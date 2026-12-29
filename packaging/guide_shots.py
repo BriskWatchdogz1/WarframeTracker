@@ -98,11 +98,112 @@ RELICS = {
     "Hydroid Prime Neuroptics": 3,
 }
 
+# -- the sample mods and arcanes ----------------------------------------------
+#
+# Made up like the parts above, and chosen so that the pages show every case:
+# several ranks of one thing, a thin price (two offers), a thing without a
+# price, spares under the list's limit, and an arcane whose spares are a full
+# stack and a rest.
+
+#: name -> {rank: count}
+MODS_HELD = {
+    "Vitality": {10: 1, 0: 3},
+    "Serration": {10: 1, 0: 2},
+    "Split Chamber": {5: 2, 0: 1},
+    "Redirection": {0: 2},
+    "Streamline": {0: 2},
+    "Intensify": {0: 4},
+    "Flow": {3: 1},
+}
+ARCANES_HELD = {
+    "Arcane Energize": {5: 1, 0: 4},
+    "Melee Fortification": {5: 2, 0: 6},
+    "Arcane Avenger": {5: 1, 0: 2},
+    "Arcane Grace": {3: 1},
+    "Arcane Velocity": {0: 5},
+}
+#: name -> (market slug, unranked price, offers, price at maximum rank, offers);
+#: a name not listed here has no price.
+UPGRADE_PRICES = {
+    "Vitality": ("vitality", 6, 24, 38, 7),
+    "Serration": ("serration", 8, 19, 42, 9),
+    "Split Chamber": ("split_chamber", 14, 31, 55, 6),
+    "Redirection": ("redirection", 12, 2, 40, 4),
+    "Intensify": ("intensify", 2, 30, 25, 8),
+    "Flow": ("flow", 5, 11, 20, 5),
+    "Arcane Energize": ("arcane_energize", 16, 42, 290, 12),
+    "Melee Fortification": ("melee_fortification", 3, 27, 95, 6),
+    "Arcane Avenger": ("arcane_avenger", 9, 14, 110, 2),
+    "Arcane Grace": ("arcane_grace", 7, 22, 140, 8),
+}
+PRICES_FETCHED = "2026-10-13 19:30:00"
+UPGRADES_READ = "2026-10-12T18:00:00Z"
+
+
+def sample_upgrades(connection: sqlite3.Connection) -> None:
+    """The made-up mods, arcanes and prices, over the game's own catalogue."""
+    from wft.market import upgrades as market
+    from wft.upgrades import holdings
+
+    def thing(name, kind):
+        rows = connection.execute(
+            "SELECT unique_name, max_rank FROM upgrades WHERE name = ? AND "
+            "kind = ? AND special IS NULL", (name, kind)).fetchall()
+        if len(rows) != 1:
+            raise SystemExit(f"sample inventory: {len(rows)} {kind}s named "
+                             f"{name!r} in the reference data")
+        return rows[0]
+
+    for kind, sample in (("mod", MODS_HELD), ("arcane", ARCANES_HELD)):
+        reading = {}
+        for name, ranks in sample.items():
+            unique, max_rank = thing(name, kind)
+            for rank, count in ranks.items():
+                reading[(unique, rank)] = count
+            found = UPGRADE_PRICES.get(name)
+            slug = found[0] if found else name.lower().replace(" ", "_")
+            listed = market.listed(connection, unique)
+            if listed is not None:
+                slug = listed["slug"]
+            market.list_thing(connection, unique, slug, kind, max_rank)
+            if found:
+                connection.execute(
+                    "INSERT INTO upgrade_prices(slug, rank0_min, rank0_count, "
+                    "max_min, max_count, fetched_at, origin, tried_at, state) "
+                    "VALUES(?,?,?,?,?,?, 'market', ?, 'ok')",
+                    (slug, *found[1:], PRICES_FETCHED, PRICES_FETCHED))
+        holdings.write_reading(connection, kind, reading, complete=True,
+                               source="upgrade-file", read_at=UPGRADES_READ)
+    connection.execute("UPDATE imports SET written_at = ? WHERE kind = "
+                       "'upgrades'", (LAST_IMPORT,))
+    connection.commit()
+
+
+def add_catalogue(source: Path, target: Path) -> None:
+    """Give the copy the tables of this version, and the catalogue of mods and
+    arcanes from the manifests beside the source where it has none yet."""
+    sys.path.insert(0, str(ROOT))
+    from wft import config as config_mod
+    from wft.data import db as dbq
+    from wft.upgrades import catalogue
+
+    cfg = config_mod.load()
+    cfg.override("paths.data_dir", str(source.resolve().parent))
+    connection = dbq.connect(target)
+    try:
+        catalogue.ensure(cfg, connection)
+        if not connection.execute("SELECT 1 FROM upgrades LIMIT 1").fetchone():
+            raise SystemExit("the reference data has no mods or arcanes: update "
+                             "the game data first")
+    finally:
+        connection.close()
+
 
 #: The tables of the copy that hold the game, not the person: kept. All others
 #: are emptied; of `meta` only the keys below stay.
 REFERENCE_TABLES = ("items", "parts", "relics", "relic_rewards", "ignored_names",
-                    "textures", "market_items")
+                    "textures", "market_items", "upgrades", "upgrade_aliases",
+                    "market_upgrades")
 REFERENCE_META = ("counts", "vaulted_source", "droptables_fetched_at",
                   "droptables_last_update", "market_catalogue_at")
 
@@ -145,6 +246,7 @@ def prepare_reference(source: Path, target: Path) -> None:
         copy.close()
     finally:
         live.close()
+    add_catalogue(source, target)
     db = sqlite3.connect(target)
     db.row_factory = sqlite3.Row
     try:
@@ -221,6 +323,7 @@ def prepare_reference(source: Path, target: Path) -> None:
                            ("vaulted_updated_at", VAULT_REFRESH)):
             db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)", (key, stamp))
         db.commit()
+        sample_upgrades(db)
         db.execute("VACUUM")
     finally:
         db.close()
@@ -447,6 +550,14 @@ class Shots:
 
         trading_view._now = lambda: frozen
         trading_view._today = lambda: frozen.date()
+        # A price of a mod or arcane is old by the same clock.
+        from datetime import timezone
+        from types import SimpleNamespace
+
+        from wft.market import upgrades as market_upgrades
+
+        market_upgrades.datetime = SimpleNamespace(datetime=FrozenDatetime,
+                                                   timezone=timezone)
         # The status line counts the age of imports and vault status in SQL,
         # from SQLite's own clock.
         from wft.data import db as dbq
@@ -868,10 +979,35 @@ class Shots:
             self.save(window, picture)
         self.close(window)
 
+    def upgrade_pages(self) -> None:
+        """Mods and arcanes: what is held, the list to give away, the card in
+        Settings."""
+        self.machine("active", 4)
+        self.no_game()
+        cfg = self.config(data=True, key="F8", log=True)
+        window = self.window(cfg, "Mods")
+        for page, picture in (("Mods", "mods.png"), ("Arcanes", "arcanes.png")):
+            window.select(page)
+            self.settle()
+            # Only what is held: the whole catalogue starts with rows of nothing.
+            window._pages[page]._choose({"owned"})
+            self.settle(20)
+            self.save(window, picture)
+        window.select("Trade mods")
+        self.settle(20)
+        self.save(window, "trade-mods.png")
+        window.select("Settings")
+        settings = window._pages["Settings"]
+        settings.show_tab("Game data")
+        self.settle(20)
+        self.save(settings.rotation_box.parentWidget(), "card-upgrade-prices.png")
+        self.close(window)
+
     def run(self, only: str = "") -> None:
         self.out.mkdir(exist_ok=True)
         scenes = [("setup", self.setup_pages), ("rewards", self.rewards_pages),
-                  ("import", self.import_pages), ("other", self.other_pages)]
+                  ("import", self.import_pages), ("other", self.other_pages),
+                  ("upgrades", self.upgrade_pages)]
         wanted = {word for word in only.split(",") if word}
         for name, scene in scenes:
             if wanted and name not in wanted:

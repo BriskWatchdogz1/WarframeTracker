@@ -1,0 +1,7 @@
+# Mods and arcanes added by hand, for a thing seen in the game that the Public
+# Export does not have and that no stored market list brought. Currently empty.
+#
+# Each entry is an `[[upgrade]]` with `name`, `kind` (mod or arcane), `max_rank`
+# and, where known, `mod_type`. Once the export or warframe.market's item list
+# brings an ordinary thing of the same name and kind (upper and lower case do
+# not matter), the entry here gives way to it, and what is held moves along.

@@ -40,6 +40,11 @@ Interface language** chooses one; the installer follows the system's language.
 - **I want / I offer**: a trading-chat message (also CSV or HTML) with the
   Prime sets you are missing parts of, and the Prime parts no set of yours
   needs.
+- **Mods and arcanes**: what you hold of each, rank by rank, entered by hand
+  or read from a file, with the platinum price unranked and at maximum rank;
+  lists of what you can give away and what you are missing. The tool fetches
+  these prices by itself while it is open, slowly, with a switch in the
+  settings.
 - **Rivens**: what rivens for a weapon sell for, from Digital Extremes' weekly
   trade numbers.
 - **Import**: reads your inventory from a screen recording or screenshots that

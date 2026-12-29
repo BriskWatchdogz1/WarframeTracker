@@ -10,7 +10,7 @@ from __future__ import annotations
 import html
 import sys
 
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QFont, QFontInfo, QFontMetrics, QIcon
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer
 from PySide6.QtWidgets import (
     QLabel, QListWidget, QListWidgetItem, QMainWindow, QSplitter, QStackedWidget,
@@ -83,10 +83,15 @@ class MainWindow(QMainWindow):
     #: belongs.
     NAV_GROUPS = [
         (N_("Playing"), [N_("Rewards"), N_("Fissures"), N_("Plan"), N_("Overlays")]),
-        (N_("Collection"), [N_("Collection"), N_("Ducats"), N_("Rivens"),
-                            N_("Import")]),
-        (N_("Trading"), [N_("I want"), N_("I offer")]),
+        (N_("Collection"), [N_("Collection"), N_("Ducats"), N_("Mods"),
+                            N_("Arcanes"), N_("Rivens"), N_("Import")]),
+        (N_("Trading"), [N_("I want"), N_("I offer"), "Trade mods",
+                         "Trade arcanes"]),
     ]
+    #: What the navigation calls a page whose name is not it: the names are
+    #: keys and have to differ, the two pages under Collection are "Mods" and
+    #: "Arcanes" as well.
+    NAV_LABELS = {"Trade mods": N_("Mods"), "Trade arcanes": N_("Arcanes")}
     #: Pinned to the bottom, out of the groups. Setup is what a newcomer needs
     #: first and an old hand never again, Settings is the rest of the
     #: configuration; neither is something the application is for.
@@ -228,6 +233,8 @@ class MainWindow(QMainWindow):
         layout.addWidget(title)
         layout.addWidget(subtitle)
 
+        #: (a row's least and roomy height) and the padding in force.
+        self._row_heights = self._row_padding = None
         self.nav_list = NavList()
         self.nav_list.setObjectName("NavList")
         #: Which row holds which page. Group headings are rows too - they have
@@ -239,14 +246,18 @@ class MainWindow(QMainWindow):
             heading.setFlags(Qt.NoItemFlags)
             heading.setData(Qt.UserRole, "heading")
             for name in names:
-                entry = QListWidgetItem(shown(name), self.nav_list)
+                label = shown(self.NAV_LABELS.get(name, name))
+                entry = QListWidgetItem(label, self.nav_list)
                 # Cut short at a large text size in a narrow window.
-                entry.setToolTip(shown(name))
+                entry.setToolTip(label)
                 self._nav_rows[self.nav_list.count() - 1] = name
         self.nav_list.currentRowChanged.connect(self._on_nav_changed)
         self.nav_list.setIconSize(QSize(16, 16))
         self.nav_list.setTextElideMode(Qt.ElideRight)
         self.nav_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        # The list takes the height the others leave, so its resizing says how
+        # much room the rows have.
+        self.nav_list.installEventFilter(self)
         layout.addWidget(self.nav_list, 1)
 
         # Setup and Settings, pinned under the stretch. A list of their own
@@ -280,8 +291,71 @@ class MainWindow(QMainWindow):
         if event.type() == QEvent.StyleChange and hasattr(self, "nav_footer"):
             QTimer.singleShot(0, self, self._refit)
 
-    def _refit(self) -> None:
+    def eventFilter(self, watched, event):  # noqa: N802 - Qt override
+        if (watched is getattr(self, "nav_list", None)
+                and event.type() == QEvent.Resize
+                and hasattr(self, "nav_footer")):
+            QTimer.singleShot(0, self, self._fit_rows)
+        return super().eventFilter(watched, event)
+
+    def _fit_rows(self) -> None:
+        """Pack the navigation's rows as close as the height asks for: at the
+        theme's own padding where all fit, down to the height of the text where
+        they do not. Only below that the list scrolls."""
+        lists = (self.nav_list, self.nav_footer)
+        if not self.nav_list.isVisible():
+            return
+        if self._row_heights is None:
+            heights = []
+            for style in (theme.nav_rows(0, 0), ""):
+                self.nav_list.setStyleSheet(style)
+                heights.append(self.nav_list.sizeHintForRow(0))
+            self._row_heights, self._row_padding = tuple(heights), None
+        least, roomy = self._row_heights
+        # What the two lists have together does not depend on their rows: the
+        # footer is exactly its rows, and the list above takes the rest.
+        height = (self.nav_list.height() + self.nav_footer.height()
+                  - (self.nav_list.height() - self.nav_list.viewport().height())
+                  - 2 * self.nav_footer.frameWidth() - 4)
+        rows = self.nav_list.count() + self.nav_footer.count()
+        padding = max(0, (height // rows - least) // 2)
+        if least + 2 * padding >= roomy:
+            padding = -1        # the theme's own
+        if padding == self._row_padding:
+            return
+        self._row_padding = padding
+        # The two rows at the bottom can come out a pixel or two taller than
+        # the others, so what was worked out is measured, and taken closer
+        # while the rows do not fit.
+        while True:
+            self._pad_rows(padding, least)
+            used = sum(widget.sizeHintForRow(row) for widget in lists
+                       for row in range(widget.count()))
+            if used <= height or padding == 0:
+                break
+            padding = (roomy - least) // 2 if padding < 0 else padding - 1
+
+    def _pad_rows(self, padding: int, least: int) -> None:
+        """The rows of both lists at `padding`, -1 for the theme's own."""
+        style = ""
+        if padding >= 0:
+            font = QFont(self.nav_list.font())
+            font.setPixelSize(max(1, round(QFontInfo(font).pixelSize()
+                                           * theme.NAV_HEADING_SIZE)))
+            spare = least + 2 * padding - QFontMetrics(font).height()
+            top = round(QFontInfo(font).pixelSize() * theme.NAV_HEADING_TOP_EM)
+            style = theme.nav_rows(padding, max(0, min(top, spare)))
+        for widget in (self.nav_list, self.nav_footer):
+            widget.setStyleSheet(style)
         self._fit_footer()
+
+    def _refit(self) -> None:
+        # Measured in the old style: taken off before anything is measured.
+        self._row_heights = None
+        for widget in (self.nav_list, self.nav_footer):
+            widget.setStyleSheet("")
+        self._fit_footer()
+        self._fit_rows()
         self._fit_sidebar()
 
     def resizeEvent(self, event):  # noqa: N802 - Qt override
@@ -297,7 +371,10 @@ class MainWindow(QMainWindow):
         anything measured earlier is measured against the wrong type.
         """
         super().showEvent(event)
+        # What was measured before the style was in force is measured again.
+        self._row_heights = None
         self._fit_sidebar()
+        QTimer.singleShot(0, self, self._fit_rows)
 
     def _fit_sidebar(self) -> None:
         title = getattr(self, "_sidebar_title", None)
@@ -556,6 +633,7 @@ class MainWindow(QMainWindow):
 
         # The bar counts pieces.
         parts, built, relics = (held[key][1] for key in ("parts", "items", "relics"))
+        upgrades = held["upgrades"][1]
         def phrase(days, today: str, old: str, missing: str) -> str:
             if days is None:
                 return missing
@@ -565,6 +643,9 @@ class MainWindow(QMainWindow):
             t("{count} part(s)", count=parts),
             t("{count} built", count=built),
             t("{count} relic(s)", count=relics),
+            # Only where there are any: the line is long as it is.
+            *((t("{count} mod(s) and arcane(s)", count=upgrades),)
+              if upgrades else ()),
             t("{mastered} of {total} mastered", mastered=mastered,
               total=trackable),
             phrase(stock_age, t("inventory import from today"),

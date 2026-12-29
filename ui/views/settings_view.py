@@ -15,7 +15,7 @@ import sys
 from PySide6.QtCore import QObject, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QFileDialog, QSlider, QSpinBox,
+    QAbstractSpinBox, QApplication, QCheckBox, QFileDialog, QSlider, QSpinBox,
     QComboBox, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton,
     QScrollArea, QTabWidget, QVBoxLayout, QWidget,
@@ -271,6 +271,7 @@ class SettingsView(QWidget):
         self._refresh_language()
         self._refresh_data_status()
         self._refresh_pictures()
+        self._refresh_rotation()
 
     # -- layout --------------------------------------------------------
     def _build_ui(self):
@@ -322,7 +323,8 @@ class SettingsView(QWidget):
         self._tab(N_("Appearance"), [self._appearance_group(),
                                      self._interface_language_group(),
                                      self._language_group()])
-        self._tab(N_("Game data"), [self._data_group(), self._updates_group()])
+        self._tab(N_("Game data"), [self._data_group(), self._rotation_group(),
+                                    self._updates_group()])
         self._tab(N_("Capture"), [self._capture_group(), self._pictures_group()])
         self.rewards_layout = self._tab(
             N_("Rewards"), [self._relic_status_group(), self._prices_group(),
@@ -709,6 +711,109 @@ class SettingsView(QWidget):
         except OSError as exc:
             QMessageBox.warning(self, t("Could not save"), plain(str(shown(net.reason(exc)))))
         self._refresh_language()
+
+    def _rotation_group(self) -> QGroupBox:
+        """The rotation through the prices of mods and arcanes: its switch,
+        its pace, how long a price is kept, and where it stands."""
+        from ui.workers import price_rotation
+        from wft.market import upgrades
+
+        group = QGroupBox(t("Prices of mods and arcanes"))
+        v = QVBoxLayout(group)
+        v.setSpacing(theme.px(0.7))
+        self.rotation_box = WrapCheckBox(
+            t("Fetch the prices of mods and arcanes by itself"))
+        self.rotation_box.setChecked(upgrades.enabled(self.cfg))
+        self.rotation_box.toggled.connect(
+            lambda on: self._save_rotation("market_rotation", bool(on)))
+        v.addWidget(self.rotation_box)
+        note = QLabel(t(
+            "While the tracker is open it asks warframe.market by itself, one "
+            "request for each mod or arcane, what you hold first. Prices of "
+            "Prime parts still come only when you press a button or the "
+            "reward hotkey."))
+        note.setWordWrap(True)
+        note.setStyleSheet(theme.text("small", theme.TEXT_DIM))
+        v.addWidget(note)
+
+        def spin(label, key, low, high, value, suffix):
+            v.addWidget(_broken(label))
+            box = QSpinBox()
+            box.setRange(low, high)
+            box.setSuffix(suffix)
+            # A number outside becomes the nearest allowed one.
+            box.setCorrectionMode(QAbstractSpinBox.CorrectToNearestValue)
+            # Set before the signal: showing a value writes nothing.
+            box.setValue(round(value))
+            box.valueChanged.connect(
+                lambda number: self._save_rotation(key, int(number)))
+            v.addWidget(box, 0, Qt.AlignLeft)
+            return box
+
+        self.rotation_pace_spin = spin(
+            t("Requests a minute, at most"), "market_rotation_per_minute",
+            upgrades.MIN_PER_MINUTE, upgrades.MAX_PER_MINUTE,
+            upgrades.per_minute(self.cfg), "")
+        self.rotation_days_spin = spin(
+            t("Ask for a price again after"), "market_rotation_hold_days",
+            upgrades.HOLD_DAYS_MIN, upgrades.HOLD_DAYS_MAX,
+            upgrades.hold_days(self.cfg), t(" days"))
+        self.rotation_status = QLabel("")
+        self.rotation_status.setTextFormat(Qt.PlainText)
+        self.rotation_status.setWordWrap(True)
+        v.addWidget(self.rotation_status)
+        self.rotation = price_rotation.shared(self.cfg)
+        self.rotation.changed.connect(self._refresh_rotation)
+        self._refresh_rotation()
+        return group
+
+    def _save_rotation(self, key: str, value) -> None:
+        try:
+            settings_io.save_value(self.cfg, "sources", key, value)
+        except OSError as exc:
+            # The choice still counts for this run: a box switched off must
+            # not leave the rotation asking.
+            self.cfg.override(f"sources.{key}", value)
+            QMessageBox.warning(self, t("Could not save"), plain(str(shown(net.reason(exc)))))
+        self.rotation.settings_changed()
+
+    def _refresh_rotation(self) -> None:
+        from wft.market import client as market, upgrades
+
+        status = self.rotation.status()
+        age = market.hours_words(upgrades.rotation_pause_hours(self.cfg),
+                                 dative=True)
+        said = []
+        if status.total:
+            said.append(t("{current} of {total} prices are current.",
+                          current=status.total - status.due, total=status.total))
+        else:
+            said.append(t("warframe.market's item list has no mods or arcanes "
+                          "stored yet."))
+        if not status.enabled:
+            said.append(t("Switched off."))
+        elif status.fetching:
+            said.append(t("Asking warframe.market now."))
+        elif status.paused:
+            said.append(t("Paused: warframe.market refused a request less than "
+                          "{age} ago.", age=age))
+        elif status.offline_until is not None:
+            said.append(t("Waiting until {time}: the last request got no "
+                          "answer or failed.",
+                          time=f"{status.offline_until:%H:%M}"))
+        elif status.held_back:
+            said.append(t("Waiting while a page looks up prices."))
+        elif status.ready:
+            said.append(t("Asking for them one after the other."))
+        elif status.due:
+            said.append(t("Waiting: the requests for the rest failed; they are "
+                          "asked again after {age}.", age=age))
+        elif status.total:
+            said.append(t("Resting: no price is old enough to ask for again."))
+        if status.last_name is not None:
+            said.append(t("Last fetched: {name}, {when}.", name=status.last_name,
+                          when=dated(status.last_at, time=True)))
+        self.rotation_status.setText(" ".join(said))
 
     def _updates_group(self) -> QGroupBox:
         """Whether a newer release of the tool exists: a switch and a button."""
@@ -1652,10 +1757,10 @@ class SettingsView(QWidget):
 
         rows = (
             (t("Delete my inventory..."), self._delete_inventory,
-             t("Your parts, items, relics and mastery, with the import history "
-               "and the dismissed readings. Settings, game data, prices and the "
-               "riven history stay. A backup goes to the trash first, then the "
-               "tracker starts again.")),
+             t("Your parts, items, relics, mods, arcanes and mastery, with the "
+               "import history and the dismissed readings. Settings, game data, "
+               "prices and the riven history stay. A backup goes to the trash "
+               "first, then the tracker starts again.")),
             (t("Delete everything..."), self._delete_everything,
              t("The inventory as above, the settings, the downloaded game data, "
                "the saved profile, the log files, the diagnostic reports, prices and the riven history. The files go to the trash and the "
@@ -1694,8 +1799,8 @@ class SettingsView(QWidget):
 
         if not self._confirm(
                 t("Delete your inventory?"),
-                t("This deletes every part, item and relic you own, all mastery, "
-                  "the import history and the dismissed readings.\n\n"
+                t("This deletes every part, item, relic, mod and arcane you own, "
+                  "all mastery, the import history and the dismissed readings.\n\n"
                   "Settings, the downloaded game data, prices and the riven "
                   "history stay.\n\nA backup of what is deleted goes to the trash "
                   "first; \"Restore from a backup...\" on the Collection page, "
@@ -1757,6 +1862,9 @@ class SettingsView(QWidget):
                 t("Delete everything")):
             return
         window = self.window()
+        # The rotation would go on writing prices; the restart starts it again.
+        self.rotation.stop()
+        self.rotation.wait()
         # Nothing may write a file back once it is gone: the window stores its
         # size when it is moved or closed.
         if hasattr(window, "remember_geometry"):

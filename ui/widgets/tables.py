@@ -153,6 +153,10 @@ class Table(QTableWidget):
         self.scroll_x = False
         self.stretch_column = 0
         self.shrink_columns: tuple[int, ...] = ()
+        self.column_floors: dict[int, float] = {}
+        #: Called with whether the table is too narrow for its columns at
+        #: their full wording; the page then writes shorter cells.
+        self.compact = None
         self.drop_columns: tuple[int, ...] = ()
         self.last_columns: tuple[int, ...] = ()
         self._pinned: QScrollBar | None = None
@@ -348,12 +352,18 @@ class Table(QTableWidget):
             if self.isColumnHidden(column):
                 self.setColumnHidden(column, False)
         want = {}
-        for column in range(count):
-            if head.sectionResizeMode(column) == QHeaderView.Fixed:
-                want[column] = head.sectionSize(column)
-            else:
-                want[column] = max(head.sectionSizeHint(column),
-                                   self.sizeHintForColumn(column))
+
+        def measure() -> None:
+            for column in range(count):
+                if head.sectionResizeMode(column) == QHeaderView.Fixed:
+                    want[column] = head.sectionSize(column)
+                else:
+                    want[column] = max(head.sectionSizeHint(column),
+                                       self.sizeHintForColumn(column))
+
+        if self.compact is not None:
+            self._reword(False)
+        measure()
         room = self._room()
         widths = dict(want)
         hidden: set[int] = set()
@@ -368,6 +378,9 @@ class Table(QTableWidget):
                 floor = min(want[column], theme.px(em))
                 if headings:
                     floor = max(head.sectionSizeHint(column), floor)
+                kept = self.column_floors.get(column)
+                if kept:
+                    floor = max(floor, min(want[column], theme.px(kept)))
                 if column not in hidden and widths[column] > floor:
                     slack[column] = widths[column] - floor
             total = sum(slack.values())
@@ -378,6 +391,12 @@ class Table(QTableWidget):
                 widths[column] -= -(-take * spare // total)
 
         shrink(SHRINK_SOFT_EM)
+        # Where a column would have to go, the shorter wording is tried first.
+        if self.compact is not None and excess() > 0:
+            self._reword(True)
+            measure()
+            widths = dict(want)
+            shrink(SHRINK_SOFT_EM)
         for column in self.drop_columns:
             if excess() <= 0:
                 break
@@ -414,6 +433,25 @@ class Table(QTableWidget):
             head.setSectionResizeMode(column, mode)
             if mode == QHeaderView.Interactive:
                 self.setColumnWidth(column, widths[column])
+
+    def _reword(self, short: bool) -> None:
+        """Let `compact` rewrite its cells, and tell the header once.
+
+        A header that sizes a column by its contents measures the whole
+        column again for every cell whose text changes: with the 1,500 rows of
+        the mods that was 2,800 measurements and 10 seconds for one page
+        opened in a narrow window.
+        """
+        model = self.model()
+        held = model.blockSignals(True)
+        try:
+            self.compact(short)
+        finally:
+            model.blockSignals(held)
+        if self.rowCount() and self.columnCount():
+            model.dataChanged.emit(
+                model.index(0, 0),
+                model.index(self.rowCount() - 1, self.columnCount() - 1))
 
     def reflow(self) -> None:
         """Give the wrapping column the rows its text needs, then re-fit."""
@@ -738,18 +776,23 @@ def action_cell(text: str) -> QTableWidgetItem:
 
 
 def narrow(table: Table, shrink: tuple[int, ...] = (),
-           drop: tuple[int, ...] = (), last: tuple[int, ...] = ()) -> None:
+           drop: tuple[int, ...] = (), last: tuple[int, ...] = (),
+           floors: dict[int, float] | None = None, compact=None) -> None:
     """Say what `table` gives up in a window too narrow for all of it.
 
     `shrink` are the columns of names and sentences, which end in "..." with the
     whole text as a tooltip; `drop` are the columns the page can do without,
     hidden in this order. `last` go the same way, but only once the names are
     as short as they get: what would otherwise push a button out of sight.
-    What is in none of them stays.
+    What is in none of them stays. `floors` names columns that never get
+    shorter than so many ems (or their own text): the table scrolls sideways
+    instead, where a name cut to a few letters would say nothing.
     """
     table.shrink_columns = tuple(shrink)
     table.drop_columns = tuple(drop)
     table.last_columns = tuple(last)
+    table.column_floors = dict(floors or {})
+    table.compact = compact
     head = table.horizontalHeader()
     head.setTextElideMode(Qt.ElideRight)
     table._reflow_later.start()

@@ -118,6 +118,12 @@ def ask_nobody(why: str) -> None:
     _asks_nobody = why
 
 
+def asks_nobody() -> bool:
+    """Whether this run asks no service (`ask_nobody`), for what would ask by
+    itself and need not try."""
+    return bool(_asks_nobody)
+
+
 @contextlib.contextmanager
 def recorded(url: str, what: str):
     """One line in the log for the request made inside.

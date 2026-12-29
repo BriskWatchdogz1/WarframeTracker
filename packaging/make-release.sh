@@ -54,7 +54,8 @@ set -euo pipefail
 
 TESTS=(test_badges.py test_droptables.py test_inventory_fixtures.py
        test_ranking.py test_riven.py test_release_skip.py test_trading.py test_reward_prices.py test_profile_fetch.py test_picture_fetch.py
-       test_reference_update.py test_update_check.py test_report.py test_game_language.py test_portable.py test_i18n.py test_guide_de.py test_ui_smoke.py)
+       test_reference_update.py test_update_check.py test_report.py test_game_language.py test_portable.py test_i18n.py test_guide_de.py
+       test_upgrades.py test_upgrade_prices.py test_upgrade_transfer.py test_ui_smoke.py)
 # Must match the export-ignore lines in .gitattributes.
 EXCLUDED=(docs/GUIDE.md docs/GUIDE.de.md docs/guide docs/guide-de
           docs/UI-LAYOUT.md tests packaging/make-release.sh
@@ -313,6 +314,24 @@ case "$stamp_commit" in
 esac
 [ "$stamp_commit" = "$hash" ] || fail "stamp says '$stamp_commit', expected '$hash'"
 echo "ok  version stamp filled in ($stamp_commit)"
+
+# -- the shipped data of mods and arcanes ------------------------------------
+for data in wft/data/curated/upgrades.toml wft/data/upgrade_prices.json; do
+    [ -f "$tree/$data" ] || fail "$data is not in the archive"
+done
+python3 -I - "$tree/wft/data/upgrade_prices.json" <<'PY' || fail "wft/data/upgrade_prices.json cannot be read"
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    prices = json.load(handle)["prices"]
+if prices["rows"]:
+    print(f"ok  prices of mods and arcanes in the archive: {len(prices['rows'])} "
+          f"rows, written {prices['written_at']}")
+else:
+    print("WARNING: THE ARCHIVE BRINGS NO PRICES OF MODS AND ARCANES "
+          "(wft/data/upgrade_prices.json is empty; wf upgrades write-prices)")
+PY
 
 # -- the guides inside the archive -------------------------------------------
 for suffix in "" .de; do

@@ -50,6 +50,88 @@ as a run for the schedule.
 `ExportFusionBundles` are read only so that their names can be recognised and
 dismissed; `ExportManifest.json` gives the icon paths.
 
+### Mods and arcanes
+
+The build also fills the table `upgrades` (`wft/upgrades/catalogue.py`).
+Mods are the entries of `ExportUpgrades`, with `fusionLimit` as the maximum
+rank, and the Railjack mods of the list `ExportAvionics` in the same file, filed
+under the type `RAILJACK`. Arcanes are the entries of `ExportRelicArcane` without `relicRewards`;
+their maximum rank is the number of `levelStats` steps minus one.
+
+The export marks special cases only by path and codex flag: `/Mods/Immortal/`
+(Requiem), `/Mods/Randomized/` (rivens), `/Mods/Antiques/` (operator mods),
+`/PvPMods/` (Conclave), `/Beginner/` (flawed), `excludeFromCodex` and arcanes
+without rank steps (hidden).
+
+One case takes all entries to tell: a mod under `/Intermediate/` or `/Expert/`
+that has the name of a mod outside both folders is a `variant` of it, which the
+market list does not carry. A mod under `/Expert/` with a name of its own (the
+Primed mods) stays an ordinary one.
+
+Two further sources add what the export lacks, told apart by the column
+`origin`:
+
+- `market`: an entry of the market's item list with a `gameRef` the catalogue
+  does not know, a whole `maxRank`, and the tag `mod` (without `riven` and
+  `locator`) or `arcane_enhancement`. It is written when the item list is
+  stored, and a data update leaves it in place unless the export now has it.
+- `curated`: `wft/data/curated/upgrades.toml`, added by hand and currently
+  empty. Once one of the other two brings an ordinary thing of the same name and
+  kind, whatever its upper and lower case, the curated row goes, and holdings
+  and journal move to the real `uniqueName`.
+
+Measured on 2026-12-28, the market's list has 10 mods and 5 arcanes that the
+export lacks, among them Maglev, Quick Thinking and the Zid-An arcanes.
+
+Under one `uniqueName` the export wins over the market list, and that over the
+curated file.
+
+A database that had its game data before this table existed is filled from the
+manifests on disk when the tracker or `wf` starts, without a request.
+
+Names are not unique: many mods exist under one name with different maximum
+ranks or paths. Everything is keyed by `uniqueName`, and `display_name` adds a
+suffix where a name alone would not say which one is meant. In the manifests of
+2026-12-28 there are 181 arcanes of the export that are no special case (the
+market list adds 5), while the game counts 179; no field of the export was
+found that tells which entries the game leaves out.
+
+### The file of holdings and prices
+
+`wft/upgrades/transfer.py` reads and writes one JSON format. `wf upgrades
+import FILE` reads it (`--dry-run` only says what would happen), `wf upgrades
+write-prices FILE` writes the prices of the database in it, and `wf upgrades
+status` shows what is there. Both sections may be left out.
+
+```json
+{"format": "warframe-tracker-upgrades", "version": 1,
+ "holdings": {"mod": {"complete": true, "read_at": "2026-01-02T12:00:00Z",
+                      "rows": [{"unique_name": "/Lotus/...", "rank": 10, "count": 1},
+                               {"unique_name": "/Lotus/...", "rank": null, "count": 1}]},
+              "arcane": {"complete": false, "rows": []}},
+ "prices": {"written_at": "2026-01-02T15:00:00Z",
+            "rows": [{"unique_name": "/Lotus/...", "slug": "vitality", "name": "Vitality",
+                      "kind": "mod", "max_rank": 10,
+                      "rank0_min": 4, "rank0_count": 12, "max_min": 38, "max_count": 5,
+                      "fetched_at": "2026-01-02T15:00:00Z"}]}}
+```
+
+- Times are UTC. `rank` is null for a copy whose rank could not be told.
+- A `complete` section holds all there is of its kind: everything else of that
+  kind goes to 0. An incomplete one only writes the rows it names, and a count
+  of 0 in it is passed over. Each kind is one import and can be undone.
+- A price is stored where there is none or an older one. A time in the future
+  counts as now. `name` is needed for a thing the game data does not have; such
+  a thing is added as one only the market knows.
+- A file with a row that cannot be taken writes nothing. Names nobody knows can
+  be left out with `--skip-unknown`.
+
+`write-prices` cuts `fetched_at` to the day (`00:00:00Z`).
+
+A release brings prices in `wft/data/upgrade_prices.json`, written with
+`write-prices` before it is built. A start of the tracker or of `wf` takes them
+in once for each such file.
+
 ### A game that is not in English
 
 The export exists per language (`index_de.txt.lzma`, `…_de.json`; likewise
@@ -272,9 +354,44 @@ deliberately, not by accident:
   can be placed rather than blocked, and explicitly forbid browser strings;
 * no mirroring of their site — this shows a price beside a set a player owns
   and offers no browsing, search or order placement;
-* requests only for what is on screen, only after a click or the hotkey, and
-  each price kept for 7 days;
+* requests for parts and sets only for what is on screen, only after a click or
+  the hotkey, and each price kept for 7 days; mods and arcanes by the rotation
+  below, slowly and with a visible switch;
 * nothing that places, edits or answers an order.
+
+**The rotation through mods and arcanes**. Their prices are the one
+thing asked for without a press. While the tracker is open,
+`ui/workers/price_rotation.py` sends at most one request a tick to
+`/orders/item/{slug}`: one answer holds both prices, unranked and at maximum
+rank, of sellers who are in the game. What is held comes first, in each group
+the oldest price first, and a thing whose price is younger than the hold time is
+not asked for at all, so with every price current nothing is sent. The item list
+is fetched by the rotation only when none of it is stored or something held is
+missing from a list older than `market_catalogue_max_age_hours`, at most once
+in that time. Nothing is asked while it is switched off, during the pause after
+a refusal, while a price button of a page is running, in `wf-gui --self-test`,
+or for 15 minutes after a request that got no answer. Two programs on one
+database take turns (`market_rotation_asked_at` in `meta`). For the rotation,
+`market_pause_hours` and `market_catalogue_max_age_hours` count as at least 1.
+One press of a page's price button asks at most 100. Settings, Game data shows
+the switch, the pace, the hold time and where it stands.
+
+| Key in `[sources]` | Default | What it sets |
+| --- | --- | --- |
+| `market_rotation` | true | whether the rotation runs |
+| `market_rotation_per_minute` | 1 | requests a minute at most; a higher number than 10 counts as 10, and 10 is fixed in the code |
+| `market_rotation_hold_days` | 7 | days a price is kept before it is asked for again, 3 to 21 |
+
+Their rules, as read on 2026-12-28
+(docs.warframe.market/docs/rules/overview and warframe.market/tos, section 11),
+ask for thrift: "Use caching, reuse responses, avoid tight polling loops" and
+"Do not repeatedly fetch large collections or high-traffic endpoints when local
+caching would work"; at most 3 requests a second and a user agent of its own.
+They may restrict applications that are "primarily website clones, data
+mirrors, or traffic offloading layers", and data of the API may, apart from
+one's own use, only serve "additional features not available on the Site". The
+market can block the tracker without notice; then nobody gets prices from it
+any more.
 
 **Rate limit: three requests a second published, two used,** by all threads of
 the program together. Staying below the limit is deliberate: probing a

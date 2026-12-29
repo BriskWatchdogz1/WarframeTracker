@@ -761,6 +761,140 @@ check(backup.counts(dict(good, counts={"items": 999}))["items"] == len(good["ite
 for c in (lex, mag, mst, two, root):
     c.close()
 
+# -- mods and arcanes: backup and removing a source ----------------------------
+from wft.upgrades import holdings  # noqa: E402
+
+
+def upgrade_db(path):
+    db = dbq.connect(path)
+    for unique, name, kind, highest in (("U:vit", "Vitality", "mod", 10),
+                                        ("U:arc", "Arcane Five", "arcane", 5)):
+        db.execute("INSERT INTO upgrades(unique_name, name, kind, max_rank) "
+                   "VALUES(?,?,?,?)", (unique, name, kind, highest))
+    db.commit()
+    return db
+
+
+def held_rows(db):
+    return [tuple(row) for row in db.execute(
+        "SELECT unique_name, rank, count, source FROM owned_upgrades "
+        "ORDER BY unique_name, rank")]
+
+
+mods = upgrade_db(home / "mods.sqlite")
+holdings.set_count(mods, "U:vit", 0, 3, "file")
+holdings.set_count(mods, "U:vit", 10, 1)
+holdings.set_count(mods, "U:arc", holdings.UNKNOWN_RANK, 2, "file")
+full = held_rows(mods)
+saved = backup.export_holdings(mods)
+backup.validate(saved)
+check(saved["format"] == 1 and saved["counts"]["upgrades"] == 3
+      and backup.counts(saved)["upgrades"] == 3
+      and saved["upgrades"][0]["name"] == "Arcane Five",
+      f"the backup of mods: {saved.get('upgrades')}")
+check(backup.holdings(saved)["upgrades"] == (2, 6)
+      == dbq.holdings_counts(mods)["upgrades"],
+      "mods are not counted alike in a backup and the database")
+
+holdings.set_count(mods, "U:vit", 0, 9)
+holdings.set_count(mods, "U:vit", 5, 1)
+written = backup.restore(mods, saved, replace=False)
+check(written["upgrades"] == 3
+      and holdings.held(mods, "U:vit") == {0: 9, 5: 1, 10: 1},
+      f"a merge of mods: {holdings.held(mods, 'U:vit')}")
+backup.restore(mods, saved)
+check(held_rows(mods) == full, f"restore did not replace mods: {held_rows(mods)}")
+
+# A backup from before mods has no such part and leaves them; an empty part is
+# a statement and clears them.
+older = {key: value for key, value in saved.items() if key != "upgrades"}
+check("upgrades" not in backup.holdings(older), "an old backup counts mods")
+backup.restore(mods, older)
+check(held_rows(mods) == full, "an old backup touched the mods")
+backup.restore(mods, dict(saved, upgrades=[]))
+check(not held_rows(mods), "an empty part did not clear the mods")
+
+# Into a database without the game data, as on a fresh installation.
+bare = dbq.connect(home / "bare.sqlite")
+backup.restore(bare, saved)
+check(held_rows(bare) == full, "mods are not restored before the game data")
+bare.close()
+
+backup.restore(mods, saved)
+for label, rows in (("a list that is none", 3),
+                    ("no rank", [{"unique_name": "U:vit", "count": 1}]),
+                    ("a rank below unknown",
+                     [{"unique_name": "U:vit", "rank": -2, "count": 1}]),
+                    ("a count below 0",
+                     [{"unique_name": "U:vit", "rank": 0, "count": -1}])):
+    try:
+        backup.restore(mods, dict(saved, upgrades=rows))
+    except ValueError:
+        pass
+    else:
+        check(False, f"mods, {label}: restored")
+    mods.commit()
+    check(held_rows(mods) == full, f"mods, {label}: the holdings changed")
+
+# Removing a source takes its mods; taking an import back afterwards does not
+# bring back or overwrite what is gone.
+holdings.write_reading(mods, "mod", {("U:vit", 0): 4}, complete=False,
+                       source="scan")
+check(dbq.holding_sources(mods) == ["file", "manual", "scan"],
+      f"sources of mods: {dbq.holding_sources(mods)}")
+last = dbq.recent_imports(mods)[0]["id"]
+gone = dbq.clear_source(mods, "scan")
+check(gone["upgrades"] == (1, 4)
+      and held_rows(mods) == [row for row in full if row[:2] != ("U:vit", 0)],
+      f"clear_source: {gone}, {held_rows(mods)}")
+left = {}
+check(dbq.undo_import(mods, last, left) == 0 and left["changed"] == 1
+      and "U:vit" in {row[0] for row in held_rows(mods)}
+      and 0 not in holdings.held(mods, "U:vit"),
+      f"an import of a removed source was taken back: {left}")
+mods.close()
+
+# -- the command line removes a source ----------------------------------------
+import os  # noqa: E402
+import subprocess  # noqa: E402
+
+from wft import config as config_mod  # noqa: E402
+
+cli = home / "cli"
+env = dict(os.environ, HOME=str(cli), XDG_CONFIG_HOME=str(cli / "config"),
+           XDG_DATA_HOME=str(cli / "data"))
+folder = cli / "data" / config_mod.APP_NAME
+folder.mkdir(parents=True)
+mods = upgrade_db(folder / config_mod.DB_NAME)
+holdings.set_count(mods, "U:vit", 0, 3, "file")
+holdings.set_count(mods, "U:vit", 10, 1)
+dbq.set_relic_count(mods, "R:one", 2, "file")
+mods.close()
+done = subprocess.run(
+    [sys.executable, str(pathlib.Path(__file__).resolve().parent.parent / "bin" / "wf"),
+     "inventory", "--clear", "file"],
+    env=env, capture_output=True, text=True, timeout=120)
+check(done.returncode == 0
+      and "0 part record(s), 0 item record(s), 1 relic record(s) and 1 mod and "
+          "arcane record(s)" in done.stdout,
+      f"wf inventory --clear: {done.returncode} {done.stdout!r} {done.stderr[-400:]!r}")
+mods = dbq.connect(folder / config_mod.DB_NAME)
+check(held_rows(mods) == [("U:vit", 10, 1, "manual")],
+      f"wf inventory --clear left {held_rows(mods)}")
+mods.close()
+
+# With only mods recorded there is something recorded, and the listing names it.
+done = subprocess.run(
+    [sys.executable, str(pathlib.Path(__file__).resolve().parent.parent / "bin" / "wf"),
+     "inventory"],
+    env=env, capture_output=True, text=True, timeout=120)
+check(done.returncode == 0
+      and "Nothing recorded yet" not in done.stdout
+      and "mods: 1 held, 1 copies" in done.stdout
+      and "arcanes: 0 held" not in done.stdout,
+      f"wf inventory with mods only: {done.returncode} {done.stdout!r} "
+      f"{done.stderr[-400:]!r}")
+
 # -- a part the stored item list does not know ---------------------------------
 # Kullervo Prime came out after the maintainer's item list was fetched: its
 # Chassis was in `parts` (inventory name Component, relic name Blueprint) and not

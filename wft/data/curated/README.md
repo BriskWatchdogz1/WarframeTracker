@@ -21,6 +21,8 @@ These are not redundant with the manifests — each was verified against them:
 - `component-types.json` — the component names per category, used to split an
   OCR'd string like "Rhino Prime Systems" into item and component.
 - `necramech-exalted.json` — maps exalted weapons to their Necramech.
+- `upgrades.toml` — mods and arcanes added by hand, currently none. An entry
+  gives way once the export or warframe.market's item list brings the thing.
 
 **How they are used:** the manifests are the primary source; these files fill
 what the manifests cannot express.

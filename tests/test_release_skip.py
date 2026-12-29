@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The decision in packaging/make-release.sh whether the tests may be skipped.
+"""The decision in packaging/make-release.sh whether the tests may be skipped,
+and that its list of tests is the tests there are.
 
 The script is sourced (it then only defines its functions) in a throwaway git
 repository with a temporary XDG_CACHE_HOME; the real repository, cache and dist
@@ -96,6 +97,13 @@ expect("--retest with --dry-run", r.returncode, 2)
 text = SCRIPT.read_text()
 expect("--retest bypasses the record",
        '[ "$RETEST" = no ] && passed_at=$(tests_already_passed)' in text.replace("elif ", ""), True)
+
+# The script names its tests one by one. A test file it does not name is never
+# run by a release build: 1.8 added three and the build ran 18 of 21.
+with tempfile.TemporaryDirectory() as tmp:
+    rc, listed = sh(tmp, pathlib.Path(tmp), 'printf "%s\\n" "${TESTS[@]}"')
+    there = sorted(path.name for path in SCRIPT.parent.parent.joinpath("tests").glob("test_*.py"))
+    expect("the release build runs every test there is", sorted(listed.split()), there)
 
 for p in problems:
     print("   ", p)

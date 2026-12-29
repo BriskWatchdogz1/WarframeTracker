@@ -132,10 +132,14 @@ class ImportHistory(QFrame):
         undone = bool(entry["undone_at"])
         self.undo_button.setEnabled(not undone)
         source = entry["source"] or "—"
+        # Mods and arcanes come from a file or a list, not from tiles.
+        said = (t("From {source}.", source=source)
+                if entry["kind"] == "upgrades" else
+                t("{tiles} tile(s) read, {questions} needed review. From {source}.",
+                  tiles=entry["tiles"] or "?",
+                  questions=entry["questions"] or 0, source=source))
         self.note.setText(
-            t("{tiles} tile(s) read, {questions} needed review. From {source}.",
-              tiles=entry["tiles"] or "?", questions=entry["questions"] or 0,
-              source=source)
+            said
             + ("  " + t("Already taken back. The table still shows what the "
                         "import wrote.") if undone else ""))
 
@@ -147,10 +151,13 @@ class ImportHistory(QFrame):
             after = row["after"] or 0
             self.table.setItem(index, 0, QTableWidgetItem(
                 shown(kind_word(row["kind"]))))
-            self.table.setItem(index, 1, QTableWidgetItem(game(
+            name = game(
                 dbq.name_for(self.conn, row["kind"], row["unique_name"])
                 if row["kind"] != "mastery"
-                else dbq.name_for(self.conn, "item", row["unique_name"]))))
+                else dbq.name_for(self.conn, "item", row["unique_name"]))
+            if row["rank"] is not None:
+                name += f"  R{row['rank']}" if row["rank"] >= 0 else "  R?"
+            self.table.setItem(index, 1, QTableWidgetItem(name))
             # What OCR read, beside what it was taken for. A number that turns
             # out wrong is always followed by "what did it think it saw", and
             # the answer used to be gone by then.

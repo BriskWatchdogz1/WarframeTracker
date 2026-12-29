@@ -3,6 +3,15 @@
 The changes worth knowing about, newest first. How everything works now is in
 GUIDE.pdf.
 
+## 1.8 — 2026-12-29
+
+Replaces 1.7.3 (2026-12-28).
+
+- **Your mods and arcanes, rank by rank, on two new pages under Collection; entered by hand or read from a file.**
+- **Their platinum prices unranked and at maximum rank, which the tracker fetches by itself while it is open.**
+- **Two new pages under Trading with what you can give away and what you are missing.**
+- **Starting prices of mods and arcanes come with the program.**
+
 ## 1.7.3 — 2026-12-28
 
 Replaces 1.7.2 (2026-12-27).

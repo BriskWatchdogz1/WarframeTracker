@@ -26,6 +26,7 @@ def nothing_yet(connection) -> str:
     if no_game_data(connection):
         return str(shown(NO_DATA))
     counts = dbq.holdings_counts(connection)
-    if not any(counts[kind][0] for kind in ("parts", "items", "relics")):
+    if not any(counts[kind][0]
+               for kind in ("parts", "items", "relics", "upgrades")):
         return str(shown(NO_INVENTORY))
     return ""

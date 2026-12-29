@@ -3,6 +3,15 @@
 Die Änderungen, die man wissen sollte, die neuesten zuerst. Wie jetzt alles
 funktioniert, steht in GUIDE.de.pdf.
 
+## 1.8 — 2026-12-29
+
+Ersetzt 1.7.3 (2026-12-28).
+
+- **Deine Mods und Arkana, Rang für Rang, auf 2 neuen Seiten unter Sammlung; von Hand eingetragen oder aus einer Datei gelesen.**
+- **Ihre Platinum-Preise ohne Rang und auf höchstem Rang, die das Programm von selbst holt, solange es offen ist.**
+- **2 neue Seiten unter Handel mit dem, was du abgeben kannst und was dir fehlt.**
+- **Startpreise für Mods und Arkana kommen mit dem Programm.**
+
 ## 1.7.3 — 2026-12-28
 
 Ersetzt 1.7.2 (2026-12-27).

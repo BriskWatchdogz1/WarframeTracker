@@ -157,6 +157,10 @@ def _offline() -> None:
     vaulted_mod._download = no_reference
 
 
+#: `QDialog.exec` as Qt has it, for a check that needs a real window.
+_REAL_DIALOG_EXEC = QDialog.exec
+
+
 def _quiet() -> None:
     """Stop dialogs waiting for somebody who is not there."""
     QMessageBox.information = staticmethod(lambda *a, **k: None)
@@ -9038,7 +9042,7 @@ def _check_the_reset_buttons_delete_what_they_say(app, problems: list) -> None:
         saved = sorted(trash.glob("inventory-before-delete-*.json"))
         counts = (json.loads(saved[0].read_text())["counts"] if saved else {})
         if counts != {"parts": 1, "items": 1, "relics": 1,
-                          "dismissed": 1, "kept": 0}:
+                          "dismissed": 1, "kept": 0, "upgrades": 0}:
             problems.append(f"reset: the backup before deleting holds {counts}")
         elif backup.read(str(saved[0]))["counts"] != counts:
             problems.append("reset: the backup does not read back")
@@ -17998,6 +18002,8 @@ def _check_the_pictures_card_and_the_import(app, problems: list) -> None:
 _SELF_TEST_CLOCK_RESULT: list = []
 #: The hosts that one run of the self-test tried to ask, one entry a request.
 _SELF_TEST_ASKED: list = []
+#: Whether that run started the rotation through the prices of mods and arcanes.
+_SELF_TEST_ROTATED: list = []
 
 
 def _self_test_asked() -> list:
@@ -18034,9 +18040,11 @@ def _self_test_builds_a_clock() -> tuple[bool, str]:
     try:
         marker = os.path.join(home, "scheduler-built")
         asked = os.path.join(home, "asked")
+        rotated = os.path.join(home, "rotation-started")
         env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=os.path.join(home, "c"),
                    XDG_DATA_HOME=os.path.join(home, "d"), QT_QPA_PLATFORM="offscreen",
-                   WFT_TEST_MARKER=marker, WFT_TEST_ASKED=asked)
+                   WFT_TEST_MARKER=marker, WFT_TEST_ASKED=asked,
+                   WFT_TEST_ROTATED=rotated)
         root = pathlib.Path(__file__).resolve().parent.parent
         # Every request of the program ends in `OpenerDirector.open`, whether
         # it came through `urlopen` or an opener of its own.
@@ -18051,6 +18059,8 @@ def _self_test_builds_a_clock() -> tuple[bool, str]:
                 "from ui import app\n"
                 "assert hasattr(app, 'build_scheduler'), 'main no longer has build_scheduler to watch'\n"
                 "app.build_scheduler = lambda *a, **k: open(os.environ['WFT_TEST_MARKER'], 'w').close()\n"
+                "from ui.workers import price_rotation\n"
+                "price_rotation.PriceRotation.start = lambda self: open(os.environ['WFT_TEST_ROTATED'], 'w').close()\n"
                 "sys.exit(app.main(['--self-test']))\n" % str(root))
         # With the fault handler: this start twice ended in an abort (exit -6).
         # The first time nothing was on stderr and 21 tries did not repeat it;
@@ -18060,6 +18070,7 @@ def _self_test_builds_a_clock() -> tuple[bool, str]:
         done = subprocess.run([sys.executable, "-X", "faulthandler", "-c", code],
                               env=env, capture_output=True, text=True, timeout=240)
         built = os.path.exists(marker)
+        _SELF_TEST_ROTATED.append(os.path.exists(rotated))
         if os.path.exists(asked):
             with open(asked) as lines:
                 _SELF_TEST_ASKED.extend(lines.read().split())
@@ -18358,7 +18369,8 @@ def _own_copy(cfg):
 
 def _empty_holdings(connection) -> None:
     for table in ("observations", "imports", "owned_parts", "owned_items",
-                  "owned_relics", "kept_items"):
+                  "owned_relics", "kept_items", "upgrade_observations",
+                  "owned_upgrades"):
         connection.execute(f"DELETE FROM {table}")
     connection.commit()
 
@@ -19458,6 +19470,61 @@ def _check_the_booking_buttons_stay_in_sight_in_the_smallest_window(
           "fits, in 8 languages")
 
 
+def _check_a_reworded_table_is_measured_once(app, problems: list) -> None:
+    """A table that words its cells shorter for a narrow window does not have
+    its header measure a column again for every cell.
+
+    The Mods page, 1,500 rows, took 10 s to open in a window under 950 pixels:
+    each cell reworded made the header measure the whole column. Counted, not
+    timed: the measurements must not grow with the rows.
+    """
+    from PySide6.QtWidgets import QTableWidgetItem, QVBoxLayout, QWidget
+    from ui.widgets import tables
+
+    def measurements(rows: int) -> tuple[int, int]:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        table = tables.simple_table(["Name", "Price"], rows, fit=False)
+        for index in range(rows):
+            table.setItem(index, 0, QTableWidgetItem(f"A thing with a name {index}"))
+            table.setItem(index, 1, QTableWidgetItem(""))
+        reworded = []
+
+        def compact(short: bool) -> None:
+            reworded.append(short)
+            for index in range(rows):
+                table.item(index, 1).setText(
+                    f"{index}p" if short else f"{index}p (only 2 offers)")
+
+        tables.narrow(table, shrink=(0,), compact=compact)
+        layout.addWidget(table)
+        counted = []
+        measure = tables.Table.sizeHintForColumn
+        tables.Table.sizeHintForColumn = (
+            lambda self, column: counted.append(column) or measure(self, column))
+        try:
+            page.resize(160, 400)
+            page.show()
+            _settle(app)
+        finally:
+            tables.Table.sizeHintForColumn = measure
+        short = table.item(rows - 1, 1).text() == f"{rows - 1}p"
+        page.close()
+        page.deleteLater()
+        _settle(app)
+        return len(counted), len(reworded) if short else 0
+
+    few, reworded_few = measurements(20)
+    many, reworded_many = measurements(300)
+    if not reworded_few or not reworded_many:
+        problems.append("reworded table: the short wording was not taken in a "
+                        f"narrow table ({reworded_few}, {reworded_many})")
+    if many > few + 10:
+        problems.append(f"reworded table: {many} measurements of a column for "
+                        f"300 rows, {few} for 20: one for every cell reworded")
+    print(f"reworded table     : {few} measurements for 20 rows, {many} for 300")
+
+
 def _check_no_page_runs_sideways_in_a_narrow_window(app, cfg, problems: list) -> None:
     """Every page and tab at 700 pixels and in the smallest window of every
     language: the page itself does not scroll sideways, and every button, box
@@ -19601,6 +19668,1176 @@ def _check_a_wrapping_button_settles_at_every_width(app, problems: list) -> None
           "widths, plain and in the app's style")
 
 
+def _check_the_rotation_card(app, problems: list) -> None:
+    """Settings has the switch, pace and hold time of the price rotation, keeps
+    them within their bounds, and only the running application starts it."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QGroupBox
+
+    import ui.app as app_mod
+    from ui import settings_io
+    from ui.views.settings_view import SettingsView
+    from wft import config as config_mod
+    from wft.data import db as dbq
+    from wft.market import upgrades
+    from wft.upgrades import catalogue
+
+    target = settings_io.target_config_path().resolve()
+    if "wft-config-" not in str(target):
+        problems.append(f"rotation card: not a scratch configuration: {target}")
+        return
+    before = target.read_text() if target.is_file() else None
+    target.unlink(missing_ok=True)
+
+    home = pathlib.Path(tempfile.mkdtemp())
+    conn = dbq.connect(home / "warframe.sqlite")
+    thing = catalogue.Upgrade("/Lotus/Upgrades/Vitality", "Vitality", "mod", 10,
+                              None, None, None)
+    catalogue.store(conn, [thing])
+    upgrades.keep_listed(conn, [{"gameRef": thing.unique_name,
+                                 "slug": "vitality"}])
+    conn.commit()
+    conn.close()
+    cfg = config_mod.load()
+    cfg.override("paths.data_dir", str(home))
+    cfg.override("sources.market_rotation", True)
+    cfg.override("sources.market_rotation_per_minute", 100)
+    cfg.override("sources.market_rotation_hold_days", 1)
+
+    page = SettingsView(cfg)
+    try:
+        groups = [g for g in page.findChildren(QGroupBox)
+                  if g.title() == "Prices of mods and arcanes"]
+        if len(groups) != 1 or not groups[0].isAncestorOf(page.rotation_box):
+            problems.append("rotation card: not on the Settings page")
+        if target.is_file():
+            problems.append("rotation card: building the page wrote a setting")
+        shown = (page.rotation_pace_spin.value(), page.rotation_days_spin.value())
+        if shown != (10, 3):
+            problems.append(f"rotation card: 100 a minute and 1 day shown as {shown}")
+        said = page.rotation_status.text()
+        if "0 of 1 prices are current." not in said:
+            problems.append(f"rotation card: status says {said!r}")
+        written = lambda: target.read_text() if target.is_file() else ""  # noqa: E731
+        page.rotation_box.setChecked(False)
+        if "market_rotation = false" not in written() \
+                or cfg.get("sources.market_rotation") is not False:
+            problems.append("rotation card: switching off was not stored")
+        if "Switched off." not in page.rotation_status.text():
+            problems.append("rotation card: switched off, status says "
+                            f"{page.rotation_status.text()!r}")
+        page.rotation_box.setChecked(True)
+        if "market_rotation = true" not in written():
+            problems.append("rotation card: switching on was not stored")
+        for spin, key, low, high in (
+                (page.rotation_pace_spin, "market_rotation_per_minute", 1, 10),
+                (page.rotation_days_spin, "market_rotation_hold_days", 3, 21)):
+            for asked, kept in ((100, high), (-5, low), (high, high)):
+                spin.setValue(asked)
+                if spin.value() != kept:
+                    problems.append(f"rotation card: {key} took {spin.value()} "
+                                    f"for {asked}")
+            if f"{key} = {high}" not in written() \
+                    or cfg.get(f"sources.{key}") != high:
+                problems.append(f"rotation card: {key} was not stored")
+        # Typed by hand: a number outside becomes the nearest allowed one.
+        for spin, key, typed, kept in (
+                (page.rotation_days_spin, "market_rotation_hold_days", "2", 3),
+                (page.rotation_pace_spin, "market_rotation_per_minute", "0", 1)):
+            spin.setValue(7)
+            spin.selectAll()
+            QTest.keyClicks(spin, typed)
+            QTest.keyClick(spin, Qt.Key_Return)
+            if spin.value() != kept or cfg.get(f"sources.{key}") != kept:
+                problems.append(f"rotation card: {typed} typed into {key} "
+                                f"gives {spin.value()}")
+            spin.setValue(spin.maximum())
+        if page.rotation.timer.isActive():
+            problems.append("rotation card: the page started the rotation")
+
+        def refuse_to_save(*_args, **_kwargs):
+            raise OSError("no room")
+
+        save = settings_io.save_value
+        settings_io.save_value = refuse_to_save
+        try:
+            page.rotation_box.setChecked(False)
+            if upgrades.enabled(cfg):
+                problems.append("rotation card: a switch that could not be "
+                                "saved does not count for this run")
+        finally:
+            settings_io.save_value = save
+        page.rotation_box.setChecked(True)
+
+        rotation = app_mod.start_rotation(cfg, app)
+        try:
+            if rotation is not page.rotation or not rotation.timer.isActive() \
+                    or rotation.timer.interval() != 6000:
+                problems.append("rotation card: start_rotation does not start "
+                                "the page's rotation at the chosen pace")
+        finally:
+            rotation.stop()
+            app.aboutToQuit.disconnect(rotation.stop)
+            app.aboutToQuit.disconnect(rotation.wait)
+    finally:
+        page.deleteLater()
+        _settle(app)
+        if before is None:
+            target.unlink(missing_ok=True)
+        else:
+            target.write_text(before)
+
+    asked = _self_test_asked()
+    if "api.warframe.market" in asked:
+        problems.append(f"rotation card: the self-test asked the market: {asked}")
+    if _SELF_TEST_ROTATED != [False]:
+        problems.append("rotation card: the self-test started the rotation "
+                        f"({_SELF_TEST_ROTATED})")
+    print("rotation card      : switch, pace and hold time stored within their "
+          "bounds, not started by the self-test")
+
+
+def _upgrade_pages_cfg(filled: bool):
+    """A configuration whose database has a few mods and arcanes: one of each
+    special case, two of one name, a thin price and a thing without ranks."""
+    from wft import config as config_mod
+    from wft.data import db as dbq
+    from wft.market import upgrades as market
+    from wft.upgrades import catalogue, holdings
+
+    home = pathlib.Path(tempfile.mkdtemp())
+    conn = dbq.connect(home / "warframe.sqlite")
+    conn.execute("INSERT INTO items(unique_name, name, category) "
+                 "VALUES('I:one', 'Braton Prime', 'primary')")
+
+    def thing(key, name, kind, top, mod_type=None, special=None):
+        return catalogue.Upgrade(f"/T/{key}", name, kind, top, mod_type, None,
+                                 special)
+
+    catalogue.store(conn, [
+        thing("vit", "Vitality", "mod", 10, "WARFRAME"),
+        thing("ser", "Serration", "mod", 10, "PRIMARY"),
+        thing("par1", "Parry", "mod", 5, "MELEE"),
+        thing("par2", "Parry", "mod", 3, "STANCE"),
+        thing("req", "Jahu", "mod", 3, "PARAZON", "requiem"),
+        thing("ope", "Vazarin Rig", "mod", 5, "---", "operator"),
+        thing("zero", "Flat Mod", "mod", 0, "AURA"),
+        thing("vel", "Arcane Velocity", "arcane", 5),
+        thing("for", "Melee Fortification", "arcane", 5),
+        thing("agi", "Arcane Agility", "arcane", 3),
+        # Listed once something of them is held: a hidden thing, a variant and
+        # a shadow of Serration, which the market lists under its other id.
+        thing("hid", "Secret Thing", "mod", 5, "WARFRAME", "hidden"),
+        thing("var", "Vitality", "mod", 5, "WARFRAME", "variant"),
+        thing("gho", "Serration", "mod", 10, "PRIMARY"),
+    ])
+    market.keep_listed(conn, [
+        {"gameRef": f"/T/{key}", "slug": key}
+        for key in ("vit", "ser", "zero", "vel", "for")])
+    for slug, rank0, offers0, top, offers_top in (
+            ("vit", 4, 30, 38, 12), ("ser", 12, 2, None, 0),
+            ("zero", 7, 9, None, 0), ("vel", 3, 20, 95, 8)):
+        conn.execute(
+            "INSERT INTO upgrade_prices(slug, rank0_min, rank0_count, max_min, "
+            "max_count, fetched_at, origin, state) "
+            "VALUES(?,?,?,?,?, '2026-10-20 12:00:00', 'market', 'ok')",
+            (slug, rank0, offers0, top, offers_top))
+    conn.commit()
+    if filled:
+        for key, rank, count in (
+                ("vit", 10, 1), ("vit", 0, 3), ("ser", 0, 1),
+                ("par1", -1, 1), ("req", 0, 1), ("ope", -1, 1),
+                ("vel", 1, 1), ("vel", 0, 2), ("for", 5, 1), ("for", 0, 31)):
+            holdings.set_count(conn, f"/T/{key}", rank, count)
+    conn.close()
+    cfg = config_mod.load()
+    cfg.override("paths.data_dir", str(home))
+    return cfg
+
+
+def _lowest_control(app, page) -> int:
+    """Where the lowest visible words or control of a page end, at 1600x900."""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QAbstractButton, QLabel, QLineEdit
+
+    page.resize(1600, 900)
+    page.show()
+    _settle(app)
+    return max(widget.mapTo(page, QPoint(0, widget.height())).y()
+               for kind in (QAbstractButton, QLabel, QLineEdit)
+               for widget in page.findChildren(kind)
+               if widget.isVisible())
+
+
+def _texts_of(table) -> dict:
+    """name -> the texts of its row."""
+    found = {}
+    for row in range(table.rowCount()):
+        cells = [table.item(row, column).text()
+                 for column in range(table.columnCount())]
+        found[cells[0]] = cells
+    return found
+
+
+def _check_the_correction_opens_outside_the_table(app, window, page, conn,
+                                                  patches, expect) -> None:
+    """Double-click and Enter on a row of a Collection page."""
+    from PySide6.QtCore import QPoint, Qt, QTimer
+    from PySide6.QtTest import QTest
+    from ui.views.upgrades_view import CorrectDialog
+    from wft.upgrades import holdings
+
+    patches.set(QDialog, "exec", _REAL_DIALOG_EXEC)
+    for way, count in (("double-click", 7), ("Enter", 1500), ("Enter", 1500)):
+        unchanged = count == holdings.held(conn, "/T/ser").get(0)
+        table = page.table
+        row = next(i for i in range(table.rowCount())
+                   if table.item(i, 0).text() == "Serration")
+        # The Enter shortcut needs the active window, which a closed dialog
+        # does not hand back by itself without a window manager.
+        window.activateWindow()
+        table.selectRow(row)
+        table.scrollToItem(table.item(row, 0))
+        table.setFocus()
+        _settle(app)
+        seen = {"returned": False, "opened": False}
+        table.destroyed.connect(
+            lambda *_: seen.__setitem__("destroyed_after", seen["returned"]))
+        steps = QTimer()
+
+        def press(steps=steps, seen=seen, count=count, unchanged=unchanged):
+            dialog = next((d for d in page.findChildren(CorrectDialog)
+                           if d.isVisible()), None)
+            if dialog is None:
+                return
+            if not seen["opened"]:
+                seen["opened"] = True
+                dialog.rank_combo.setCurrentIndex(
+                    dialog.rank_combo.findData(0))
+                if unchanged:
+                    seen["shown"] = dialog.count_spin.value()
+                else:
+                    dialog.count_spin.setValue(count)
+                dialog.save_button.click()
+            else:
+                # A turn later, so that the loop of the window ran in between.
+                steps.stop()
+                dialog.accept()
+
+        steps.timeout.connect(press)
+        steps.start(50)
+        if way == "double-click":
+            at: QPoint = table.visualItemRect(table.item(row, 0)).center()
+            QTest.mouseClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)
+            QTest.mouseDClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)
+        else:
+            QTest.keyClick(table, Qt.Key_Return)
+        seen["returned"] = True
+        _wait(app, lambda: not steps.isActive(), 4.0)
+        steps.stop()
+        _settle(app)
+        expect(seen["opened"] and holdings.held(conn, "/T/ser").get(0) == count,
+               f"{way}: opened {seen['opened']}, "
+               f"{holdings.held(conn, '/T/ser')}")
+        expect(seen.get("destroyed_after") is True,
+               f"{way}: the table was destroyed inside its own event "
+               f"(after the call returned: {seen.get('destroyed_after')})")
+        if unchanged:
+            expect(seen.get("shown") == count,
+                   f"{count} copies show as {seen.get('shown')}")
+    patches.set(QDialog, "exec", lambda self: 0)
+    holdings.set_count(conn, "/T/ser", 0, 1)
+    page.refresh()
+    _settle(app)
+
+
+def _check_the_mod_and_arcane_pages(app, problems: list) -> None:
+    """The pages Mods and Arcanes: place in the navigation, rows, filters,
+    search, correction by hand, a new price, and the counts elsewhere."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QLabel
+    from ui import app as app_mod
+    from ui.views.upgrades_view import UpgradesView
+    from ui.widgets import empty_state
+    from ui.widgets.filter_chips import ALL
+    from ui.workers import price_rotation
+    from wft.data import db as dbq
+    from wft.upgrades import holdings
+
+    def expect(condition, text):
+        if not condition:
+            problems.append(f"mod and arcane pages: {text}")
+
+    # Empty: no catalogue says so, nothing held says how to get it in.
+    for kind in ("mod", "arcane"):
+        nothing = _setup_cfg(data=False, key="")
+        page = UpgradesView(nothing, kind)
+        page.refresh()
+        expect(page.table is None and "game data" in page.hint.text(),
+               f"{kind}: without game data it says {page.hint.text()!r}")
+        low = _lowest_control(app, page)
+        expect(low <= 450, f"{kind}: without game data the page reaches down "
+               f"to {low}px of 900")
+        page.deleteLater()
+        page = UpgradesView(_upgrade_pages_cfg(filled=False), kind)
+        page.refresh()
+        expect("wf upgrades import FILE" in page.hint.text()
+               and page.table.rowCount() == (7 if kind == "mod" else 3)
+               and "0 copies" in page.head.text()
+               and "Secret Thing" not in _texts_of(page.table),
+               f"{kind}: with nothing held: {page.head.text()!r}, "
+               f"{page.hint.text()!r}")
+        page.deleteLater()
+
+    cfg = _upgrade_pages_cfg(filled=True)
+    patches = _Patches()
+    _app, window = app_mod.build_application(cfg, page="Mods")
+    try:
+        window.remember_geometry = False
+        window.resize(1600, 900)
+        window.show()
+        _settle(app)
+        order = [window.nav_list.item(i).text()
+                 for i in range(window.nav_list.count())]
+        start = order.index("Collection", 1)
+        expect(order[start:start + 6] == ["Collection", "Ducats", "Mods",
+                                          "Arcanes", "Rivens", "Import"],
+               f"the navigation reads {order}")
+
+        mods, arcanes = window._pages["Mods"], window._pages["Arcanes"]
+        table = mods.table
+        rows = _texts_of(table)
+        expect(len(rows) == 7 and len(set(rows)) == 7
+               and sum(name.startswith("Parry") for name in rows) == 2,
+               f"mod rows: {sorted(rows)}")
+        expect(rows["Vitality"][1:] == ["Warframe", "R10", "R10 \u00d71, R0 \u00d73",
+                                        "4", "4p", "38p"],
+               f"Vitality: {rows['Vitality']}")
+        expect(rows["Serration"][5:] == ["12p (only 2 offers)", "\u2014"],
+               f"thin and missing price: {rows['Serration']}")
+        expect(rows["Jahu"][2:4] == ["\u2014", "\u00d71 (charges)"],
+               f"requiem: {rows['Jahu']}")
+        expect(rows["Vazarin Rig"][1] == "Operator"
+               and rows["Vazarin Rig"][3] == "rank not known \u00d71",
+               f"operator: {rows['Vazarin Rig']}")
+        expect(rows["Flat Mod"][2] == "\u2014" and rows["Flat Mod"][5:] == ["7p", "\u2014"],
+               f"without ranks: {rows['Flat Mod']}")
+        parry = next(cells for name, cells in rows.items()
+                     if name.startswith("Parry") and cells[4] == "1")
+        expect(parry[3] == "rank not known \u00d71", f"unknown rank: {parry}")
+        expect(mods.head.text() == "3 of 5 owned \u00b7 8 copies",
+               f"mod head: {mods.head.text()!r}")
+
+        def count(page, key):
+            page.chips.choose({key})
+            page._choose(page.chips.active())
+            return page.table.rowCount()
+
+        # Pressed as a user presses them: one filter at a time.
+        for page, wanted in ((mods, {"Owned": 5, "Missing": 2,
+                                     "Duplicates": 1, "All": 7}),
+                             (arcanes, {"Owned": 2, "Missing": 2,
+                                        "Spare": 1, "All": 3})):
+            window.select("Mods" if page is mods else "Arcanes")
+            _settle(app)
+            for label, number in wanted.items():
+                page.chips._buttons[{"Owned": "owned", "Missing": "missing",
+                                     "Duplicates": "double",
+                                     "Spare": "double", "All": ALL}[label]].click()
+                _settle(app)
+                expect(page.table.rowCount() == number
+                       and len(page.chips.active()) == 1,
+                       f"filter {label}: {page.table.rowCount()} row(s), "
+                       f"chips {page.chips.active()}")
+        window.select("Mods")
+        _settle(app)
+
+        def says_no_match(page):
+            return any(label.text() == "No matches." and label.isVisible()
+                       for label in page.findChildren(QLabel))
+
+        mods.search.setText("vitali")
+        mods._fill()
+        expect(mods.table.rowCount() == 1 and not says_no_match(mods),
+               "the search finds not one row")
+        mods.search.setText("zzqx")
+        mods._fill()
+        _settle(app)
+        expect(says_no_match(mods), "a search without a hit says nothing")
+        mods.search.setText("")
+        mods._fill()
+        expect(mods.table.rowCount() == 7 and not says_no_match(mods),
+               "the rows do not come back after a search without a hit")
+        # A filter alone that leaves no row.
+        spare = [row for row in mods.rows if row.spare]
+        kept, mods.rows = mods.rows, [r for r in mods.rows if r not in spare]
+        mods.chips._buttons["double"].click()
+        _settle(app)
+        expect(says_no_match(mods), "a filter without a row says nothing")
+        mods.rows = kept
+        mods.chips._buttons[ALL].click()
+        _settle(app)
+        expect(not says_no_match(mods), "\"No matches.\" stays with rows")
+
+        rows = _texts_of(arcanes.table)
+        # The head counts what the column counts: 5 and 52 unranked copies.
+        expect(arcanes.head.text() == "2 of 3 collected \u00b7 57 copies",
+               f"arcane head: {arcanes.head.text()!r}")
+        expect(rows["Arcane Velocity"][1:5] == [
+                   "R5", "R1 \u00d71, R0 \u00d72", "5", "16 more"],
+               f"Velocity: {rows['Arcane Velocity']}")
+        expect(rows["Melee Fortification"][3:5] == ["52", "done, 31 spare"],
+               f"Fortification: {rows['Melee Fortification']}")
+        expect(rows["Arcane Agility"][3:] == ["\u2014", "10 more", "\u2014", "\u2014"],
+               f"not held: {rows['Arcane Agility']}")
+
+        # Every heading reorders and keeps the rows.
+        for page in (mods, arcanes):
+            head = page.table.horizontalHeader()
+            before = sorted(_texts_of(page.table).values())
+            for column in range(page.table.columnCount()):
+                head.sectionClicked.emit(column)
+                _settle(app)
+                expect(sorted(_texts_of(page.table).values()) == before,
+                       f"heading {column} lost a row")
+        mods._order.update(column=0, descending=False)
+        mods.refresh()
+        _settle(app)
+
+        # A correction by hand.
+        conn = dbq.connect(cfg.db_path)
+        changed = []
+        mods.holdings_changed.connect(lambda: changed.append(True))
+        dialog = mods.correct_dialog("/T/ser")
+        expect(dialog.rank_combo.count() == 12
+               and dialog.rank_combo.findData(11) < 0,
+               "ranks above the highest can be chosen")
+        dialog.rank_combo.setCurrentIndex(dialog.rank_combo.findData(10))
+        expect("\u2014 0." in dialog.holding_label.text()
+               and dialog.count_spin.value() == 0,
+               f"dialog says {dialog.holding_label.text()!r}")
+        dialog.count_spin.setValue(2)
+        dialog.save_button.click()
+        _settle(app)
+        expect(holdings.held(conn, "/T/ser") == {0: 1, 10: 2} and changed,
+               f"saved: {holdings.held(conn, '/T/ser')}")
+        expect("10 copies" in mods.head.text()
+               and _texts_of(mods.table)["Serration"][3] == "R10 \u00d72, R0 \u00d71",
+               f"after saving: {mods.head.text()!r}")
+        dialog.rank_combo.setCurrentIndex(
+            dialog.rank_combo.findData(holdings.UNKNOWN_RANK))
+        dialog.count_spin.setValue(1)
+        dialog.save_button.click()
+        dialog.count_spin.setValue(0)
+        dialog.save_button.click()
+        expect(holdings.held(conn, "/T/ser") == {0: 1, 10: 2}
+               and "removed" in dialog.feedback.text(),
+               f"unknown rank set and removed: {holdings.held(conn, '/T/ser')}")
+        dialog.close()
+        dialog = mods.correct_dialog("/T/req")
+        dialog.count_spin.setValue(3)
+        dialog.save_button.click()
+        expect(holdings.held(conn, "/T/req") == {0: 3},
+               f"charges: {holdings.held(conn, '/T/req')}")
+        dialog.close()
+        dialog = mods.correct_dialog("/T/ope")
+        expect(dialog.rank_combo.currentData() == holdings.UNKNOWN_RANK
+               and dialog.count_spin.value() == 1,
+               "the dialog of an operator mod does not open at what is held")
+        dialog.close()
+
+        # The window opened the way a user opens it, with a real `exec`: the
+        # table that was clicked is replaced by "Save" and must outlive the
+        # call that delivered the click.
+        _check_the_correction_opens_outside_the_table(
+            app, window, mods, conn, patches, expect)
+
+        # The window of a correction is as high as its words need, also
+        # after "Save" with a long name, and again.
+        dialog = mods.correct_dialog("/T/ser")
+        dialog.show()
+        _settle(app)
+        dialog.name = "A very long name of a thing " * 6
+        for rank in (holdings.UNKNOWN_RANK, 3):
+            dialog.rank_combo.setCurrentIndex(dialog.rank_combo.findData(rank))
+            dialog.count_spin.setValue(5)
+            dialog.save_button.click()
+            _settle(app)
+            cut = [(label.height(), label.heightForWidth(label.width()),
+                    label.text()[:30])
+                   for label in dialog.findChildren(QLabel)
+                   if label.wordWrap()
+                   and label.height() < label.heightForWidth(label.width())]
+            expect(not cut, f"the correction window cuts its words: {cut}")
+            dialog.count_spin.setValue(0)
+            dialog.save_button.click()
+            _settle(app)
+        dialog.close()
+
+        # A new price touches its two cells and nothing else.
+        window.resize(1600, 420)
+        _settle(app)
+        table = mods.table
+        table.selectRow(2)
+        table.verticalScrollBar().setValue(table.verticalScrollBar().maximum())
+        place = table.verticalScrollBar().value()
+        before = _texts_of(table)
+        conn.execute("UPDATE upgrade_prices SET rank0_min=5, max_min=40 "
+                     "WHERE slug='vit'")
+        conn.commit()
+        price_rotation.shared(cfg).fetched.emit("/T/vit")
+        _settle(app)
+        after = _texts_of(table)
+        expect(mods.table is table and table.currentRow() == 2
+               and table.verticalScrollBar().value() == place,
+               "a new price moved the table")
+        expect({name for name in after if after[name] != before[name]}
+               == {"Vitality"}
+               and after["Vitality"][:5] == before["Vitality"][:5]
+               and after["Vitality"][5:] == ["5p", "40p"],
+               f"a new price: {after['Vitality']}")
+        window.select("Arcanes")
+        conn.execute("UPDATE upgrade_prices SET rank0_min=6 WHERE slug='vit'")
+        conn.commit()
+        price_rotation.shared(cfg).fetched.emit("/T/vit")
+        window.select("Mods")
+        _settle(app)
+        expect(_texts_of(mods.table)["Vitality"][5] == "6p",
+               "a page not shown did not read the price when opened")
+
+        # Held, the hidden thing, the variant and the shadow are listed.
+        for key in ("hid", "var", "gho"):
+            holdings.set_count(conn, f"/T/{key}", 0, 1)
+        mods.refresh()
+        _settle(app)
+        rows = _texts_of(mods.table)
+        expect(len(rows) == 10 and {"Secret Thing", "Vitality (variant)",
+                                    "Serration", "Serration (2)"} <= set(rows),
+               f"held specials: {sorted(rows)}")
+        expect("4 of 6 owned" in mods.head.text(),
+               f"a held shadow: {mods.head.text()!r}")
+
+        # What the rest of the window says about an account with mods only.
+        window._refresh_status()
+        expect("mod(s) and arcane(s)" in window.ticker.text(),
+               f"the status line says {window.ticker.text()!r}")
+        expect(empty_state.nothing_yet(conn) == "",
+               "mods alone count as no inventory")
+        conn.close()
+        window.close()
+
+        # Narrow, in every language, with rows in the tables.
+        from ui.widgets import upgrade_cells as cells
+        from wft import i18n
+        running = i18n.active()
+        dropped: dict = {}
+        try:
+            for language in ("en", "de", "fr", "es", "it", "pt", "pl", "tr"):
+                patches.env("WFT_UI_LANGUAGE", language)
+                _app, window = app_mod.build_application(cfg, page="Mods")
+                window.remember_geometry = False
+                window.show()
+                for wanted in (700, 1, 1600):
+                    window.resize(wanted, 900)
+                    for name in ("Mods", "Arcanes"):
+                        window.select(name)
+                        _settle(app)
+                        page = window._pages[name]
+                        from PySide6.QtWidgets import QScrollArea
+                        for area in page.findChildren(QScrollArea):
+                            over = area.horizontalScrollBar().maximum()
+                            expect(not over, f"{language} {window.width()}px "
+                                   f"{name} is {over}px too wide")
+                        # In the smallest window the names keep their
+                        # width and the table may scroll; from 700 up it
+                        # does not. (The bar counts columns, not pixels.)
+                        over = page.table.horizontalScrollBar().maximum()
+                        expect(wanted == 1 or not over,
+                               f"{language} {window.width()}px the table of "
+                               f"{name} scrolls by {over} column(s)")
+                        # Where the words of a language are too long for
+                        # both prices, the one at maximum rank goes and the
+                        # cell at rank 0 says both. English and German have
+                        # the room at 700.
+                        table = page.table
+                        last = table.columnCount() - 1
+                        gone = table.isColumnHidden(last)
+                        if wanted == 700:
+                            dropped[language, name] = gone
+                            expect(not gone or language not in ("en", "de"),
+                                   f"{language} 700px {name} lost the price "
+                                   "at maximum rank")
+                        expect(wanted != 1600 or not gone,
+                               f"{language} 1600px {name} lacks the price at "
+                               "maximum rank")
+                        if gone:
+                            # The word itself: a Turkish heading is
+                            # written with its capital letters.
+                            head = i18n.t("Max rank")
+                            priced = [i for i in range(table.rowCount())
+                                      if table.item(i, last).text()
+                                      != cells.NO_FIGURE]
+                            expect(priced and all(
+                                f"{head}: {table.item(i, last).text()}"
+                                in table.item(i, last - 1).toolTip()
+                                for i in priced),
+                                f"{language} {window.width()}px {name}: the "
+                                "hidden price is in no tooltip")
+                    if language != "en" or wanted == 1:
+                        continue
+                    # A thin price: short in a narrow table, the offers in
+                    # the tooltip; in full where there is room.
+                    window.select("Mods")
+                    _settle(app)
+                    table = window._pages["Mods"].table
+                    item = next(table.item(i, table.columnCount() - 2)
+                                for i in range(table.rowCount())
+                                if table.item(i, 0).text() == "Serration")
+                    short = wanted == 700
+                    expect(item.text() == ("12p" if short
+                                           else "12p (only 2 offers)")
+                           and ("only 2 offers" in item.toolTip()) == short
+                           and "checked" in item.toolTip(),
+                           f"a thin price at {wanted}px: {item.text()!r}, "
+                           f"{item.toolTip()!r}")
+                window.close()
+                window.deleteLater()
+                _settle(app)
+            # Without a language that needs it, the lines above proved nothing.
+            expect(any(dropped.values()),
+                   "no language drops the price at maximum rank at 700px")
+        finally:
+            i18n.activate(running)
+    finally:
+        patches.restore()
+    print("mod/arcane pages   : rows, filters, search, a correction by hand, a "
+          "new price and the counts elsewhere")
+
+
+def _check_the_trading_pages_of_mods_and_arcanes(app, problems: list) -> None:
+    """The pages Mods and Arcanes under Trading: the two lists, cheap and thin
+    rows, "It's gone" and its Undo, the message, the price button, new and old
+    prices, empty pages and the narrow window."""
+    import datetime as dt
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QScrollArea
+    from ui import app as app_mod, file_dialogs
+    from ui.views import upgrade_trading_view as view
+    from ui.widgets import market_lookup
+    from ui.workers import price_rotation
+    from wft.data import db as dbq
+    from wft.market import client, upgrades as market
+    from wft.upgrades import holdings, lists
+
+    def expect(condition, text):
+        if not condition:
+            problems.append(f"mod and arcane trading: {text}")
+
+    def click_gone(page, name):
+        table = page.table
+        row = next(i for i in range(table.rowCount())
+                   if table.item(i, 0).text() == name)
+        table.cellClicked.emit(row, table.columnCount() - 1)
+        _settle(app)
+
+    def price_button(page):
+        return page._market_widgets["list"].button
+
+    patches = _Patches()
+    try:
+        # Empty pages, each with its own sentence.
+        for data, filled, wanted in (
+                (False, False, "game data"),
+                (True, False, "Nothing is recorded yet"),
+                (True, True, "Everything spare is under 5p")):
+            cfg = (_upgrade_pages_cfg(filled) if data
+                   else _setup_cfg(data=False, key=""))
+            page = view.UpgradeTradingView(cfg, "mod")
+            page.refresh()
+            expect(page.table is None and wanted in page.empty_label.text(),
+                   f"empty: {page.empty_label.text()!r}, wanted {wanted!r}")
+            low = _lowest_control(app, page)
+            expect(low <= 450, f"empty ({wanted}): the page reaches down to "
+                   f"{low}px of 900")
+            page.deleteLater()
+
+        cfg = _upgrade_pages_cfg(filled=True)
+        conn = dbq.connect(cfg.db_path)
+        for key, rank, count in (("vit", 10, 2), ("vit", 0, 2), ("ser", 0, 2),
+                                 ("ser", 10, 1), ("zero", 0, 2)):
+            holdings.set_count(conn, f"/T/{key}", rank, count, "file")
+        conn.execute(
+            "INSERT INTO upgrade_prices(slug, rank0_min, rank0_count, max_min, "
+            "max_count, fetched_at, origin, state) VALUES('for', 3, 20, 95, 8, "
+            "'2026-10-20 12:00:00', 'market', 'ok')")
+        conn.commit()
+
+        _app, window = app_mod.build_application(cfg, page="Trade mods")
+        window.remember_geometry = False
+        window.resize(1600, 900)
+        window.show()
+        _settle(app)
+        labels = [window.nav_list.item(i).text()
+                  for i in range(window.nav_list.count())]
+        start = labels.index("I want")
+        expect(labels[start:] == ["I want", "I offer", "Mods", "Arcanes"],
+               f"the navigation reads {labels}")
+        mods = window._pages["Trade mods"]
+        arcanes = window._pages["Trade arcanes"]
+
+        # Cheap copies are left out; a thin price counts in no sum.
+        rows = _texts_of(mods.table)
+        _kept, cheap = lists.split_cheap(lists.offer_rows(conn, "mod", cfg), cfg)
+        expect(set(rows) == {"Flat Mod", "Serration", "Vitality"} and cheap == 2
+               and mods.cheap == 2
+               and mods.cheap_label.text() == "2 more copies under 5p",
+               f"offer: {rows}, {mods.cheap_label.text()!r}, split {cheap}")
+        expect(rows["Vitality"][1:] == ["R10 \u00d71", "4p", "38p", "38p",
+                                        "It\u2019s gone"],
+               f"Vitality: {rows['Vitality']}")
+        expect(rows["Serration"][4] == "24p"
+               and mods.total_label.text().startswith("Together: 45p."),
+               f"thin: {rows['Serration']}, {mods.total_label.text()!r}")
+        expect("2026" in mods.age_label.text()
+               and "Old prices: 3 rows" in mods.old_label.text()
+               and mods.shipped_label.isHidden(),
+               f"age: {mods.age_label.text()!r}, {mods.old_label.text()!r}")
+
+        def copied(page, hidden):
+            page.copy_button.click()
+            said = QApplication.clipboard().text()
+            expect(said == lists.message(page.shown_rows, page.kind, page.side,
+                                         cfg, hidden, as_of=dt.date.today()),
+                   f"{page.kind} {page.side}: copied {said!r}")
+            return said
+
+        said = copied(mods, 2)
+        expect("2 more copies under 5p." in said and "12p" not in said,
+               f"the offer message: {said!r}")
+        target = pathlib.Path(tempfile.mkdtemp()) / "mods.md"
+        patches.set(file_dialogs, "save_file", lambda *a, **k: str(target))
+        mods.save_button.click()
+        expect(target.read_text(encoding="utf-8") == mods.message()
+               and str(target) in mods.copied_note.text(),
+               f"saved: {mods.copied_note.text()!r}")
+
+        mods.cheap_button.click()
+        _settle(app)
+        rows = _texts_of(mods.table)
+        expect(rows["Vitality"][1] == "R10 \u00d71, R0 \u00d72"
+               and rows["Vitality"][4] == "46p"
+               and mods.total_label.text().startswith("Together: 53p.")
+               and mods.cheap_button.text() == "Hide them",
+               f"cheap ones shown: {rows['Vitality']}, "
+               f"{mods.total_label.text()!r}")
+        expect("more cop" not in copied(mods, 0), "shown copies counted twice")
+
+        # "It's gone": nothing without a rank and a yes; then 1 card of the
+        # rank chosen, and Undo gives it back with its source.
+        picked: list = [None]
+        offered: list = []
+
+        def pick(_page, menu):
+            offered[:] = [action.data() for action in menu.actions()
+                          if action.isEnabled()]
+            return next((a for a in menu.actions() if a.data() == picked[0]),
+                        None)
+
+        answers = [True]
+        patches.set(view.UpgradeTradingView, "_pick", pick)
+        patches.set(view, "ask", lambda *a, **k: answers[0])
+        before = holdings.held(conn, "/T/vit")
+        click_gone(mods, "Vitality")
+        picked[0], answers[0] = 0, False
+        click_gone(mods, "Vitality")
+        expect(holdings.held(conn, "/T/vit") == before and offered == [10, 0],
+               f"cancelled: {holdings.held(conn, '/T/vit')}, offered {offered}")
+        answers[0] = True
+        changed: list = []
+        mods.holdings_changed.connect(lambda: changed.append(True))
+
+        def first_row_at(page):
+            table = page.table
+            at = table.visualItemRect(table.item(0, 0)).topLeft()
+            return table.viewport().mapTo(page, at).y()
+
+        mods.booked.hide()
+        _settle(app)
+        stood = first_row_at(mods)
+        click_gone(mods, "Vitality")
+        expect(first_row_at(mods) == stood,
+               f"booking moved the rows from {stood} to {first_row_at(mods)}")
+        expect(holdings.held(conn, "/T/vit") == {0: 1, 10: 2} and changed
+               and _texts_of(mods.table)["Vitality"][1] == "R10 \u00d71, R0 \u00d71"
+               and mods.total_label.text().startswith("Together: 49p.")
+               and not mods.booked.isHidden(),
+               f"gone: {holdings.held(conn, '/T/vit')}, "
+               f"{mods.total_label.text()!r}")
+        mods.booked.button.click()
+        _settle(app)
+        expect(holdings.held(conn, "/T/vit") == before
+               and holdings.source_of(conn, "/T/vit", 0) == "file"
+               and mods.total_label.text().startswith("Together: 53p."),
+               f"undone: {holdings.held(conn, '/T/vit')}")
+        expect(first_row_at(mods) == stood,
+               f"undo moved the rows from {stood} to {first_row_at(mods)}")
+        # The line stays while its number is right, and goes when another
+        # page or a file has changed it.
+        for undone in (False, True):
+            picked[0] = 0
+            click_gone(mods, "Vitality")
+            if undone:
+                mods.booked.button.click()
+                _settle(app)
+            expect(not mods.booked.isHidden(), "the booking says nothing")
+            mods.refresh()
+            _settle(app)
+            expect(not mods.booked.isHidden(),
+                   f"a refresh took the line away (undone: {undone})")
+            held = holdings.held(conn, "/T/vit")[0]
+            holdings.set_count(conn, "/T/vit", 0, held + 3, "file")
+            mods.refresh()
+            _settle(app)
+            expect(mods.booked.isHidden(),
+                   f"the line stays over a changed number (undone: {undone})")
+            holdings.set_count(conn, "/T/vit", 0, before[0], "file")
+            mods.refresh()
+            _settle(app)
+        offered.clear()
+        click_gone(mods, "Flat Mod")
+        expect(not offered and holdings.held(conn, "/T/zero") == {0: 1}
+               and "Flat Mod" not in _texts_of(mods.table),
+               f"one rank asks no menu: {offered}")
+        holdings.set_count(conn, "/T/zero", 0, 2)
+
+        # A real click on "Gone?", and a price that arrives under the menu and
+        # replaces the table: the table outlives the call of the click.
+        from PySide6.QtCore import QEventLoop, QTimer
+        from PySide6.QtTest import QTest
+        table = mods.table
+        row = next(i for i in range(table.rowCount())
+                   if table.item(i, 0).text() == "Vitality")
+        seen = {"returned": False, "picked": False}
+        table.destroyed.connect(
+            lambda *_: seen.__setitem__("destroyed_after", seen["returned"]))
+
+        def pick_while_refilled(page, menu):
+            loop = QEventLoop()
+            QTimer.singleShot(0, page.refresh)
+            QTimer.singleShot(100, loop.quit)
+            loop.exec()
+            seen["picked"] = True
+            return next(a for a in menu.actions() if a.data() == 0)
+
+        patches.set(view.UpgradeTradingView, "_pick", pick_while_refilled)
+        before = holdings.held(conn, "/T/vit")
+        column = table.columnCount() - 1
+        table.scrollToItem(table.item(row, column))
+        _settle(app)
+        QTest.mouseClick(
+            table.viewport(), Qt.LeftButton, Qt.NoModifier,
+            table.visualItemRect(table.item(row, column)).center())
+        seen["returned"] = True
+        _wait(app, lambda: holdings.held(conn, "/T/vit") != before, 4.0)
+        _settle(app)
+        expect(seen["picked"] and holdings.held(conn, "/T/vit") == {0: 1, 10: 2},
+               f"a real click: menu {seen['picked']}, "
+               f"{holdings.held(conn, '/T/vit')}")
+        expect(seen.get("destroyed_after") is True,
+               "a real click: the table was destroyed inside its own event "
+               f"(after the call returned: {seen.get('destroyed_after')})")
+        holdings.set_count(conn, "/T/vit", 0, before[0], "file")
+        mods.booked.hide()
+        mods.refresh()
+        _settle(app)
+
+        # An entry on the page under Collection shows here, and back.
+        window.select("Mods")
+        dialog = window._pages["Mods"].correct_dialog("/T/zero")
+        dialog.count_spin.setValue(3)
+        dialog.save_button.click()
+        dialog.close()
+        window.select("Trade mods")
+        _settle(app)
+        expect(_texts_of(mods.table)["Flat Mod"][1] == "R0 \u00d72",
+               f"after a correction: {_texts_of(mods.table)['Flat Mod']}")
+
+        # A price of the rotation: the row and the sum, not the table.
+        table = mods.table
+        table.selectRow(1)
+        conn.execute("UPDATE upgrade_prices SET rank0_min=9 WHERE slug='zero'")
+        conn.commit()
+        total = lists.total(mods.shown_rows)
+        price_rotation.shared(cfg).fetched.emit("/T/zero")
+        _settle(app)
+        expect(mods.table is table and table.currentRow() == 1
+               and _texts_of(table)["Flat Mod"][4] == "18p"
+               and lists.total(mods.shown_rows) == total + 4
+               and f"Together: {total + 4}p." in mods.total_label.text(),
+               f"a new price: {_texts_of(mods.table)['Flat Mod']}, "
+               f"{mods.total_label.text()!r}")
+
+        # The price button: how many it asks, the pause, the run and Stop.
+        expect(price_button(mods).text() == "Look up platinum prices (3)"
+               and price_button(mods).isEnabled(),
+               f"button: {price_button(mods).text()!r}")
+        client._stamp(conn, client.REFUSED_STAMP)
+        mods.refresh()
+        row = mods._market_widgets["list"]
+        expect(not row.button.isEnabled() and "paused" in row.note.text()
+               and "paused" in row.button.toolTip(),
+               f"paused: {row.note.text()!r}")
+        conn.execute("DELETE FROM meta WHERE key = ?", (client.REFUSED_STAMP,))
+        conn.commit()
+        mods.refresh()
+
+        asked: list = []
+        stop_after = [1]
+        answer = {"data": [{"type": "sell", "platinum": 6, "rank": 0,
+                            "user": {"status": "ingame"}}] * 4}
+
+        def get(path, **_kwargs):
+            asked.append((path, market_lookup.running(),
+                          price_button(mods).text()))
+            if len(asked) == stop_after[0]:
+                price_button(mods).click()
+            return answer
+
+        patches.set(client, "_get", get)
+        price_button(mods).click()
+        _settle(app)
+        expect(len(asked) == 1 and asked[0][1] and asked[0][2] == "Stop"
+               and not market_lookup.running()
+               and price_button(mods).text() == "Look up platinum prices (2)",
+               f"stopped: {asked}, {price_button(mods).text()!r}")
+        stop_after[0] = 0
+        price_button(mods).setEnabled(True)
+        price_button(mods).click()
+        _settle(app)
+        expect(len(asked) == 3 and mods.old_label.isHidden()
+               and price_button(mods).text() == "Platinum prices are current"
+               and not price_button(mods).isEnabled(),
+               f"ran: {len(asked)}, {mods.old_label.text()!r}, "
+               f"{price_button(mods).text()!r}")
+
+        conn.execute("UPDATE upgrade_prices SET origin='shipped' "
+                     "WHERE slug='zero'")
+        conn.commit()
+        mods.refresh()
+        expect("1 row here shows a price that came with the program"
+               in mods.shipped_label.text() and not mods.shipped_label.isHidden(),
+               f"shipped: {mods.shipped_label.text()!r}")
+
+        # "I want", and the arcanes on both sides.
+        mods.side_buttons["want"].click()
+        _settle(app)
+        expect(mods.table is None and mods.empty_label.text() == "No mod is missing."
+               and mods.total_label.isHidden() and mods.cheap_row.isHidden(),
+               f"nothing missing: {mods.empty_label.text()!r}")
+        holdings.set_count(conn, "/T/zero", 0, 0)
+        mods.side_buttons["want"].click()
+        _settle(app)
+        expect(mods.side_buttons["want"].isChecked()
+               and not mods.side_buttons["offer"].isChecked()
+               and list(_texts_of(mods.table)) == ["Flat Mod"]
+               and mods.table.columnCount() == 3,
+               f"mods wanted: {_texts_of(mods.table)}")
+        copied(mods, 0)
+
+        window.select("Trade arcanes")
+        _settle(app)
+        rows = _texts_of(arcanes.table)
+        expect(rows["Melee Fortification"][1] == "R0 \u00d731"
+               and rows["Melee Fortification"][4]
+               == "1 full stack 95p + 10x 3p = 125p",
+               f"arcane offer: {rows}")
+        copied(arcanes, arcanes.cheap)
+        arcanes.side_buttons["want"].click()
+        _settle(app)
+        rows = _texts_of(arcanes.table)
+        expect(list(rows) == ["Arcane Velocity"]
+               and rows["Arcane Velocity"][1:] == ["16 more", "3p", "95p"],
+               f"arcanes wanted: {rows}")
+        copied(arcanes, 0)
+
+        conn.execute("DELETE FROM upgrade_prices")
+        conn.commit()
+        arcanes.refresh()
+        expect("No price for these rows yet" in arcanes.age_label.text()
+               and arcanes.old_label.isHidden(),
+               f"without prices: {arcanes.age_label.text()!r}")
+        conn.execute("DELETE FROM market_upgrades")
+        conn.commit()
+        arcanes.refresh()
+        expect("not here yet" in arcanes.empty_label.text()
+               and price_button(arcanes).isEnabled()
+               and price_button(arcanes).text().startswith("Fetch the market"),
+               f"without the list: {arcanes.empty_label.text()!r}")
+        conn.close()
+        window.close()
+
+        # More rows due than one press asks for.
+        many = _upgrade_pages_cfg(filled=False)
+        conn = dbq.connect(many.db_path)
+        things = [market.market_thing(f"/T/m{n:03}", f"Many {n:03}", "mod", 5)
+                  for n in range(130)]
+        from wft.upgrades import catalogue
+        catalogue.write(conn, things)
+        for n, thing in enumerate(things):
+            market.list_thing(conn, thing.unique_name, f"m{n:03}", "mod", 5)
+        conn.commit()
+        conn.close()
+        page = view.UpgradeTradingView(many, "mod")
+        page.show()
+        page.choose_side("want")
+        _settle(app)
+        due = sum(market.wants_asking(row.price, 7, 6) for row in page.shown_rows)
+        expect(due > 100
+               and price_button(page).text() == "Look up platinum prices (100)",
+               f"{due} rows due: {price_button(page).text()!r}")
+        asked.clear()
+        stop_after[0] = 0
+        price_button(page).click()
+        _settle(app)
+        expect(len(asked) == market.BUTTON_MOST == 100
+               and price_button(page).text()
+               == f"Look up platinum prices ({due - 100})",
+               f"one press asked {len(asked)} of {due}, then "
+               f"{price_button(page).text()!r}")
+        page.close()
+        page.deleteLater()
+        _settle(app)
+
+        # Narrow, in every language, with rows in the tables.
+        from wft import i18n
+        running = i18n.active()
+        cfg = _upgrade_pages_cfg(filled=True)
+        conn = dbq.connect(cfg.db_path)
+        for key, rank, count in (("ser", 0, 3), ("zero", 0, 2), ("vit", 10, 2)):
+            holdings.set_count(conn, f"/T/{key}", rank, count)
+        conn.execute("UPDATE upgrade_prices SET origin='shipped'")
+        conn.commit()
+        conn.close()
+        font = cfg.get("display.font_size")
+        try:
+            for language in ("en", "de", "fr", "es", "it", "pt", "pl", "tr"):
+                patches.env("WFT_UI_LANGUAGE", language)
+                # The default text size and a larger one.
+                cfg.override("display.font_size", 14 if language in
+                             ("de", "pl") else 11)
+                _app, window = app_mod.build_application(cfg, page="Trade mods")
+                window.remember_geometry = False
+                window.show()
+                window.resize(700, 900)
+                for name in ("Trade mods", "Trade arcanes"):
+                    window.select(name)
+                    page = window._pages[name]
+                    for side in ("offer", "want"):
+                        page.choose_side(side)
+                        _settle(app)
+                        for area in page.findChildren(QScrollArea):
+                            over = area.horizontalScrollBar().maximum()
+                            expect(not over, f"{language} {name} {side} is "
+                                   f"{over}px too wide")
+                        if language == "en" and name == "Trade mods" \
+                                and side == "offer":
+                            worth = page.table.item(0, 4).toolTip()
+                            expect(not page.table.isColumnHidden(2)
+                                   or ("Rank 0: " in worth
+                                       and "Max rank: " in worth),
+                                   f"narrow prices: {worth!r}")
+                        if page.table is not None:
+                            over = page.table.horizontalScrollBar().maximum()
+                            expect(not over, f"{language} the table of {name} "
+                                   f"{side} scrolls by {over} column(s)")
+                if language == "en":
+                    cfg.override("display.font_size", 14)
+                    window.close()
+                    _app, window = app_mod.build_application(cfg,
+                                                             page="Trade mods")
+                    window.remember_geometry = False
+                    window.show()
+                    window.resize(700, 900)
+                    for name in ("Trade mods", "Trade arcanes"):
+                        window.select(name)
+                        page = window._pages[name]
+                        for side in ("offer", "want"):
+                            page.choose_side(side)
+                            _settle(app)
+                            over = (page.table.horizontalScrollBar().maximum()
+                                    if page.table is not None else 0)
+                            expect(not over, f"14pt: the table of {name} "
+                                   f"{side} scrolls by {over} column(s)")
+                window.close()
+                window.deleteLater()
+                _settle(app)
+        finally:
+            cfg.override("display.font_size", font)
+            i18n.activate(running)
+    finally:
+        patches.restore()
+    print("mod/arcane trading : both lists, cheap and thin rows, gone and undo, "
+          "the message, the price button, old prices and the narrow window")
+
+
+def _check_the_navigation_packs_its_rows(app, problems: list) -> None:
+    """The navigation keeps the theme's rows where they fit, packs them where
+    they do not, never under the height of the text, and scrolls only then."""
+    from PySide6.QtGui import QFontMetrics
+    from ui import app as app_mod, theme
+
+    def expect(condition, text):
+        if not condition:
+            problems.append(f"navigation rows: {text}")
+
+    cfg = _upgrade_pages_cfg(filled=False)
+    before = cfg.get("display.font_size")
+    try:
+        for points, width, height in (
+                (14, 1600, 1080), (14, 1600, 900), (20, 2000, 1150),
+                (20, 2000, 600)):
+            cfg.override("display.font_size", points)
+            _app, window = app_mod.build_application(cfg, page="Setup")
+            window.remember_geometry = False
+            window.setFixedSize(width, height)
+            window.show()
+            _settle(app)
+            tag = f"{points}pt {height}px"
+            nav = window.nav_list
+            row, text = nav.sizeHintForRow(0), nav.fontMetrics().height()
+            over = nav.verticalScrollBar().maximum()
+            expect(row >= text, f"{tag}: rows of {row}px for {text}px of text")
+            names = [nav.item(i).text() for i in range(nav.count())]
+            expect(len(names) + window.nav_footer.count() == 19
+                   and names.count("Mods") == 2 and names.count("Arcanes") == 2,
+                   f"{tag}: the entries read {names}")
+            cut = nav.sizeHintForColumn(0) - nav.viewport().width()
+            expect(cut <= 0, f"{tag}: names cut by {cut}px")
+            if height >= 900:
+                expect(not over and not window.nav_footer.verticalScrollBar()
+                       .maximum(), f"{tag}: scrolls by {over}")
+            else:
+                expect(over > 0, f"{tag}: no bar, rows of {row}px")
+            if points == 14 and height > 900:
+                expect(not nav.styleSheet(), f"{tag}: packed: "
+                       f"{nav.styleSheet()!r}")
+            elif nav.styleSheet():
+                # A group heading under its packed padding has room for its
+                # smaller text.
+                top = int(nav.styleSheet().rsplit("padding-top: ", 1)[1]
+                          .split("px")[0])
+                small = QFontMetrics(nav.font()).height() * theme.NAV_HEADING_SIZE
+                expect(row - top >= int(small), f"{tag}: a heading has "
+                       f"{row - top}px for {small:.0f}px")
+            window.close()
+            window.deleteLater()
+            _settle(app)
+    finally:
+        cfg.override("display.font_size", before)
+    print("navigation rows    : as in the theme where they fit, packed where not")
+
+
 def _timed(check, *args):
     """Run one `_check_*` and note how long it took (listed at the end of main)."""
     import time
@@ -19727,6 +20964,10 @@ def main() -> int:
     _timed(_check_the_pictures_card_and_the_import, app, problems)
     _timed(_check_the_pictures_run_asks_nobody_at_the_release_start, app, problems)
     _timed(_check_the_reference_card_has_a_saved_switch_and_says_when, app, problems)
+    _timed(_check_the_rotation_card, app, problems)
+    _timed(_check_the_mod_and_arcane_pages, app, problems)
+    _timed(_check_the_trading_pages_of_mods_and_arcanes, app, problems)
+    _timed(_check_the_navigation_packs_its_rows, app, problems)
     _timed(_check_the_reference_update_is_started_only_by_the_running_application, app, problems)
     _timed(_check_the_update_notice_button_and_switch, app, problems)
     _timed(_check_no_hotkey_is_assumed, problems)
@@ -19856,6 +21097,7 @@ def main() -> int:
          ("app", "cfg")),
         (_check_no_page_runs_sideways_in_a_narrow_window, ("app", "cfg")),
         (_check_a_wrapping_button_settles_at_every_width, ("app",)),
+        (_check_a_reworded_table_is_measured_once, ("app",)),
         (_check_the_ducat_page_counts_a_piece_once, ("cfg",)),
     ]
     if has_data:

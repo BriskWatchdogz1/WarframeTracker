@@ -21,6 +21,7 @@ import sqlite3
 from datetime import datetime, timezone
 
 from wft.i18n import msg
+from wft.upgrades import holdings as upgrade_holdings
 
 #: Bumped when the shape changes in a way an older reader would misread.
 FORMAT = 1
@@ -42,6 +43,11 @@ def export_holdings(connection: sqlite3.Connection) -> dict:
         "SELECT o.relic_unique, r.name, o.count, o.source, o.updated_at "
         "FROM owned_relics o LEFT JOIN relics r ON r.unique_name = o.relic_unique "
         "ORDER BY r.name")]
+    # Mods and arcanes, one row per thing and rank.
+    upgrades = [dict(row) for row in connection.execute(
+        "SELECT o.unique_name, u.name, o.rank, o.count, o.source, o.updated_at "
+        "FROM owned_upgrades o LEFT JOIN upgrades u "
+        "ON u.unique_name = o.unique_name ORDER BY u.name, o.unique_name, o.rank")]
     # The dismissed readings are user decisions too, and re-answering forty of
     # them is the same tedium as the review they came from.
     ignores = [row["reading"] for row in connection.execute(
@@ -57,12 +63,13 @@ def export_holdings(connection: sqlite3.Connection) -> dict:
         "written_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "counts": {"parts": len(parts), "items": len(items),
                    "relics": len(relics), "dismissed": len(ignores),
-                   "kept": len(kept)},
+                   "kept": len(kept), "upgrades": len(upgrades)},
         "parts": parts,
         "items": items,
         "relics": relics,
         "dismissed": ignores,
         "kept": kept,
+        "upgrades": upgrades,
     }
 
 
@@ -110,6 +117,19 @@ def validate(data) -> None:
                     "That backup is damaged: entry {position} of '{key}' is "
                     "incomplete or has a value of the wrong kind.",
                     position=position, key=key))
+    for position, row in enumerate(_rows(data, "upgrades"), start=1):
+        if not (isinstance(row, dict)
+                and isinstance(row.get("unique_name"), str) and row["unique_name"]
+                and isinstance(row.get("rank"), int) and _number(row["rank"])
+                and row["rank"] >= upgrade_holdings.UNKNOWN_RANK
+                and isinstance(row.get("count"), int) and _number(row["count"])
+                and row["count"] >= 0
+                and all(row.get(text) is None or isinstance(row[text], str)
+                        for text in ("source", "updated_at"))):
+            raise ValueError(msg(
+                "That backup is damaged: entry {position} of '{key}' is "
+                "incomplete or has a value of the wrong kind.",
+                position=position, key="upgrades"))
     for key in ("dismissed", "kept"):
         if not all(isinstance(entry, str) and entry for entry in _rows(data, key)):
             raise ValueError(msg("That backup is damaged: '{key}' holds "
@@ -119,18 +139,23 @@ def validate(data) -> None:
 def counts(data: dict) -> dict:
     """What a validated backup holds, counted from its rows."""
     return {key: len(data.get(key, []))
-            for key in ("parts", "items", "relics", "dismissed", "kept")}
+            for key in ("parts", "items", "relics", "dismissed", "kept",
+                        "upgrades")}
 
 
 def holdings(data: dict) -> dict:
-    """The pieces and kinds in a validated backup, counted as the database's are."""
+    """The pieces and kinds in a validated backup, counted as the database's are.
+
+    Without "upgrades" for a backup from before mods and arcanes were kept.
+    """
     from wft.data.db import holdings_of
 
     def rows(key):
         return [{"count": row.get("count") or 0, "mastered": row.get("mastered")}
                 for row in data.get(key, [])]
 
-    return holdings_of(rows("parts"), rows("items"), rows("relics"))
+    return holdings_of(rows("parts"), rows("items"), rows("relics"),
+                       data.get("upgrades"))
 
 
 def read(path: str) -> dict:
@@ -166,6 +191,8 @@ def restore(connection: sqlite3.Connection, data: dict, replace: bool = True) ->
     copies follow the same split: replaced with the file when
     `replace`, added to otherwise. A backup from before them has no `kept`
     key; restoring it with `replace` clears the marks like every other table.
+    Mods and arcanes are the exception: a backup without the `upgrades` key is
+    from a build that did not know them, and leaves them as they are.
 
     All or nothing: the whole file is checked first and written as one
     transaction. ValueError when nothing was changed.
@@ -180,7 +207,8 @@ def restore(connection: sqlite3.Connection, data: dict, replace: bool = True) ->
 
 
 def _write(connection: sqlite3.Connection, data: dict, replace: bool) -> dict:
-    written = {"parts": 0, "items": 0, "relics": 0, "dismissed": 0, "kept": 0}
+    written = {"parts": 0, "items": 0, "relics": 0, "dismissed": 0, "kept": 0,
+               "upgrades": 0}
     if replace:
         for table in ("owned_parts", "owned_items", "owned_relics",
                       "learned_ignores", "kept_items"):
@@ -222,6 +250,10 @@ def _write(connection: sqlite3.Connection, data: dict, replace: bool) -> dict:
             (row["relic_unique"], int(row.get("count") or 0),
              row.get("source") or "restored", row.get("updated_at")))
         written["relics"] += 1
+
+    if "upgrades" in data:
+        written["upgrades"] = upgrade_holdings.put_back(
+            connection, data["upgrades"], replace)
 
     for reading in data.get("dismissed", []):
         connection.execute(

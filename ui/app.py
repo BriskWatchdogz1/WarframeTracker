@@ -35,6 +35,7 @@ def _unbuilt(page: str) -> str:
     from ui.main_window import MainWindow
 
     name = next(known for known in MainWindow.NAV_ITEMS if known == page)
+    name = MainWindow.NAV_LABELS.get(name, name)
     return shown(msg("{page} — under construction", page=name))
 
 
@@ -211,6 +212,28 @@ def build_application(cfg, page: str = "Plan") -> tuple[QApplication, "MainWindo
         _BUILD_FAILURES.append(f"riven view: {exc}")
         riven_page = _placeholder(_unbuilt("Rivens"))
     window.register_page("Rivens", riven_page)
+
+    # Two pages from one class, under Collection.
+    for page_name, kind in (("Mods", "mod"), ("Arcanes", "arcane")):
+        try:
+            from ui.views.upgrades_view import UpgradesView
+            upgrades_page = UpgradesView(cfg, kind)
+        except Exception as exc:  # noqa: BLE001
+            print(f"warning: {page_name} view unavailable: {exc}", file=sys.stderr)
+            _BUILD_FAILURES.append(f"{page_name} view: {exc}")
+            upgrades_page = _placeholder(_unbuilt(page_name))
+        window.register_page(page_name, upgrades_page)
+
+    # And two under Trading: what of them can be given away or is missing.
+    for page_name, kind in (("Trade mods", "mod"), ("Trade arcanes", "arcane")):
+        try:
+            from ui.views.upgrade_trading_view import UpgradeTradingView
+            upgrades_page = UpgradeTradingView(cfg, kind)
+        except Exception as exc:  # noqa: BLE001
+            print(f"warning: {page_name} view unavailable: {exc}", file=sys.stderr)
+            _BUILD_FAILURES.append(f"{page_name} view: {exc}")
+            upgrades_page = _placeholder(_unbuilt(page_name))
+        window.register_page(page_name, upgrades_page)
 
     # Guarded like every other page. It was the one construction without a
     # net, on the grounds that Settings always works - and then a database
@@ -490,6 +513,19 @@ def build_scheduler(cfg, app, window):
     return scheduler
 
 
+def start_rotation(cfg, app):
+    """The rotation through the prices of mods and arcanes, started; `main`
+    calls this outside `--self-test` only. Ended and waited for with the
+    application, like the scheduled fetches."""
+    from ui.workers.price_rotation import shared as price_rotation
+
+    rotation = price_rotation(cfg)
+    app.aboutToQuit.connect(rotation.stop)
+    app.aboutToQuit.connect(rotation.wait)
+    rotation.start()
+    return rotation
+
+
 def _watch_qt_messages() -> None:
     """Qt's warnings and errors to the log as well, each wording once an
     hour. They still go to stderr as before."""
@@ -637,6 +673,14 @@ def main(argv: list[str] | None = None) -> int:
         from ui.views import whatsnew_dialog
         fresh_install = whatsnew_dialog.is_fresh_install(cfg)
 
+    # A database from before the mods and arcanes gets them from the manifests
+    # already on disk.
+    from wft.upgrades import catalogue, transfer
+    catalogue.ensure_at_start(cfg)
+    # The prices that came with this release, once; after the catalogue, so
+    # that they only add what it does not have.
+    transfer.load_shipped_at_start(cfg)
+
     app, window = build_application(cfg, start_page)
     if not args.self_test:
         for line in startinfo.screen_lines(app):
@@ -695,6 +739,11 @@ def main(argv: list[str] | None = None) -> int:
             window.scheduler = scheduler
         except Exception as exc:  # noqa: BLE001 - the app must run without it
             print(f"warning: the scheduled fetch is unavailable: {exc}",
+                  file=sys.stderr)
+        try:
+            start_rotation(cfg, app)
+        except Exception as exc:  # noqa: BLE001 - the app must run without it
+            print(f"warning: the price rotation is unavailable: {exc}",
                   file=sys.stderr)
 
     if args.self_test:

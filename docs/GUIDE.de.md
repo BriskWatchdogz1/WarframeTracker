@@ -64,7 +64,8 @@ von der du es heruntergeladen hast.
   hast, Bescheid.
 - **Eine Internetverbindung** für den ersten Download der Spieldaten, für
   spätere Aktualisierungen davon, für die Liste der Risse, die wöchentlichen
-  Riven-Preise und ein paar freiwillige Abfragen (siehe **Was das Programm
+  Riven-Preise, die Preise von Mods und Arkana und ein paar freiwillige
+  Abfragen (siehe **Was das Programm
   über das Netz sendet**).
 - **1 oder 2 Monitore.** Siehe den nächsten Abschnitt.
 
@@ -627,7 +628,8 @@ deines ganzen Desktops ergibt falsche Stellen, und der Dialog warnt dich davor.
 Das Programm liest dein Inventar aus einer Aufnahme deines Bildschirms oder aus
 Bildschirmfotos, die du selbst machst, während du es im Spiel durchsiehst. Bis
 zum letzten Schritt landet nichts in deinen Einträgen, und jeder Import lässt
-sich zurücknehmen.
+sich zurücknehmen. Mods und Arkana werden in dieser Version nicht aus Aufnahmen
+gelesen; wie sie hineinkommen, steht unter **Mods und Arkana**.
 
 Die Seite hat auch einen Kasten **Meisterschaft aus deinem Warframe-Profil**. Er
 findet die Gegenstände, die du vor langer Zeit gelevelt und verkauft hast, was
@@ -833,7 +835,8 @@ Drücke **In die Datenbank schreiben**, um die angehakten Zeilen zu übernehmen.
   genug Exemplare gebaut, werden die übrigen Teile dieser Waffe als übrig
   angeboten. Der Haken wird in der Sicherung mitgespeichert.
   **Erfasst nach Herkunft** zeigt, woher deine Zahlen kommen, und kann alles aus
-  einer Herkunft entfernen: ihre Teile, gebauten Gegenstände und Relikte. Die
+  einer Herkunft entfernen: ihre Teile, gebauten Gegenstände, Relikte, Mods und
+  Arkana. Die
   Meisterschaft bleibt, und die Rückfrage nennt vorher die Zahlen.
 - **Dukaten.** Was du am Dukaten-Kiosk abgeben kannst, ohne dass einem Set ein
   Teil fehlt: übrige Teile, vollständige Sets schon gemeisterter Gegenstände und
@@ -848,6 +851,10 @@ Drücke **In die Datenbank schreiben**, um die angehakten Zeilen zu übernehmen.
 - **Ich suche** und **Ich biete** (die Gruppe **Handel**). Eine Nachricht für
   den Handelschat: die Prime-Sets, denen dir Teile fehlen, und die Prime-Teile,
   die keines deiner Sets braucht (siehe unten).
+- **Mods** und **Arkana** (in der Gruppe **Sammlung**). Was du von jedem hast,
+  Rang für Rang, und wofür es verkauft wird (siehe **Mods und Arkana**).
+- **Mods** und **Arkana** (in der Gruppe **Handel**). Die übrigen, die du
+  abgeben kannst, und die, die dir fehlen (siehe **Mods und Arkana**).
 - **Rivens.** Wofür Rivens einer Waffe verkauft werden, aus den wöchentlichen
   Handelszahlen von Digital Extremes. Der Wurf bestimmt den Preis, und die
   Zahlen kennen den Wurf nicht, lies sie also als grobe Werte.
@@ -856,8 +863,8 @@ Drücke **In die Datenbank schreiben**, um die angehakten Zeilen zu übernehmen.
   über der Farbpalette des Spiels (siehe unten).
 - **Einstellungen.** Sechs Reiter, wie bei der Seite Sammlung: **Darstellung**
   (Farben, Textgröße, die Oberflächensprache und die Spielsprache),
-  **Spieldaten** (die Datenaktualisierung und die Suche nach einer neuen Version
-  des Programms), **Aufnahme** (das Spielfenster, der Hotkey, ob die Empfehlung
+  **Spieldaten** (die Datenaktualisierung, die Preise von Mods und Arkana und
+  die Suche nach einer neuen Version des Programms), **Aufnahme** (das Spielfenster, der Hotkey, ob die Empfehlung
   auch als Desktop-Benachrichtigung erscheint, ob das Programm von jedem
   Belohnungsbildschirm ein Bild behält, siehe unten), **Belohnungen** (Zustand
   der Seite Belohnungen, eine Testaufnahme, die Logdateien, ob der
@@ -874,6 +881,14 @@ bei Dukaten **Warum**, **Je**, **Summe**, **Platinum**, **Kategorie**, **Teile**
 **Dukaten** und **Urteil**. Namen, Anzahl und Knöpfe bleiben. Ein breiteres
 Fenster oder eine kleinere Textgröße (Einstellungen, Reiter **Darstellung**)
 zeigt wieder alles.
+
+Auch die Seiten für Mods und Arkana lassen Spalten weg. In der Gruppe
+**Sammlung** sind das **Art**, **Max** und **Stück** bei Mods, **Max**,
+**Stück** und **Bestand** bei Arkana, und nach ihnen **Rang max**; der Tooltip
+eines Preises nennt dann beide Preise. In der Gruppe **Handel** lässt **Ich
+biete** zuerst die zwei Preisspalten weg, und der Tooltip von **Wert** nennt sie; in einem sehr
+schmalen Fenster fällt auch **Wert** weg. **Ich suche** lässt bei Arkana **Bis
+Rang max** weg.
 
 ![Die Seite Plan.](guide-de/plan.png)
 
@@ -895,7 +910,9 @@ zeigt wieder alles.
 
 ### Handel
 
-Die Gruppe **Handel** in der linken Spalte hat zwei Seiten. Beide bauen eine
+Die Gruppe **Handel** in der linken Spalte hat vier Seiten. **Mods** und
+**Arkana** sind unter **Mods und Arkana** beschrieben. Die anderen beiden, **Ich
+suche** und **Ich biete**, handeln von Prime-Teilen. Beide bauen eine
 kurze Nachricht, die du in einen Handelschat einfügst, und zeigen die Liste, die
 darin steht, als Tabelle. Auf den Listen stehen nur Prime-Teile und nur Teile,
 die gehandelt werden können: Ein Teil ohne Dukatenwert, das nicht selbst ein
@@ -992,7 +1009,8 @@ Einträge.
 ### Platinum-Preise
 
 Alle Platinum-Preise für Teile und Sets kommen von warframe.market. Das Öffnen
-einer Seite fragt nie danach. Das Programm fragt nur, wenn du auf einem
+einer Seite fragt nie danach. (Bei Mods und Arkana ist es anders: Deren Preise
+holt das Programm von selbst, siehe **Mods und Arkana**.) Das Programm fragt nur, wenn du auf einem
 Belohnungsbildschirm den Hotkey drückst (siehe **Dein erster
 Belohnungsbildschirm**) oder unter Einstellungen **Testaufnahme auslösen**, was
 dasselbe tut, oder mit einem von zwei Knöpfen auf den Seiten **Dukaten**, **Ich
@@ -1059,11 +1077,13 @@ folgt also den Dukaten, wo beide dieselben Teile zeigen. Teile, die nur Ich such
 oder Ich biete aufführen, behalten ihren alten Preis, mit seinem Alter, bis du
 dort den Knopf drückst.
 
-**Wenn warframe.market ablehnt.** Die Seite kann eine Anfrage abweisen, zum
+**Wenn warframe.market ablehnt.** (Das gilt auch für Mods und Arkana: Das
+Programm fragt dann nicht mehr von selbst nach ihnen, und der Preisknopf auf
+ihren Seiten unter **Handel** ist diese 6 Stunden lang grau.) Die Seite kann eine Anfrage abweisen, zum
 Beispiel weil sie zu viele bekommt. Das Programm hört dann sofort auf und
 versucht es nicht erneut. 6 Stunden lang zeigt der Belohnungsbildschirm
 **Platinum: Abfragen pausiert**, wo er keinen aktuellen Preis hat, und **Alle
-Preise aktualisieren** ist grau. **Platinum-Preise nachschlagen** geht noch, aber
+Preise aktualisieren** ist grau. **Platinum-Preise nachschlagen** auf den Seiten für Prime-Teile geht noch, aber
 eine weitere Ablehnung startet die 6 Stunden neu, lass es also eine Weile in
 Ruhe. Preise, die du schon hast, bleiben.
 
@@ -1076,6 +1096,126 @@ inzwischen eine Anfrage abgelehnt.**
 
 War die Seite gar nicht erreichbar, sagt die Zeile das, und du kannst den Knopf
 noch einmal drücken.
+
+### Mods und Arkana
+
+Das Programm führt deine Mods und Arkana, Rang für Rang, mit dem, wofür sie
+verkauft werden. Riven-Mods gehören nicht dazu; Riven-Preise haben eine eigene
+Seite, **Rivens**. Die Namen von Mods und Arkana werden auf Englisch gezeigt,
+auch bei einer anderen Spiel- oder Oberflächensprache.
+
+**Wie sie hineinkommen.** Diese Version liest weder Mods noch Arkana aus
+Bildschirmaufnahmen. Es gibt zwei Wege:
+
+- **Von Hand.** Auf der Seite **Mods** oder **Arkana** in der Gruppe
+  **Sammlung** doppelklickst du eine Zeile (oder markierst sie und drückst
+  Enter). Wähle den Rang oder **Rang unbekannt**, trage ein, wie viele
+  Exemplare du auf diesem Rang hast (die Zahl ist dein Bestand, nicht was
+  dazukommt; jeden Rang trägst du einzeln ein), und drücke **Speichern**. **Alle**
+  zeigt auch, was du noch nicht hast, und das Suchfeld findet einen Namen.
+- **Aus einer Datei**, die ein anderes Programm geschrieben hat. Sie nennt jeden
+  Mod mit der internen Kennung des Spiels, sie ist also nicht zum Tippen
+  gedacht. In einem Terminal:
+
+```
+wf upgrades import FILE --dry-run
+wf upgrades import FILE
+```
+
+Die erste Zeile sagt nur, was sich ändern würde. Die zweite sagt es auch und
+schreibt dann sofort. Eine Datei, die sich als vollständig bezeichnet, setzt
+jeden anderen Mod (oder jedes andere Arkanum), den du erfasst hast, auf 0. Die
+Stückzahlen lassen sich auf der Seite **Import** zurücknehmen, unter **Was
+frühere Importe geschrieben haben**, mit **Diesen Import zurücknehmen**; Preise,
+die mit der Datei kamen, bleiben. Das Format steht auf Englisch in der Textdatei
+`docs/DATA-SOURCES.md` im Programmordner, unter „The file of holdings and
+prices“. Lade vorher die Spieldaten herunter.
+
+**Was du hast.** Die Seiten **Mods** und **Arkana** in der Gruppe **Sammlung**
+zeigen je eine Zeile mit **Bestand** (wie viele auf welchem Rang), **Stück** und
+zwei Preisen: **Rang 0** (nicht gelevelt) und **Rang max**. Jeder ist das, was
+der billigste Verkäufer verlangte, der in dem Moment im Spiel war. **Alle**,
+**Im Besitz**, **Fehlt** und **Doppelte** (Mods) oder **Übrig** (Arkana) grenzen
+die Liste ein.
+
+Bei Arkana zählt **Stück** Exemplare ohne Rang. Ein Rang besteht aus
+Exemplaren: Die Ränge 0 bis 5 brauchen 1, 3, 6, 10, 15 und 21 davon, ein
+Arkanum auf Rang 5 zählt also als 21. **Bis Rang max** sagt, wie viele zum
+höchsten Rang noch fehlen, oder **fertig** und wie viele übrig sind. **Fehlt**
+zeigt auch ein Arkanum, von dem du erst einen Teil hast.
+
+![Die Seite Mods der Gruppe Sammlung mit dem eigenen Bestand.](guide-de/mods.png)
+
+![Die Seite Arkana der Gruppe Sammlung mit dem eigenen Bestand.](guide-de/arcanes.png)
+
+**Was als übrig gilt.** Von einem Mod behältst du 1 Exemplar, das mit dem
+höchsten Rang; jedes weitere ist übrig. Von einem Arkanum behältst du einen
+vollen Stapel seines höchsten Rangs, und was darüber hinausgeht, ist übrig, in
+ganzen Karten: Das Programm geht davon aus, dass sich ein Arkanum mit Rang nicht
+wieder in einzelne Stücke teilen lässt. Requiem-Mods,
+Operator-Mods und fehlerhafte Mods (flawed) zählen nie als übrig.
+
+**Was ein Preis wert ist.** Ein Preis, der auf 2 Angeboten oder weniger beruht,
+steht mit „nur 2 Angebote“ da und zählt in keine Summe. Ein Strich bedeutet,
+dass kein Preis bekannt ist: Das Programm hat noch nicht gefragt, niemand hat
+verkauft, oder das Ding wird dort nicht gehandelt. Unter **Rang max** steht der
+Strich auch bei einem Ding ohne Ränge und bei Requiem-Mods. Ein Mod wird ohne Rang oder
+auf höchstem Rang gehandelt, ein Exemplar auf einem Zwischenrang zählt deshalb
+wie eines ohne Rang. Bei Arkana zählen volle Stapel zum Preis auf höchstem Rang
+und der Rest zum Preis ohne Rang; ohne Preis für den höchsten Rang hat eine
+Zeile mit vollem Stapel gar keinen Wert, und ein einzelnes übriges Stück zu 1
+Platinum oder weniger hat auch keinen. Ob es sich lohnt, etwas vor dem Verkauf zu leveln,
+rechnet das Programm nicht aus: Beide Preise stehen zum Vergleichen da.
+
+**Abgeben und suchen.** Die Seiten **Mods** und **Arkana** in der Gruppe
+**Handel** haben oben einen Umschalter: **Ich biete** und **Ich suche**. **Ich
+biete** listet deine übrigen, mit ihrem Wert und einer Summe. **Ich suche**
+listet die Mods, die du gar nicht hast, und die Arkana unter einem vollen
+Stapel. Auf beiden Listen steht nur, was auf warframe.market gehandelt wird.
+
+- **Ist weg** in der Spalte **Weg?** bucht 1 Karte als abgegeben. Hast du übrige
+  Karten auf verschiedenen Rängen, fragt das Programm, welche. Es fragt nach,
+  bevor es schreibt, und **Rückgängig** oben auf der Seite nimmt es zurück. Um
+  einen ganzen Stapel auf einmal abzugeben, stell die Zahl auf der Seite in der
+  Gruppe **Sammlung** ein.
+- Exemplare, die weniger als 5 Platinum wert sind, werden nur gezählt, in einer
+  Zeile unter der Tabelle; **Einblenden** listet sie mit. Bei Arkana gilt die
+  Grenze für den Wert der ganzen Zeile.
+- **Nachricht kopieren** kopiert die Zeilen der Tabelle als Nachricht für andere
+  Spieler. Sie ist auf Englisch. **Als Textdatei speichern...** schreibt
+  dieselbe Nachricht in eine Datei.
+
+![Die Seite Mods der Gruppe Handel mit der Liste der übrigen Mods.](guide-de/trade-mods.png)
+
+**Wie alt die Preise sind.** Auf diesen zwei Seiten nennt eine Zeile über der
+Tabelle den Tag, an dem die Preise geprüft wurden. Eine zweite Zeile warnt, wenn
+welche älter als die Haltedauer sind (7 Tage, wenn du nichts geändert hast), und
+eine dritte, wenn welche mit dem Programm kamen und es selbst noch
+nicht danach gefragt hat. Der Knopf unter diesen Zeilen fragt jetzt für die
+gezeigten Zeilen, die keinen oder einen alten Preis haben. Während er fragt,
+heißt er **Stopp**. Ein Klick fragt höchstens 100 davon ab; ein weiterer Klick
+holt die nächsten, sonst holt sie das Programm mit der Zeit von selbst.
+
+**Woher die Preise kommen.** Das Programm bringt Startpreise mit, jeden mit dem
+Tag, an dem er abgefragt wurde; sie werden beim Start des Programms übernommen,
+und ein neuerer eigener Preis bleibt. Danach hält das Programm sie von selbst
+aktuell, **solange es offen ist**: eine Anfrage nach der anderen an
+warframe.market, 1 je Minute, zuerst für das, was du hast, und nur für Preise,
+die älter als 7 Tage sind (beides lässt sich einstellen, siehe unten). Sind alle
+jünger, fragt es nach keinem Preis. Eine
+ganze Runde durch alles, was der Markt handelt, braucht viele Stunden, in denen
+das Programm läuft.
+
+Einstellungen, Reiter **Spieldaten**, Karte **Preise von Mods und Arkana**:
+
+- **Preise von Mods und Arkana von selbst holen** schaltet das aus.
+- **Höchstens so viele Anfragen je Minute**: am Anfang 1, mehr als 10 geht nicht.
+- **Einen Preis neu holen nach**: am Anfang 7 Tage, 3 bis 21.
+
+Die Zeile darunter sagt, wie viele Preise aktuell sind und ob das Programm fragt,
+wartet oder pausiert.
+
+![Die Karte Preise von Mods und Arkana auf der Seite Einstellungen.](guide-de/card-upgrade-prices.png)
 
 ### Belohnungs-Overlay
 
@@ -1357,7 +1497,10 @@ bleibt, wo er ist.
   Programm zählt, was du mit **Genommen** bestätigst, aber nicht, was du im Spiel
   baust, verkaufst oder handelst. Erfasse das Inventar von Zeit zu Zeit neu. Ein
   neuer Import ersetzt die alten Zahlen der Zeilen, die du anhakst. Für kleine
-  Korrekturen nimm **Sammlung**, Reiter **Hinzufügen und korrigieren**.
+  Korrekturen nimm **Sammlung**, Reiter **Hinzufügen und korrigieren**. Mods und
+  Arkana gehören nicht zum Inventar-Import: Sie ändern sich, wenn du sie
+  korrigierst, eine neue Datei einliest oder eines als weg buchst (siehe **Mods
+  und Arkana**).
 
 ### Von vorn anfangen
 
@@ -1365,7 +1508,8 @@ Auf der Seite Einstellungen hat der Reiter **Zurücksetzen** zwei Knöpfe. Jeder
 fragt noch einmal, bevor er etwas löscht; **Abbrechen** ist dort die
 Voreinstellung.
 
-- **Mein Inventar löschen...** löscht deine Teile, Gegenstände, Relikte und die
+- **Mein Inventar löschen...** löscht deine Teile, Gegenstände, Relikte, Mods,
+  Arkana und die
   Meisterschaft, den Verlauf der Importe und die verworfenen Lesungen. Deine
   Einstellungen, die Spieldaten, die Preise und der Riven-Verlauf bleiben. Nimm
   es, um dein Inventar von Grund auf neu zu erfassen. Zuerst geht eine Sicherung
@@ -1374,8 +1518,8 @@ Voreinstellung.
   `inventory-before-delete-….json` in deinen persönlichen Ordner, nimm dann
   **Aus Sicherung wiederherstellen...** auf der Seite Sammlung, Reiter
   **Hinzufügen und korrigieren**, und wähle diese Datei. Das bringt die Teile,
-  Gegenstände, Meisterschaft, Relikte und verworfenen Lesungen zurück, nicht den
-  Verlauf der Importe.
+  Gegenstände, Meisterschaft, Relikte, Mods, Arkana und verworfenen Lesungen
+  zurück, nicht den Verlauf der Importe.
 - **Alles löschen...** löscht all das und außerdem deine Einstellungen (Hotkey,
   Belohnungsbereiche, Design), die heruntergeladenen Spieldaten, das
   gespeicherte Profil, die Logdateien, die Berichte, die Preise, die Seiten, die
@@ -1550,7 +1694,7 @@ also nichts. Zum Entfernen des Programms siehe **Programm entfernen**.
 | --- | --- |
 | Deine Einstellungen, die von den Vorgaben abweichen | `~/.config/warframe-tracker/config.toml` |
 | Größe und Lage des Fensters, Ort des Farbrasters, die neueste Version, deren „Was ist neu“ du gesehen hast | `~/.config/warframe-tracker/warframe-tracker.conf` |
-| Die Datenbank: Gegenstände, dein Inventar, Verlauf der Importe, Preise | `~/.local/share/warframe-tracker/warframe.sqlite` |
+| Die Datenbank: Gegenstände, dein Inventar mit Mods und Arkana, Verlauf der Importe, Preise | `~/.local/share/warframe-tracker/warframe.sqlite` |
 | Heruntergeladene Spieldaten | `~/.local/share/warframe-tracker/` |
 | Die Seite, die **Im Browser öffnen** auf den Handelsseiten schreibt (`i-want.html`, `i-offer.html`) | `~/.local/share/warframe-tracker/trading/` |
 | Das Log, eine Datei je Woche (`2026-W43.log`), die letzten 4 bleiben; auch die Spur eines Absturzes | `~/.local/share/warframe-tracker/logs/` |
@@ -1608,6 +1752,8 @@ Programm keine Mausereignisse.
 | Der Hotkey auf einem Belohnungsbildschirm (oder **Testaufnahme auslösen**), sofern du **Platinum-Preise für den Belohnungsbildschirm nachschlagen** nicht abgehakt hast | `api.warframe.market` | Platinum-Preise der gezeigten Belohnungen (höchstens 4), sofern kein Preis der letzten 7 Tage gespeichert ist; wie oft jede davon in den letzten 30 Tagen verkauft wurde, sofern danach nicht in den letzten 7 Tagen gefragt wurde; auch die Gegenstandsliste des Markts, wenn eine Belohnung darin fehlt und die Liste älter als einen Tag ist |
 | Dukaten, Ich suche, Ich biete: **Platinum-Preise nachschlagen** | `api.warframe.market` | Platinum-Preise, die fehlen oder älter als 7 Tage sind; zuerst die Gegenstandsliste des Markts, nach derselben Regel |
 | Dukaten, Ich suche, Ich biete: **Alle Preise aktualisieren** | `api.warframe.market` | dasselbe, auch für noch aktuelle Preise, außer für solche, die vor weniger als 1 Stunde geprüft wurden |
+| Von selbst, solange das Programm offen ist, sofern du **Preise von Mods und Arkana von selbst holen** nicht abgehakt hast | `api.warframe.market` | der Preis eines Mods oder Arkanums je Anfrage, höchstens 1 je Minute (bis zu 10, wenn du es so einstellst), nur wo er fehlt oder älter als 7 Tage ist; auch die Gegenstandsliste des Markts, wenn keine gespeichert ist oder etwas, das du hast, in einer mehr als einen Tag alten Liste fehlt |
+| Mods und Arkana in der Gruppe **Handel**: der Preisknopf | `api.warframe.market` | Preise der gezeigten Zeilen, die fehlen oder älter als 7 Tage sind, oder die Gegenstandsliste des Markts, wenn sie noch nicht da ist |
 | Import, Karte **Bilder der Gegenstände**: von selbst nach einem übernommenen Import und höchstens einmal am Tag, oder der Knopf mit dem runden Pfeil | `content.warframe.com` | Symbole der Gegenstände |
 | Einstellungen, Gruppe **Programm-Updates**: von selbst höchstens einmal am Tag, oder der Knopf **Nach Updates suchen** | `api.github.com` (die neueste Version im öffentlichen Ablageort) | die Nummer der neuesten Version und ihre Webseite |
 | Import, Karte **Meisterschaft aus deinem Warframe-Profil**, nur mit eingetragener Account-ID: von selbst höchstens einmal am Tag, oder der Knopf mit dem runden Pfeil | `api.warframe.com/cdn/getProfileViewingData.php` | welche Gegenstände du je gelevelt hast |

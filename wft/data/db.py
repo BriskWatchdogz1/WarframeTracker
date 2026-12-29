@@ -23,6 +23,7 @@ from typing import NamedTuple
 
 from wft import gamelang, logfile
 from wft.ages import calendar_days
+from wft.upgrades import catalogue, holdings
 
 
 def connect(db_path: Path) -> sqlite3.Connection:
@@ -74,7 +75,9 @@ def _ensure_schema(connection: sqlite3.Connection,
     wanted = {"imports", "observations", "owned_relics", "learned_ignores",
               "thumbnails", "textures", "market_items", "market_prices",
               "riven_prices", "fetch_log", "kept_items", "local_names",
-              "local_decoys"}
+              "local_decoys", "upgrades", "owned_upgrades",
+              "upgrade_observations", "market_upgrades", "upgrade_prices",
+              "upgrade_aliases"}
     if not wanted <= tables:
         try:
             connection.executescript(schema.read_text())
@@ -106,7 +109,9 @@ def _ensure_schema(connection: sqlite3.Connection,
             ("market_prices", "sell_median", "INTEGER"),
             ("market_prices", "sell_median_at", "TEXT"),
             ("market_prices", "sold_30d", "INTEGER"),
-            ("market_prices", "sold_at", "TEXT")):
+            ("market_prices", "sold_at", "TEXT"),
+            ("upgrades", "origin", "TEXT NOT NULL DEFAULT 'export'"),
+            ("imports", "read_at", "TEXT")):
         try:
             existing = {row[1] for row in connection.execute(
                 f"PRAGMA table_info({table})")}
@@ -1363,23 +1368,31 @@ def set_item_count(connection: sqlite3.Connection, item_unique: str, count: int,
     connection.commit()
 
 
-def holdings_of(parts, items, relics) -> dict:
+def holdings_of(parts, items, relics, upgrades=None) -> dict:
     """What rows of holdings come to. The one counting of pieces and kinds.
 
     "parts", "items" and "relics" are (kinds, pieces): how many different
     things are held, and how many of them altogether. A row at 0 is not held;
     for an item it can still carry mastery, counted in "mastered" (every item
-    marked) and "mastery_only" (marked, none held).
+    marked) and "mastery_only" (marked, none held). "upgrades" counts the mods
+    and arcanes the same way, a thing held at several ranks as 1 kind; it is
+    left out where there are no rows to speak of (`upgrades` is None).
     """
     def tally(rows):
         held = [row["count"] for row in rows if (row["count"] or 0) > 0]
         return len(held), sum(held)
 
     items = list(items)
-    return {"parts": tally(parts), "items": tally(items), "relics": tally(relics),
-            "mastered": sum(1 for row in items if row["mastered"]),
-            "mastery_only": sum(1 for row in items
-                                if row["mastered"] and (row["count"] or 0) <= 0)}
+    counted = {"parts": tally(parts), "items": tally(items),
+               "relics": tally(relics),
+               "mastered": sum(1 for row in items if row["mastered"]),
+               "mastery_only": sum(1 for row in items
+                                   if row["mastered"] and (row["count"] or 0) <= 0)}
+    if upgrades is not None:
+        held = [row for row in upgrades if (row["count"] or 0) > 0]
+        counted["upgrades"] = (len({row["unique_name"] for row in held}),
+                               sum(row["count"] for row in held))
+    return counted
 
 
 def holdings_counts(connection: sqlite3.Connection,
@@ -1389,18 +1402,22 @@ def holdings_counts(connection: sqlite3.Connection,
     return holdings_of(
         connection.execute("SELECT count FROM owned_parts" + where, values),
         connection.execute("SELECT count, mastered FROM owned_items" + where, values),
-        connection.execute("SELECT count FROM owned_relics" + where, values))
+        connection.execute("SELECT count FROM owned_relics" + where, values),
+        connection.execute(
+            "SELECT unique_name, count FROM owned_upgrades" + where, values))
 
 
 def holding_sources(connection: sqlite3.Connection) -> list[str]:
     """Every source a row of holdings carries, in order."""
     return [row[0] for row in connection.execute(
         "SELECT source FROM owned_parts UNION SELECT source FROM owned_items "
-        "UNION SELECT source FROM owned_relics ORDER BY source")]
+        "UNION SELECT source FROM owned_relics "
+        "UNION SELECT source FROM owned_upgrades ORDER BY source")]
 
 
 def clear_source(connection: sqlite3.Connection, source: str) -> dict:
-    """Drop everything that came from one source: parts, built items and relics.
+    """Drop everything that came from one source: parts, built items, relics,
+    mods and arcanes.
 
     Returns what went, as `holdings_counts` counted it just before, so a
     question asked with that count and this write cannot differ.
@@ -1414,6 +1431,7 @@ def clear_source(connection: sqlite3.Connection, source: str) -> dict:
     connection.execute(
         "UPDATE owned_items SET count = 0 WHERE source = ?", (source,))
     connection.execute("DELETE FROM owned_relics WHERE source = ?", (source,))
+    holdings.remove_source(connection, source)
     connection.commit()
     return removed
 
@@ -1423,8 +1441,9 @@ def clear_source(connection: sqlite3.Connection, source: str) -> dict:
 #: the imports that wrote them, the readings the reviews dismissed and the
 #: copies the player keeps for themselves. The observations go first:
 #: they belong to an import.
-HOLDINGS_TABLES = ("observations", "imports", "owned_parts", "owned_items",
-                   "owned_relics", "learned_ignores", "kept_items")
+HOLDINGS_TABLES = ("observations", "upgrade_observations", "imports",
+                   "owned_parts", "owned_items", "owned_relics",
+                   "owned_upgrades", "learned_ignores", "kept_items")
 
 
 def delete_holdings(connection: sqlite3.Connection) -> dict[str, int]:
@@ -2228,6 +2247,8 @@ def categories_of(connection: sqlite3.Connection, entries) -> dict:
 
 def name_for(connection: sqlite3.Connection, kind: str, unique_name: str) -> str:
     """A printable name for one identifier, or the identifier if it is unknown."""
+    if kind in catalogue.KINDS:
+        return catalogue.display_name(connection, unique_name)
     table = {"part": "parts", "item": "items", "relic": "relics"}.get(kind)
     if not table:
         return unique_name
@@ -2275,12 +2296,16 @@ def inventory_summary(connection: sqlite3.Connection) -> dict:
 
 def start_import(connection: sqlite3.Connection, source: str, kind: str = "scan",
                  scan_revision: int | None = None, tiles: int | None = None,
-                 questions: int | None = None, note: str = "") -> int:
-    """Open a journal entry and return its id."""
+                 questions: int | None = None, note: str = "",
+                 read_at: str | None = None) -> int:
+    """Open a journal entry and return its id.
+
+    `read_at` is when what is written was read, where that is not now.
+    """
     cursor = connection.execute(
-        "INSERT INTO imports (source, kind, scan_revision, tiles, questions, note) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
-        (source, kind, scan_revision, tiles, questions, note))
+        "INSERT INTO imports (source, kind, scan_revision, tiles, questions, "
+        "note, read_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (source, kind, scan_revision, tiles, questions, note, read_at))
     connection.commit()
     return int(cursor.lastrowid)
 
@@ -2421,9 +2446,12 @@ def thumbnail_count(connection: sqlite3.Connection) -> int:
 def recent_imports(connection: sqlite3.Connection, limit: int = 12) -> list[sqlite3.Row]:
     """The journal, newest first, with how much each one moved."""
     return connection.execute(
+        "WITH written AS ("
+        "  SELECT import_id, before, after FROM observations UNION ALL "
+        "  SELECT import_id, before, after FROM upgrade_observations) "
         "SELECT i.*, "
-        "  (SELECT COUNT(*) FROM observations o WHERE o.import_id = i.id) AS rows, "
-        "  (SELECT COUNT(*) FROM observations o WHERE o.import_id = i.id "
+        "  (SELECT COUNT(*) FROM written o WHERE o.import_id = i.id) AS rows, "
+        "  (SELECT COUNT(*) FROM written o WHERE o.import_id = i.id "
         "     AND COALESCE(o.before, 0) <> COALESCE(o.after, 0)) AS changed "
         "FROM imports i ORDER BY i.id DESC LIMIT ?", (limit,)).fetchall()
 
@@ -2434,11 +2462,23 @@ def import_rows(connection: sqlite3.Connection, import_id: int) -> list[sqlite3.
     Biggest first because that is the order a mistake is found in: a count that
     moved by ten is worth a second look, one that moved by one is the tool
     working.
+
+    A row of a mod or arcane has its kind of the catalogue and a `rank`; the
+    other rows have no rank.
     """
     return connection.execute(
-        "SELECT * FROM observations WHERE import_id = ? "
-        "ORDER BY ABS(COALESCE(after, 0) - COALESCE(before, 0)) DESC, unique_name",
-        (import_id,)).fetchall()
+        "SELECT * FROM ("
+        "  SELECT import_id, kind, unique_name, before, after, before_source, "
+        "    reading, score, NULL AS rank "
+        "  FROM observations WHERE import_id = ? "
+        "  UNION ALL "
+        "  SELECT o.import_id, COALESCE(u.kind, 'mod'), o.unique_name, o.before, "
+        "    o.after, o.before_source, NULL, NULL, o.rank "
+        "  FROM upgrade_observations o "
+        "  LEFT JOIN upgrades u ON u.unique_name = o.unique_name "
+        "  WHERE o.import_id = ?) "
+        "ORDER BY ABS(COALESCE(after, 0) - COALESCE(before, 0)) DESC, "
+        "  unique_name, rank", (import_id, import_id)).fetchall()
 
 
 def _undo_plan(connection: sqlite3.Connection, import_id: int,
@@ -2494,6 +2534,10 @@ def _undo_plan(connection: sqlite3.Connection, import_id: int,
         planned[key] = before or 0
         steps.append((kind, unique_name, before or 0,
                       row["before_source"] or "manual"))
+    # Mods and arcanes: the same rule, a step per thing and rank.
+    for unique_name, rank, before, source in holdings.undo_steps(
+            connection, import_id, left):
+        steps.append(("upgrade", (unique_name, rank), before, source))
     return steps
 
 
@@ -2540,6 +2584,8 @@ def undo_import(connection: sqlite3.Connection, import_id: int,
             connection.execute(
                 "UPDATE owned_items SET mastered = 0 WHERE item_unique = ?",
                 (unique_name,))
+        elif kind == "upgrade":
+            holdings.set_count(connection, *unique_name, before, source)
         elif kind == "relic":
             set_relic_count(connection, unique_name, before, source)
         elif kind == "part":

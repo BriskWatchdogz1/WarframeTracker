@@ -7,10 +7,17 @@ The catalogue — every tradable thing and its market name — is one request fo
 about four thousand entries, and it changes when Digital Extremes ships an
 update. It is fetched rarely and stored.
 
-Prices are per item and count as current for a configured time, seven days by
-default (`sources.market_price_max_age_hours`), on every page alike. They
-are fetched only for the rows the player is actually looking at, and never
-without being asked.
+Prices of parts and sets are per item and count as current for a configured
+time, seven days by default (`sources.market_price_max_age_hours`), on every
+page alike. They are fetched only for the rows the player is actually
+looking at, after a press of a button or of the reward hotkey.
+
+Prices of mods and arcanes (`wft.market.upgrades`) are also asked for by
+themselves, by a rotation that runs while the tracker is open
+(`ui.workers.price_rotation`): one request per thing, what is held first, at
+most `sources.market_rotation_per_minute` a minute (never above 10), each price
+kept for `sources.market_rotation_hold_days` days. `sources.market_rotation`
+switches it off, and Settings shows all three.
 
 The join is on `gameRef`, which is the `/Lotus/...` identifier this database
 already uses as its primary key. The market publishes it, so nothing here
@@ -18,8 +25,8 @@ matches on names — the same reason the vault status joins the way it does. A
 name is a label; an identifier is a fact.
 
 **On rate limits.** The public limit is three requests a second. This module
-sends at most two, from all threads together, and never fetches anything it was
-not asked for. That is not politeness for its own sake: measuring a rate
+sends at most two, from all threads together, and the only thing it asks for
+unprompted is the rotation above, which has a visible switch. That is not politeness for its own sake: measuring a rate
 limit on a Warframe service can get a player locked out of the game, and being
 wrong here costs them something the tool cannot give back.
 
@@ -33,8 +40,9 @@ follows deliberately rather than by accident:
   already owns and offers no browsing, no search and no order placement. It
   answers "what is the pile on my shelf worth", which is a question their site
   cannot answer because it does not know the player's shelf.
-* *Be careful with requests.* Cached for days, fetched only when the player
-  presses something, and only for the rows on screen.
+* *Be careful with requests.* Cached for days; parts and sets fetched only
+  when the player presses something, and only for the rows on screen; mods and
+  arcanes slowly, one at a time, and not at all while nothing is old.
 * *No trade bots.* Nothing here places, edits or answers an order.
 """
 from __future__ import annotations
@@ -326,9 +334,11 @@ def refresh_catalogue(connection: sqlite3.Connection,
                       timeout: float = TIMEOUT) -> int:
     """Fetch the item list and store what joins to this database.
 
-    Everything the market knows, filtered down to what is already here. The
-    rest is mods, rivens and arcanes, which this tool does not track and would
-    only be rows nothing ever reads.
+    Everything the market knows, filtered down to what is already here: parts
+    and items, whose number is returned, and beside them the mods and arcanes
+    of the catalogue, which gains the ones only the market knows
+    (`wft.market.upgrades.keep_listed`). The rest would only
+    be rows nothing ever reads.
 
     A list of which nothing joins is an error like an empty one: stored as a
     success it would be asked for again at once, because the table stays empty.
@@ -358,6 +368,10 @@ def refresh_catalogue(connection: sqlite3.Connection,
         if not written:
             raise MarketError(msg("nothing in warframe.market's item list "
                                   "matches the stored game data"))
+        # Imported here: that module is built on this one.
+        from wft.market import upgrades
+
+        upgrades.keep_listed(connection, rows)
         # Not `_stamp`: this one belongs to the rows above, and a failure to
         # write it is a failure of the whole refresh.
         connection.execute(

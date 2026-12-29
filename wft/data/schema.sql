@@ -149,12 +149,13 @@ CREATE TABLE IF NOT EXISTS imports (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     written_at    TEXT NOT NULL DEFAULT (datetime('now')),
     source        TEXT NOT NULL DEFAULT '',   -- what was scanned
-    kind          TEXT NOT NULL DEFAULT 'scan',  -- scan | profile | backup
+    kind          TEXT NOT NULL DEFAULT 'scan',  -- scan | profile | backup | upgrades
     scan_revision INTEGER,
     tiles         INTEGER,                    -- candidates the scan produced
     questions     INTEGER,                    -- how many needed review
     note          TEXT,
-    undone_at     TEXT
+    undone_at     TEXT,
+    read_at       TEXT      -- when it was read, if not when it was written
 );
 
 -- What each import wrote, and what stood there before it. The `before` column
@@ -271,4 +272,77 @@ CREATE TABLE IF NOT EXISTS local_decoys (
     name        TEXT NOT NULL,
     language    TEXT NOT NULL,
     PRIMARY KEY (name, language)
+);
+
+-- Every mod and arcane of the game, rebuilt with the reference data. Its own
+-- table, because a mod has a rank and shares its name with others, which
+-- `items` and `parts` know nothing of. `special` says why a thing is not an
+-- ordinary collectable (`wft.upgrades.catalogue.SPECIALS`), NULL if it is one.
+CREATE TABLE IF NOT EXISTS upgrades (
+    unique_name TEXT PRIMARY KEY,
+    name        TEXT NOT NULL,
+    kind        TEXT NOT NULL,             -- mod | arcane
+    max_rank    INTEGER NOT NULL,
+    mod_type    TEXT,
+    rarity      TEXT,
+    special     TEXT,
+    origin      TEXT NOT NULL DEFAULT 'export'  -- export | market | curated
+);
+CREATE INDEX IF NOT EXISTS idx_upgrades_name ON upgrades(name);
+
+-- Mods and arcanes held, a count for each rank of one thing. A rank of -1 is a
+-- copy whose rank could not be told. `source` as in `owned_parts`.
+CREATE TABLE IF NOT EXISTS owned_upgrades (
+    unique_name TEXT NOT NULL,
+    rank        INTEGER NOT NULL DEFAULT -1,
+    count       INTEGER NOT NULL,
+    source      TEXT NOT NULL DEFAULT 'manual',
+    updated_at  TEXT,
+    PRIMARY KEY (unique_name, rank)
+);
+
+-- `observations` for mods and arcanes, which need the rank in the key.
+CREATE TABLE IF NOT EXISTS upgrade_observations (
+    import_id     INTEGER NOT NULL REFERENCES imports(id) ON DELETE CASCADE,
+    unique_name   TEXT NOT NULL,
+    rank          INTEGER NOT NULL,
+    before        INTEGER,
+    after         INTEGER,
+    before_source TEXT,
+    PRIMARY KEY (import_id, unique_name, rank)
+);
+
+-- Warframe.market's name for each mod and arcane it lists, from the same item
+-- list as `market_items`. Its own table, so that nothing that reads that one
+-- meets a thing with ranks.
+CREATE TABLE IF NOT EXISTS market_upgrades (
+    unique_name TEXT PRIMARY KEY,
+    slug        TEXT NOT NULL,
+    kind        TEXT NOT NULL,             -- mod | arcane
+    max_rank    INTEGER NOT NULL
+);
+
+-- An id of the market's own for a thing the game data has under another one
+-- (`wft.market.upgrades.adopt`), so that a file, a reading or a backup that
+-- names it is still understood. A thing of the catalogue wins over an alias.
+CREATE TABLE IF NOT EXISTS upgrade_aliases (
+    alias       TEXT PRIMARY KEY,
+    unique_name TEXT NOT NULL
+);
+
+-- The cheapest seller in the game and the number of them, unranked and at
+-- maximum rank (`wft.market.upgrades`). `fetched_at` is when the prices are
+-- from, NULL where none ever came. `origin`: market (asked here) | shipped
+-- (came with the release) | file (read from a file). `state` says how the last
+-- request, at `tried_at`, went: ok | unlisted | error.
+CREATE TABLE IF NOT EXISTS upgrade_prices (
+    slug        TEXT PRIMARY KEY,
+    rank0_min   INTEGER,
+    rank0_count INTEGER,
+    max_min     INTEGER,
+    max_count   INTEGER,
+    fetched_at  TEXT,
+    origin      TEXT NOT NULL DEFAULT 'market',
+    tried_at    TEXT,
+    state       TEXT NOT NULL DEFAULT 'ok'
 );

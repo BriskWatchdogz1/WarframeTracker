@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from wft import config  # noqa: E402
 from wft import gamelang  # noqa: E402
 from wft.data import build, db as dbq, localnames, publicexport as pe, vaulted  # noqa: E402
+from wft.upgrades import catalogue, holdings, transfer  # noqa: E402
 
 
 def cmd_update(args) -> int:
@@ -271,13 +272,17 @@ def cmd_inventory(args) -> int:
     conn = dbq.connect(cfg.db_path)
 
     if args.clear:
-        parts, items = dbq.clear_source(conn, args.clear)
-        print(f"Removed {parts} part record(s) and {items} item record(s) "
+        removed = dbq.clear_source(conn, args.clear)
+        print(f"Removed {removed['parts'][0]} part record(s), "
+              f"{removed['items'][0]} item record(s), "
+              f"{removed['relics'][0]} relic record(s) and "
+              f"{removed['upgrades'][0]} mod and arcane record(s) "
               f"from source {args.clear!r}.")
         return 0
 
     summary = dbq.inventory_summary(conn)
-    if not summary["parts"] and not summary["items"]:
+    upgrades = [line for held, line in _upgrade_lines(conn) if held]
+    if not summary["parts"] and not summary["items"] and not upgrades:
         print("Nothing recorded yet.\n")
         print("Add what you have:")
         print('  wf own "Rhino Prime Systems"           # a part you hold')
@@ -285,6 +290,10 @@ def cmd_inventory(args) -> int:
         print("\nThe second one is the important one: the game cannot show it.")
         return 0
 
+    for line in upgrades:
+        print(line)
+    if not summary["parts"] and not summary["items"]:
+        return 0
     print("Parts held:")
     for source, (rows, total) in sorted(summary["parts"].items()):
         print(f"  {source:10s} {rows:5d} kinds, {total or 0:5d} total")
@@ -463,6 +472,101 @@ def cmd_scan(args) -> int:
     return 0
 
 
+#: Unknown names and problems listed before the rest is only counted.
+_LISTED = 20
+
+
+def cmd_upgrades_import(args) -> int:
+    """Read mods, arcanes and their prices from a file: preview, then write."""
+    cfg = config.load()
+    conn = dbq.connect(cfg.db_path)
+    try:
+        read = transfer.load(args.file)
+    except transfer.TransferError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    plan = transfer.preview(conn, read)
+
+    for kind, section in read.holdings.items():
+        print(f"{kind}s in the file: {len(section['rows'])} row(s), "
+              + ("complete: whatever else is held of them goes to 0"
+                 if section["complete"] else "incomplete: only adds")
+              + f", read {section['read_at'] or 'now'}")
+    print(f"holdings: {plan['new']} new, {plan['changed']} changed, "
+          f"{plan['zeroed']} set to 0, {plan['unchanged']} unchanged")
+    print(f"prices:   {plan['prices_newer']} to store, {plan['prices_older']} "
+          f"not newer than the stored ones, {plan['prices_ignored']} of things "
+          "without a price")
+    for problem in plan["problems"][:_LISTED]:
+        print(f"  problem: {problem}")
+    if len(plan["problems"]) > _LISTED:
+        print(f"  ... and {len(plan['problems']) - _LISTED} more")
+
+    refused = bool(plan["blocking"] or (plan["unknown"] and not args.skip_unknown))
+    if refused:
+        print("\nNothing was written.")
+        if plan["unknown"]:
+            if not conn.execute("SELECT 1 FROM upgrades WHERE origin = 'export' "
+                                "LIMIT 1").fetchone():
+                print("The game data is not downloaded yet: run \"wf update\" first.")
+            elif not plan["blocking"]:
+                print("--skip-unknown writes everything else.")
+        return 1
+    if args.dry_run:
+        print("\nDry run: nothing was written.")
+        return 0
+
+    # The prices first: they bring the things only the market knows.
+    stored = transfer.apply_prices(conn, read.prices, "file")
+    imports = transfer.apply_holdings(conn, read, transfer.SOURCE)
+    print(f"\nStored {stored} price(s).")
+    if imports:
+        print(f"Wrote {len(imports)} import(s); each can be undone on the "
+              "Import page.")
+    return 0
+
+
+def cmd_upgrades_write_prices(args) -> int:
+    """Write the fetched prices of mods and arcanes to a file."""
+    cfg = config.load()
+    conn = dbq.connect(cfg.db_path)
+    try:
+        written = transfer.write_prices(conn, args.file)
+    except OSError as exc:
+        print(f"Could not write {args.file}: {exc}", file=sys.stderr)
+        return 1
+    print(f"Wrote {written} price(s) to {args.file}")
+    return 0
+
+
+def _upgrade_lines(conn) -> list[tuple[int, str]]:
+    """(names held, the line that says so) for mods and for arcanes."""
+    lines = []
+    for kind in catalogue.KINDS:
+        totals = holdings.totals(conn, kind)
+        names = len(holdings.all_held(conn, kind))
+        lines.append((names, f"{kind}s: {names} held, {totals.copies} copies, "
+                             f"read {totals.read_at or 'never'}"))
+    return lines
+
+
+def cmd_upgrades_status(args) -> int:
+    """What is held of mods and arcanes, and how old their prices are."""
+    cfg = config.load()
+    conn = dbq.connect(cfg.db_path)
+    for _held, line in _upgrade_lines(conn):
+        print(line)
+    prices = transfer.price_summary(conn)
+    by_origin = ", ".join(f"{count} {origin}"
+                          for origin, count in prices["by_origin"].items())
+    print(f"prices: {sum(prices['by_origin'].values())}"
+          + (f" ({by_origin})" if by_origin else ""))
+    if prices["newest"]:
+        print(f"  fetched {prices['oldest']} to {prices['newest']} UTC")
+    print(f"  came with the program: {prices['shipped'] or 'none'}")
+    return 0
+
+
 def cmd_doctor(args) -> int:
     """Check this machine's setup; nothing is changed and nothing is fetched."""
     from wft import doctor
@@ -536,6 +640,23 @@ def main() -> int:
                             help="movement step; coarser is faster and enough here")
     check_grid.set_defaults(func=cmd_check_grid)
 
+    upgrades = sub.add_parser("upgrades", help="mods, arcanes and their prices")
+    actions = upgrades.add_subparsers(dest="action", required=True)
+    action = actions.add_parser(
+        "import", help="read holdings and prices from a file")
+    action.add_argument("file")
+    action.add_argument("--dry-run", action="store_true",
+                        help="only say what would be written")
+    action.add_argument("--skip-unknown", action="store_true",
+                        help="leave out names the game data does not have")
+    action.set_defaults(func=cmd_upgrades_import)
+    action = actions.add_parser(
+        "write-prices", help="write the stored prices to a file")
+    action.add_argument("file")
+    action.set_defaults(func=cmd_upgrades_write_prices)
+    action = actions.add_parser("status", help="what is held, and the prices")
+    action.set_defaults(func=cmd_upgrades_status)
+
     report = sub.add_parser(
         "report", help="write one file for whoever helps you with a fault")
     report.set_defaults(func=cmd_report)
@@ -549,6 +670,16 @@ def main() -> int:
     read.set_defaults(func=cmd_read)
 
     args = parser.parse_args()
+    # Not for the two that only look at a machine that may be broken.
+    if args.func not in (cmd_doctor, cmd_report):
+        try:
+            cfg = config.load()
+            catalogue.ensure_at_start(cfg)
+            # Not before a dry run, which writes nothing of the player's.
+            if not getattr(args, "dry_run", False) and cfg.db_path.is_file():
+                transfer.load_shipped_at_start(cfg)
+        except Exception:  # noqa: BLE001 - the command says what is wrong
+            pass
     return args.func(args)
 
 

@@ -1139,12 +1139,10 @@ TEXTS: dict = {
     "the release has no web address of this project":
         "sürümün bu projeye ait bir web adresi yok",
     "unknown": "bilinmiyor",
-    "Your parts, items, relics and mastery, with the import history and the dismissed readings. Settings, game data, prices and the riven history stay. A backup goes to the trash first, then the tracker starts again.":
-        "Parçaların, eşyaların, reliklerin ve ustalığın; içe aktarma geçmişi ve yok sayılan okumalarla birlikte. Ayarlar, oyun verisi, fiyatlar ve Riven geçmişi kalır. Önce çöp kutusuna bir yedek gider, sonra program yeniden başlar.",
+    "Your parts, items, relics, mods, arcanes and mastery, with the import history and the dismissed readings. Settings, game data, prices and the riven history stay. A backup goes to the trash first, then the tracker starts again.":
+        "Parçaların, eşyaların, reliklerin, modların, Arcane'lerin ve ustalığın; içe aktarma geçmişi ve yok sayılan okumalarla birlikte. Ayarlar, oyun verisi, fiyatlar ve Riven geçmişi kalır. Önce çöp kutusuna bir yedek gider, sonra program yeniden başlar.",
     "The inventory as above, the settings, the downloaded game data, the saved profile, the log files, the diagnostic reports, prices and the riven history. The files go to the trash and the tracker starts again as on its first launch.":
         "Yukarıdaki envanter, ayarlar, indirilen oyun verisi, kayıtlı profil, günlük dosyaları, tanılama raporları, fiyatlar ve Riven geçmişi. Dosyalar çöp kutusuna gider ve program ilk açılıştaki gibi yeniden başlar.",
-    "This deletes every part, item and relic you own, all mastery, the import history and the dismissed readings.\n\nSettings, the downloaded game data, prices and the riven history stay.\n\nA backup of what is deleted goes to the trash first; \"Restore from a backup...\" on the Collection page, tab \"Add and correct\", reads it.\n\nThe tracker then starts again.":
-        "Bu, sahip olduğun her parçayı, eşyayı ve reliği, tüm ustalığı, içe aktarma geçmişini ve yok sayılan okumaları siler.\n\nAyarlar, indirilen oyun verisi, fiyatlar ve Riven geçmişi kalır.\n\nSilinenlerin yedeği önce çöp kutusuna gider; Koleksiyon sayfasında “Ekle ve düzelt” sekmesindeki “Yedekten geri yükle...” onu okur.\n\nSonra program yeniden başlar.",
     "This deletes your inventory and mastery, the import history, all settings (hotkey, reward regions, theme), the downloaded game data, the saved profile, the log files, the diagnostic reports, the prices and the riven history. The riven history cannot be downloaded again: the source only offers the current week.\n\nThe files go to the trash. Recordings and screenshots in your own folders stay, and so does the program itself.\n\nThe tracker then starts again as on its first launch.":
         "Bu, envanterini ve ustalığını, içe aktarma geçmişini, tüm ayarları (kısayol tuşu, ödül bölgeleri, tema), indirilen oyun verisini, kayıtlı profili, günlük dosyalarını, tanılama raporlarını, fiyatları ve Riven geçmişini siler. Riven geçmişi yeniden indirilemez: kaynak yalnızca içinde bulunulan haftayı verir.\n\nDosyalar çöp kutusuna gider. Kendi klasörlerindeki kayıtlar ve ekran görüntüleri, bir de programın kendisi kalır.\n\nSonra program ilk açılıştaki gibi yeniden başlar.",
     "Warframes": "Warframeler",
@@ -1406,6 +1404,8 @@ TEXTS: dict = {
     "Name, e.g. {part} or {relic}": "Ad, örn. {part} veya {relic}",
     "How many you hold in total, not how many to add":
         "Toplamda sende kaç tane olduğu; eklenecek sayı değil",
+    "How many you hold at this rank, not how many to add":
+        "Bu seviyede sende kaç tane olduğu; eklenecek sayı değil",
     "Save as:":
         "Farklı kaydet:",
     "Choose...":
@@ -1432,8 +1432,6 @@ TEXTS: dict = {
         "Yedek kaydet...",
     "Restore from a backup...":
         "Yedekten geri yükle...",
-    "Parts, built items, mastery, relics and the readings you have dismissed — everything you put in, and nothing that can be rebuilt from the manifests. Restoring replaces what is recorded.":
-        "Parçalar, üretilmiş eşyalar, ustalık, relikler ve yok saydığın okumalar — senin girdiğin her şey; oyun dosyalarından yeniden oluşturulabilen hiçbir şey yok. Geri yüklemek kayıtlı olanların yerini alır.",
     "Save the inventory":
         "Envanteri kaydet",
     "Backup (*.json);;All files (*)":
@@ -2312,6 +2310,230 @@ TEXTS: dict = {
         'Önce bir eşya adı yaz.',
     'Already taken back. The table still shows what the import wrote.':
         'Zaten geri alındı. Tablo, içe aktarmanın yazdıklarını göstermeye devam eder.',
+    'mods':
+        'mod',
+    'arcanes':
+        'arcane',
+    'This deletes every part, item, relic, mod and arcane you own, all mastery, the import history and the dismissed readings.\n\nSettings, the downloaded game data, prices and the riven history stay.\n\nA backup of what is deleted goes to the trash first; "Restore from a backup..." on the Collection page, tab "Add and correct", reads it.\n\nThe tracker then starts again.':
+        "Bu, sahip olduğun her parçayı, eşyayı, reliği, modu ve Arcane'i, tüm ustalığı, içe aktarma geçmişini ve yok sayılan okumaları siler.\n\nAyarlar, indirilen oyun verisi, fiyatlar ve Riven geçmişi kalır.\n\nSilinenlerin yedeği önce çöp kutusuna gider; Koleksiyon sayfasında “Ekle ve düzelt” sekmesindeki “Yedekten geri yükle...” onu okur.\n\nSonra program yeniden başlar.",
+    'Parts, built items, mastery, relics, mods, arcanes and the readings you have dismissed — everything you put in, and nothing that can be rebuilt from the manifests. Restoring replaces what is recorded.':
+        "Parçalar, üretilmiş eşyalar, ustalık, relikler, modlar, Arcane'ler ve yok saydığın okumalar — senin girdiğin her şey; oyun dosyalarından yeniden oluşturulabilen hiçbir şey yok. Geri yüklemek kayıtlı olanların yerini alır.",
+    'This backup is from before mods and arcanes were kept; yours stay as they are.':
+        "Bu yedek, modlar ve Arcane'ler tutulmaya başlanmadan önceye ait; seninkiler olduğu gibi kalır.",
+    'From {source}.':
+        'Kaynak: {source}.',
+    ('kind', 'mod'):
+        'mod',
+    ('kind', 'arcane'):
+        'arcane',
+    'read from a file':
+        'dosyadan okundu',
+    '{total} mod(s) and arcane(s) across {rows} kind(s) — {where}':
+        '{total} mod ve arcane, {rows} çeşit — {where}',
+    'warframe.market sent no list of orders':
+        'warframe.market ilan listesi göndermedi',
+    '{total} mod(s) and arcane(s) across {rows} kind(s)':
+        '{total} mod ve arcane, {rows} çeşit',
+    'Rank 0':
+        'Seviye 0',
+    'Max rank':
+        'Maks. seviye',
+    'Prices of mods and arcanes':
+        'Mod ve Arcane fiyatları',
+    'Fetch the prices of mods and arcanes by itself':
+        'Mod ve Arcane fiyatlarını kendiliğinden al',
+    'While the tracker is open it asks warframe.market by itself, one request for each mod or arcane, what you hold first. Prices of Prime parts still come only when you press a button or the reward hotkey.':
+        "Program açıkken warframe.market'e kendiliğinden sorar; her mod veya Arcane için bir istek, önce sende olanlar. Prime parçaların fiyatları yine yalnızca bir düğmeye veya ödül kısayol tuşuna bastığında gelir.",
+    'Requests a minute, at most':
+        'Dakikada en fazla istek',
+    'Ask for a price again after':
+        'Fiyatı yeniden sorma süresi',
+    '{current} of {total} prices are current.':
+        '{total} fiyattan {current} tanesi güncel.',
+    "warframe.market's item list has no mods or arcanes stored yet.":
+        "warframe.market'in eşya listesinde henüz kayıtlı mod veya arcane yok.",
+    'Switched off.':
+        'Kapalı.',
+    'Asking warframe.market now.':
+        "Şu anda warframe.market'e soruluyor.",
+    'Paused: warframe.market refused a request less than {age} ago.':
+        'Duraklatıldı: warframe.market {age} süresinden kısa bir zaman önce bir isteği reddetti.',
+    'Waiting until {time}: the last request got no answer or failed.':
+        'Saat {time} olana kadar bekleniyor: son istek yanıtsız kaldı veya başarısız oldu.',
+    'Waiting while a page looks up prices.':
+        'Bir sayfa fiyatlara bakarken bekleniyor.',
+    'Asking for them one after the other.':
+        'Fiyatlar birer birer soruluyor.',
+    'Waiting: the requests for the rest failed; they are asked again after {age}.':
+        'Bekleniyor: kalanlar için istekler başarısız oldu; {age} sonra yeniden sorulacak.',
+    'Resting: no price is old enough to ask for again.':
+        'Beklemede: hiçbir fiyat yeniden sorulacak kadar eski değil.',
+    'Last fetched: {name}, {when}.':
+        'Son alınan: {name}, {when}.',
+    'Mods':
+        'Modlar',
+    'Arcanes':
+        "Arcane'ler",
+    'Mod':
+        'Mod',
+    'Arcane':
+        'Arcane',
+    'Copies you can give away: of each mod, everything but one at its highest rank.':
+        'Verebileceğin kopyalar: her moddan, en yüksek seviyedeki biri dışında hepsi.',
+    'Arcanes you can give away: what goes beyond a full stack of the highest rank.':
+        "Verebileceğin Arcane'ler: en yüksek seviye için gereken tam desteyi aşanlar.",
+    'Mods you do not have and warframe.market trades.':
+        "Sende olmayan ve warframe.market'te takas edilen modlar.",
+    'Arcanes below a full stack of the highest rank, and how many unranked copies are still needed.':
+        "En yüksek seviyenin tam destesine ulaşmamış Arcane'ler ve kaç seviyesiz kopya daha gerektiği.",
+    'warframe.market’s list of mods and arcanes is not here yet. It comes by itself while the tracker is open, or press the button above.':
+        "warframe.market'in mod ve Arcane listesi henüz burada değil. Program açıkken kendiliğinden gelir; ya da yukarıdaki düğmeye bas.",
+    'No mod is missing.':
+        'Eksik mod yok.',
+    'Every arcane is at a full stack.':
+        "Her Arcane'de tam deste var.",
+    'Nothing is recorded yet. Enter what you hold on the {page} page under Collection, or read a file in with the command “wf upgrades import FILE”.':
+        'Henüz hiçbir şey kayıtlı değil. Sende olanları Koleksiyon altındaki {page} sayfasında gir veya “wf upgrades import FILE” komutuyla bir dosyadan okut.',
+    'Everything spare is under {price}p.':
+        'Fazla olan her şey {price}p altında.',
+    'No spare mod: of what warframe.market trades, you hold no copy you could give away.':
+        "Fazla mod yok: warframe.market'te takas edilenlerden verebileceğin bir kopyan yok.",
+    'No spare arcane: nothing goes beyond a full stack.':
+        'Fazla Arcane yok: hiçbiri tam desteyi aşmıyor.',
+    'No price for these rows yet. Prices come by themselves while the tracker is open, or press the button below.':
+        'Bu satırlar için henüz fiyat yok. Program açıkken fiyatlar kendiliğinden gelir; ya da aşağıdaki düğmeye bas.',
+    'No price for these rows yet. Press the button below to ask for them.':
+        'Bu satırlar için henüz fiyat yok. Sormak için aşağıdaki düğmeye bas.',
+    'Together: {platinum}p. Rows with too few offers are not counted.':
+        'Toplam: {platinum}p. İlanı çok az olan satırlar sayılmaz.',
+    'Which card is gone?':
+        'Hangi kart gitti?',
+    'Hide them':
+        'Gizle',
+    'Show them':
+        'Göster',
+    'Fetch the market’s item list':
+        'Pazarın eşya listesini al',
+    'Prices fetched in the last {age} are not asked again.':
+        'Son {age} içinde alınan fiyatlar yeniden sorulmaz.',
+    'Worth':
+        'Değer',
+    'Not counted in the total: too few offers for a market price.':
+        'Toplama katılmadı: pazar fiyatı için ilan çok az.',
+    'The message is written in English, because other players read it.':
+        'Mesaj İngilizce yazılır, çünkü onu başka oyuncular okur.',
+    'Save as a text file...':
+        'Metin dosyası olarak kaydet...',
+    'Save the message as a text file':
+        'Mesajı metin dosyası olarak kaydet',
+    'Markdown (*.md);;All files (*)':
+        'Markdown (*.md);;Tüm dosyalar (*)',
+    'Saved the message to {path}.':
+        'Mesaj {path} konumuna kaydedildi.',
+    'Double-click a row to correct what you hold of it.':
+        'Sendeki miktarı düzeltmek için bir satıra çift tıkla.',
+    'A ranked arcane counts as the unranked copies it holds.':
+        'Seviyeli bir Arcane, içindeki seviyesiz kopyalar olarak sayılır.',
+    ('special of a mod', 'Requiem'):
+        'Requiem',
+    ('special of a mod', 'Riven'):
+        'Riven',
+    ('special of a mod', 'Operator'):
+        'Operatör',
+    ('special of a mod', 'Conclave'):
+        'Conclave',
+    ('special of a mod', 'flawed'):
+        'kusurlu',
+    ('special of a mod', 'hidden'):
+        'gizli',
+    ('special of a mod', 'variant'):
+        'varyant',
+    '{owned} of {total} owned':
+        '{total} taneden {owned} tanesi sende',
+    '{owned} of {total} collected':
+        '{total} taneden {owned} tanesi toplandı',
+    'read {date}':
+        'okundu: {date}',
+    'Nothing is recorded yet. Double-click a row to enter what you hold, or read a file in with the command “wf upgrades import FILE”.':
+        'Henüz hiçbir şey kayıtlı değil. Sende olanları girmek için bir satıra çift tıkla veya “wf upgrades import FILE” komutuyla bir dosyadan okut.',
+    'Owned':
+        'Sende',
+    'Missing':
+        'Eksik',
+    'Search mods...':
+        'Mod ara...',
+    'Search arcanes...':
+        'Arcane ara...',
+    'Max':
+        'Maks.',
+    'Have':
+        'Eldeki',
+    'Copies':
+        'Kopya',
+    'To max rank':
+        'Maks. seviyeye',
+    'rank not known':
+        'seviye bilinmiyor',
+    '×{count} (charges)':
+        '×{count} (kullanım)',
+    'charges':
+        'kullanım hakkı',
+    'Rank {rank}':
+        'Seviye {rank}',
+    '{count} more':
+        '{count} tane daha',
+    'done':
+        'tamam',
+    'done, {count} spare':
+        'tamam, {count} fazla',
+    'checked {date}':
+        'kontrol: {date}',
+    '{count} mod(s) and arcane(s)':
+        '{count} mod ve arcane',
+    ('mod type', 'Warframe'):
+        'Warframe',
+    ('mod type', 'Primary'):
+        'Birincil',
+    ('mod type', 'Secondary'):
+        'İkincil',
+    ('mod type', 'Melee'):
+        'Yakın Dövüş',
+    ('mod type', 'Stance'):
+        'Duruş',
+    ('mod type', 'Aura'):
+        'Aura',
+    ('mod type', 'Sentinel'):
+        'Sentinel',
+    ('mod type', 'Kavat'):
+        'Kavat',
+    ('mod type', 'Kubrow'):
+        'Kubrow',
+    ('mod type', 'Helminth Charger'):
+        'Helminth Charger',
+    ('mod type', 'Archwing'):
+        'Archwing',
+    ('mod type', 'Arch-Gun'):
+        'Archgun',
+    ('mod type', 'Arch-Melee'):
+        'Archmelee',
+    ('mod type', 'Railjack'):
+        'Railjack',
+    ('mod type', 'Parazon'):
+        'Parazon',
+    ('mod type', 'Requiem'):
+        'Requiem',
+    ('mod type', 'Riven'):
+        'Riven',
+    ('mod type', 'Operator'):
+        'Operatör',
+    ('mod type', 'Conclave'):
+        'Conclave',
+    ('mod type', 'Flawed'):
+        'Kusurlu',
+    ('mod type', 'Hidden'):
+        'Gizli',
+    ('mod type', 'Variant'):
+        'Varyant',
 }
 
 PLURALS: dict = {
@@ -2440,4 +2662,28 @@ PLURALS: dict = {
     ('{n} mastery mark(s) will be kept: another import recorded them too.', '{n} mastery mark(s) will be kept: another import recorded them too.'):
         ('{n} ustalık işareti korunacak: başka bir içe aktarma da kaydetmiş.',
          '{n} ustalık işareti korunacak: başka bir içe aktarma da kaydetmiş.'),
+    ('{n} copy', '{n} copies'):
+        ('{n} kopya',
+         '{n} kopya'),
+    ('{price}p (only {n} offer)', '{price}p (only {n} offers)'):
+        ('{price}p (yalnızca {n} ilan)',
+         '{price}p (yalnızca {n} ilan)'),
+    ('only {n} offer', 'only {n} offers'):
+        ('yalnızca {n} ilan',
+         'yalnızca {n} ilan'),
+    ('Old prices: {n} row here was checked more than {age} ago, the oldest on {date}. Do not take it for today’s price.', 'Old prices: {n} rows here were checked more than {age} ago, the oldest on {date}. Do not take them for today’s prices.'):
+        ('Eski fiyatlar: buradaki {n} satır {age} süresinden daha uzun zaman önce kontrol edildi, en eskisi {date} tarihinde. Onu bugünün fiyatı sayma.',
+         'Eski fiyatlar: buradaki {n} satır {age} süresinden daha uzun zaman önce kontrol edildi, en eskisi {date} tarihinde. Onları bugünün fiyatı sayma.'),
+    ('{n} row here shows a price that came with the program, checked {dates}.', '{n} rows here show a price that came with the program, checked {dates}.'):
+        ('Buradaki {n} satır programla birlikte gelen bir fiyat gösteriyor, kontrol: {dates}.',
+         'Buradaki {n} satır programla birlikte gelen bir fiyat gösteriyor, kontrol: {dates}.'),
+    ('{n} copy under {price}p is listed as well.', '{n} copies under {price}p are listed as well.'):
+        ('{price}p altındaki {n} kopya da listede.',
+         '{price}p altındaki {n} kopya da listede.'),
+    ('{n} more copy under {price}p', '{n} more copies under {price}p'):
+        ('{price}p altında {n} kopya daha',
+         '{price}p altında {n} kopya daha'),
+    ('{n} full stack {price}p', '{n} full stacks {price}p each'):
+        ('{n} tam deste {price}p',
+         '{n} tam deste, tanesi {price}p'),
 }

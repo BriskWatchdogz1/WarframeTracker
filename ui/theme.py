@@ -120,6 +120,11 @@ _slider_groove = 6
 _edge_hair = 1
 _edge = 3
 _edge_strong = 6
+#: The navigation's rows where there is room: the padding above and below a
+#: page's name, and a group heading's size and the air above it (all in ems).
+NAV_PADDING_EM = 0.32
+NAV_HEADING_SIZE = 0.780
+NAV_HEADING_TOP_EM = 1.10
 _r_control = 6
 _r_card = 10
 _row_pad = 7
@@ -484,6 +489,15 @@ def qcolor(hex_value: str) -> QColor:
     return QColor(hex_value)
 
 
+def nav_rows(padding: int, heading_top: int) -> str:
+    """The rule that packs the navigation closer, in pixels: `padding` above
+    and below a page's name, `heading_top` above a group's and nothing below."""
+    return (f"QListWidget#NavList::item {{ padding-top: {padding}px; "
+            f"padding-bottom: {padding}px; }} "
+            f"QListWidget#NavList::item:disabled {{ padding-top: {heading_top}px; "
+            "padding-bottom: 0px; }")
+
+
 def stylesheet() -> str:
     """The sheet for whichever theme is active."""
     return f"""
@@ -563,18 +577,18 @@ QListWidget#NavList {{
    kind of row. */
 QListWidget#NavList::item:disabled {{
     color: {TEXT_FAINT};
-    font-size: 0.780em;
+    font-size: {NAV_HEADING_SIZE}em;
     letter-spacing: 2px;
-    padding: 1.10em 0.93em 0.35em 0.93em;
+    padding: {NAV_HEADING_TOP_EM}em 0.93em 0.35em 0.93em;
     border-left: none;
 }}
 
-/* Ten pages and three headings must fit a 1150 px window at 20pt without a
-   scroll bar (the smoke test). A row measured 71px at 0.52em, 59px at 0.35em
-   and 55px at 0.30em, and the 13 rows have 758px: the Trading group took this
-   from 0.52em (8 pages, 2 headings) to 0.32em. */
+/* Every row, heading or page, is as tall as this padding makes it. Where the
+   window is too low for all of them, the window puts `nav_rows` over it with
+   less padding, down to the height of the text, and only below that does the
+   list scroll. */
 QListWidget#NavList::item {{
-    padding: 0.32em 0.93em;
+    padding: {NAV_PADDING_EM}em 0.93em;
     border-left: {_edge_strong}px solid transparent;
     border-radius: 0px;
     margin: 0px;

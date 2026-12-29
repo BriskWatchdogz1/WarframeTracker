@@ -55,8 +55,8 @@ tool, or the place you downloaded it from.
   many names wrong, tell whoever gave you the tool, or the place you downloaded
   it from.
 - **An internet connection** for the first download of the game data, later
-  updates of it, the fissure board, the weekly riven prices, and a few
-  optional lookups (see **What the tool sends over the network**).
+  updates of it, the fissure board, the weekly riven prices, the prices of
+  mods and arcanes, and a few optional lookups (see **What the tool sends over the network**).
 - **1 or 2 monitors.** See the next section.
 
 ### One monitor or two
@@ -569,7 +569,8 @@ dialog warns you about it.
 The tool reads your inventory from a recording of your screen or from
 screenshots that you make yourself while you look through it in the game.
 Nothing reaches your records until the last step, and every import can be
-taken back.
+taken back. Mods and arcanes are not read from recordings in this version; how
+they get in is under **Mods and arcanes**.
 
 The page also has a box **Mastery from your Warframe profile**. It finds
 the items you levelled and sold long ago, which no recording can show. It is
@@ -746,7 +747,8 @@ rows.
   and the like are not counted, and the form says so. You can also
   mark an item as mastered, or save and restore a backup of your records.
   **Recorded by source** lists where your numbers come from and can remove
-  everything from one source: its parts, built items and relics. Mastery is
+  everything from one source: its parts, built items, relics, mods and
+  arcanes. Mastery is
   kept, and the question shows the numbers first.
   Some weapons are built into another one: two Lex Primes make an Aklex Prime.
   When you select such a weapon on the **Items** tab, there is a box **Keep one
@@ -769,6 +771,10 @@ rows.
 - **I want** and **I offer** (the group **Trading**). A message for the
   trading chat: the Prime sets you are missing parts of, and the Prime
   parts no set of yours needs (see below).
+- **Mods** and **Arcanes** (in the group **Collection**). What you hold of
+  each, rank by rank, and what it sells for (see **Mods and arcanes**).
+- **Mods** and **Arcanes** (in the group **Trading**). The spare ones you can
+  give away and the ones you are missing (see **Mods and arcanes**).
 - **Rivens.** What rivens for a weapon sell for, from Digital Extremes' weekly
   trade numbers. The roll decides the price and the numbers cannot see the
   roll, so read them as rough figures.
@@ -776,7 +782,7 @@ rows.
 - **Overlays.** The recommendation drawn over the reward screen, and a grid
   over the game's colour palette (see below).
 - **Settings.** Six tabs, like the Collection page: **Appearance** (colours,
-  text size, the interface language and the game language), **Game data** (the data update, and the check for a new version of the tool), **Capture** (the game window,
+  text size, the interface language and the game language), **Game data** (the data update, the prices of mods and arcanes, and the check for a new version of the tool), **Capture** (the game window,
   the hotkey, whether the recommendation also appears as a desktop
   notification, whether the tool keeps a picture of every reward screen, see
   below), **Rewards** (status of the Rewards page, a test capture, the log
@@ -792,6 +798,13 @@ tooltip) and then leaves out columns: **Category**, **Needs**, **Set**,
 **Each**, **Total**, **Platinum**, **Category**, **Pieces**, **Ducats** and
 **Verdict**. Names, counts and buttons stay. A wider window or a smaller text
 size (Settings, tab **Appearance**) shows everything again.
+
+The pages for mods and arcanes leave out columns too. In the group
+**Collection** these are **Type**, **Max** and **Copies** for mods, **Max**,
+**Copies** and **Have** for arcanes, and after them **Max rank**; the tooltip of
+a price then names both prices. In the group **Trading**, **I offer** drops the
+two price columns first, and the tooltip of **Worth** names them; in a very
+narrow window **Worth** goes too. **I want** drops **To max rank** for arcanes.
 
 ![The Plan page.](guide/plan.png)
 
@@ -813,7 +826,9 @@ size (Settings, tab **Appearance**) shows everything again.
 
 ### Trading
 
-The group **Trading** in the left column has two pages. Both build a short
+The group **Trading** in the left column has four pages. **Mods** and
+**Arcanes** are described under **Mods and arcanes**. The other two, **I want**
+and **I offer**, are about Prime parts. Both build a short
 message you paste into a trading chat and show
 the list it says as a table. Only Prime parts are on the lists, and only
 parts that can be traded: a part without a ducat value that is not itself a
@@ -901,7 +916,8 @@ send or sell anything; it only keeps its own records.
 ### Platinum prices
 
 All platinum prices of parts and sets come from warframe.market. Opening a page
-never asks for them. The tool asks only when you press the hotkey on a
+never asks for them. (Mods and arcanes work differently: the tool fetches their
+prices by itself, see **Mods and arcanes**.) The tool asks only when you press the hotkey on a
 reward screen (see **Your first reward screen**) or **Trigger test capture** in
 Settings, which does the same, or one of two buttons on the pages **Ducats**,
 **I want** and **I offer**.
@@ -961,10 +977,12 @@ offer follows Ducats where the two show the same parts. Parts that only I want o
 offer lists keep their old price, shown with its age, until you press the button
 there.
 
-**When warframe.market refuses.** The site can turn a request down, for example
+**When warframe.market refuses.** (This holds for mods and arcanes too: for
+those 6 hours the tool does not ask for them by itself, and the price button on
+their pages under **Trading** is grey.) The site can turn a request down, for example
 because it gets too many. The tool then stops at once and does not try again. For
 6 hours the reward screen shows **platinum: lookups paused** where it has no current
-price, and **Refresh all prices** is grey. **Look up platinum prices** still works,
+price, and **Refresh all prices** is grey. **Look up platinum prices** on the pages for Prime parts still works,
 but another refusal starts the 6 hours again, so leave it alone for a while. Prices
 you already have stay.
 
@@ -976,6 +994,121 @@ refused a request in the meantime.**
 
 If the site could not be reached at all, the line says so, and you can press the
 button again.
+
+### Mods and arcanes
+
+The tool keeps your mods and arcanes, rank by rank, with what they sell for.
+Riven mods are not part of this; riven prices have their own page, **Rivens**.
+The names of mods and arcanes are shown in English, also with another game or
+interface language.
+
+**Getting them in.** This version does not read mods or arcanes from screen
+recordings. There are two ways:
+
+- **By hand.** On the page **Mods** or **Arcanes** in the group **Collection**,
+  double-click a row (or select it and press Enter). Choose the rank, or **rank
+  not known**, set how many copies you hold at that rank (the number is what
+  you have, not what to add; each rank is entered on its own), and press
+  **Save**. **All** lists what you do not hold yet as well, and the search box
+  finds a name.
+- **From a file** that another program wrote. It names every mod by the game's
+  own internal id, so it is not made for typing. In a terminal:
+
+```
+wf upgrades import FILE --dry-run
+wf upgrades import FILE
+```
+
+The first line only says what would change. The second one says it too and then
+writes at once. A file that calls itself complete sets every other mod (or
+arcane) you have on record to 0. The counts can be taken back on the **Import**
+page, under **What past imports wrote**, with **Take this import back**; prices
+that came with the file stay. The format is described in the text file
+`docs/DATA-SOURCES.md` in the program folder, under "The file of holdings and
+prices". Download the game data first.
+
+**What you hold.** The pages **Mods** and **Arcanes** in the group
+**Collection** show a row for each, with **Have** (how many at which rank),
+**Copies**, and two prices: **Rank 0** (not ranked up) and **Max rank**. Each
+is what the cheapest seller who is in the game right then asked. **All**,
+**Owned**, **Missing** and **Duplicates** (mods) or **Spare** (arcanes) narrow
+the list.
+
+For arcanes, **Copies** counts unranked copies. A rank is made of copies: ranks
+0 to 5 take 1, 3, 6, 10, 15 and 21 of them, so one arcane at rank 5 counts
+as 21. **To max rank** says how many are still needed for the highest rank, or
+**done** and how many are spare. **Missing** also lists an arcane you have only
+part of.
+
+![The Mods page of the group Collection, showing what is held.](guide/mods.png)
+
+![The Arcanes page of the group Collection, showing what is held.](guide/arcanes.png)
+
+**What counts as spare.** Of a mod you keep 1 copy, the one with the highest
+rank; every other copy is spare. Of an arcane you keep one full stack of its
+highest rank, and what goes beyond it is spare, in whole cards: the tool takes
+it that a ranked arcane cannot be turned back into single copies. Requiem mods, Operator mods and flawed mods are never
+counted as spare.
+
+**What a price is worth.** A price that rests on 2 offers or fewer is shown
+with "only 2 offers" and counts in no sum. A dash means that no price is known:
+the tool has not asked yet, nobody was selling, or it is not traded there.
+Under **Max rank** a dash also stands for a thing without ranks and for Requiem
+mods. A mod is traded unranked or
+at its highest rank, so a copy at a rank in between is valued as unranked. For
+arcanes, whole stacks are valued at the price at the highest rank and the rest
+at the unranked price; without a price for the highest rank, a row with a full
+stack has no value at all, and a single spare copy at 1 platinum or less has
+none either. The tool does not work out whether ranking something up before you
+sell it pays off: both prices are there to compare.
+
+**Giving away and looking for.** The pages **Mods** and **Arcanes** in the group
+**Trading** have a switch at the top: **I offer** and **I want**. **I offer**
+lists your spare ones, with what they are worth and a total. **I want** lists
+the mods you do not have at all and the arcanes below a full stack. Both lists
+hold only what warframe.market trades.
+
+- **It’s gone** in the column **Gone?** books 1 card as given away. If you have
+  spare cards of different ranks, the tool asks which one. It asks before it
+  writes, and **Undo** at the top of the page takes it back. To give away a
+  whole stack at once, set the number on the page in the group **Collection**.
+- Copies worth less than 5 platinum are only counted, in a line under the table;
+  **Show them** lists them too. For arcanes the limit is on what the whole row
+  is worth.
+- **Copy message** copies the rows of the table as a message for other players.
+  It is written in English. **Save as a text file...** writes the same message
+  to a file.
+
+![The Mods page of the group Trading with the list of spare mods.](guide/trade-mods.png)
+
+**How old the prices are.** On these two pages a line above the table names the
+day the prices were checked. A second line warns when some are older than the
+time a price is kept (7 days unless you changed it), and a third
+when some came with the program and the tool has not asked for them itself
+yet. The button under these lines asks now for the rows shown that have no
+price or an old one. While it asks, it reads **Stop**. One press asks for at
+most 100 of them; another press fetches the next ones, and otherwise the tool
+gets them by itself over time.
+
+**Where the prices come from.** The program brings a set of starting prices,
+each with the day it was asked for; they are taken in when the tool starts, and
+a newer price of your own stays. After that, the tool keeps them current by
+itself **while it is open**: one request after the other to warframe.market, 1
+a minute, what you hold first, and only for prices older than 7 days (both can
+be changed, see below). When every price is younger than that, it asks for no
+price. A full round through
+everything the market trades takes many hours of the tool running.
+
+Settings, tab **Game data**, card **Prices of mods and arcanes**:
+
+- **Fetch the prices of mods and arcanes by itself** switches this off.
+- **Requests a minute, at most**: 1 to begin with, no more than 10.
+- **Ask for a price again after**: 7 days to begin with, 3 to 21.
+
+The line below says how many prices are current and whether the tool is asking,
+waiting or paused.
+
+![The card Prices of mods and arcanes on the Settings page.](guide/card-upgrade-prices.png)
 
 ### Reward overlay
 
@@ -1225,14 +1358,17 @@ folder with any other file in it stays where it is.
   what you confirm with **I took this**, but not what you build, sell or trade
   in the game. Record the inventory again from time to time. A new import
   replaces the old numbers of the rows you tick. For small fixes use
-  **Collection**, tab **Add and correct**.
+  **Collection**, tab **Add and correct**. Mods and arcanes are not part of
+  an inventory import: they change when you correct them, read a new file or
+  book one as gone (see **Mods and arcanes**).
 
 ### Start over
 
 On the Settings page, the tab **Reset** has two buttons. Each
 asks once more before it deletes anything; **Cancel** is the default there.
 
-- **Delete my inventory...** deletes your parts, items, relics and mastery,
+- **Delete my inventory...** deletes your parts, items, relics, mods, arcanes
+  and mastery,
   the import history and the dismissed readings. Your settings, the game
   data, prices and the riven history stay. Use it to record your inventory
   from scratch. First a backup goes to the trash, then the deletion, then
@@ -1240,7 +1376,8 @@ asks once more before it deletes anything; **Cancel** is the default there.
   Dolphin, drag the file `inventory-before-delete-….json` into your home
   folder, then use **Restore from a backup...** on the Collection page, tab
   **Add and correct**, and choose that file. That brings back the parts,
-  items, mastery, relics and dismissed readings, not the import history.
+  items, mastery, relics, mods, arcanes and dismissed readings, not the import
+  history.
 - **Delete everything...** deletes all of that and also your settings
   (hotkey, reward regions, theme), the downloaded game data, the saved
   profile, the log files, the reports, the prices, the pages **Open in browser** wrote, and
@@ -1395,7 +1532,7 @@ yours. To remove the tool, see **Remove the tool**.
 | --- | --- |
 | Your settings that differ from the defaults | `~/.config/warframe-tracker/config.toml` |
 | Window size and position, the place of the palette grid, the newest version whose What's new you have seen | `~/.config/warframe-tracker/warframe-tracker.conf` |
-| The database: items, your inventory, import history, prices | `~/.local/share/warframe-tracker/warframe.sqlite` |
+| The database: items, your inventory with mods and arcanes, import history, prices | `~/.local/share/warframe-tracker/warframe.sqlite` |
 | Downloaded game data | `~/.local/share/warframe-tracker/` |
 | The page that **Open in browser** writes on the Trading pages (`i-want.html`, `i-offer.html`) | `~/.local/share/warframe-tracker/trading/` |
 | The log, one file per week (`2026-W43.log`), the last 4 are kept; also the trace of a crash | `~/.local/share/warframe-tracker/logs/` |
@@ -1452,6 +1589,8 @@ reads no mouse events at all.
 | The hotkey on a reward screen (or **Trigger test capture**), unless you cleared **Look up platinum prices for the reward screen** | `api.warframe.market` | platinum prices of the rewards shown (at most 4), unless a price from the last 7 days is stored; how often each of them was sold in the last 30 days, unless that was asked in the last 7 days; also the market's list of items, if a reward is missing from it and the list is more than a day old |
 | Ducats, I want, I offer: **Look up platinum prices** | `api.warframe.market` | platinum prices that are missing or older than 7 days; first the market's list of items, by the same rule |
 | Ducats, I want, I offer: **Refresh all prices** | `api.warframe.market` | the same, also for prices still current, except those checked less than 1 hour ago |
+| By itself while the tool is open, unless you cleared **Fetch the prices of mods and arcanes by itself** | `api.warframe.market` | the price of one mod or arcane per request, at most 1 a minute (up to 10 if you set it so), only where it is missing or older than 7 days; also the market's list of items, when none is stored or something you hold is missing from a list more than a day old |
+| Mods and Arcanes in the group **Trading**: the price button | `api.warframe.market` | prices of the rows shown that are missing or older than 7 days, or the market's list of items when it is not there yet |
 | Import, card **Item pictures**: by itself after an applied import and at most once a day, or the circular-arrow button | `content.warframe.com` | item icons |
 | Settings, group **Program updates**: by itself at most once a day, or the button **Check for updates** | `api.github.com` (the public repository's latest release) | the number of the newest release and its web page |
 | Import, card **Mastery from your Warframe profile**, only with an account id entered: by itself at most once a day, or the circular-arrow button | `api.warframe.com/cdn/getProfileViewingData.php` | which items you have ever levelled |

@@ -2,6 +2,15 @@
 # same number of lines in the same order. The date stands in the English file only.
 
 [[release]]
+version = "1.8"
+lines = [
+    "Deine Mods und Arkana, Rang für Rang, auf 2 neuen Seiten unter Sammlung; von Hand eingetragen oder aus einer Datei gelesen",
+    "Ihre Platinum-Preise ohne Rang und auf höchstem Rang, die das Programm von selbst holt, solange es offen ist",
+    "2 neue Seiten unter Handel mit dem, was du abgeben kannst und was dir fehlt",
+    "Startpreise für Mods und Arkana kommen mit dem Programm",
+]
+
+[[release]]
 version = "1.7.3"
 lines = [
     "Ein Belohnungsbildschirm mit 3 Belohnungen kommt nicht mehr als 4 nicht erkannte Karten heraus",

@@ -1031,6 +1031,8 @@ TEXTS: dict = {
     "relics": "Relikte",
     "rewards": "Belohnungen",
     "textures": "Texturen",
+    "mods": "Mods",
+    "arcanes": "Arkana",
     "{count} component blueprints registered as aliases of their component":
         "{count} Komponenten-Blaupausen als Zweitname ihrer Komponente eingetragen",
     "{count} items built from a single blueprint got that blueprint registered as their one part":
@@ -1150,12 +1152,12 @@ TEXTS: dict = {
     "the release has no web address of this project":
         "die Version hat keine Webadresse dieses Projekts",
     "unknown": "unbekannt",
-    "Your parts, items, relics and mastery, with the import history and the dismissed readings. Settings, game data, prices and the riven history stay. A backup goes to the trash first, then the tracker starts again.":
-        "Deine Teile, Gegenstände, Relikte und die Meisterschaft, dazu der Importverlauf und die verworfenen Lesungen. Einstellungen, Spieldaten, Preise und der Riven-Verlauf bleiben. Zuerst geht eine Sicherung in den Papierkorb, dann startet das Programm neu.",
+    "Your parts, items, relics, mods, arcanes and mastery, with the import history and the dismissed readings. Settings, game data, prices and the riven history stay. A backup goes to the trash first, then the tracker starts again.":
+        "Deine Teile, Gegenstände, Relikte, Mods, Arkana und die Meisterschaft, dazu der Importverlauf und die verworfenen Lesungen. Einstellungen, Spieldaten, Preise und der Riven-Verlauf bleiben. Zuerst geht eine Sicherung in den Papierkorb, dann startet das Programm neu.",
     "The inventory as above, the settings, the downloaded game data, the saved profile, the log files, the diagnostic reports, prices and the riven history. The files go to the trash and the tracker starts again as on its first launch.":
         "Das Inventar wie oben, die Einstellungen, die heruntergeladenen Spieldaten, das gespeicherte Profil, die Logdateien, die Diagnoseberichte, Preise und der Riven-Verlauf. Die Dateien gehen in den Papierkorb, und das Programm startet wie beim ersten Mal.",
-    "This deletes every part, item and relic you own, all mastery, the import history and the dismissed readings.\n\nSettings, the downloaded game data, prices and the riven history stay.\n\nA backup of what is deleted goes to the trash first; \"Restore from a backup...\" on the Collection page, tab \"Add and correct\", reads it.\n\nThe tracker then starts again.":
-        "Damit werden alle deine Teile, Gegenstände und Relikte, die ganze Meisterschaft, der Importverlauf und die verworfenen Lesungen gelöscht.\n\nEinstellungen, heruntergeladene Spieldaten, Preise und der Riven-Verlauf bleiben.\n\nZuerst geht eine Sicherung des Gelöschten in den Papierkorb; „Aus Sicherung wiederherstellen...“ auf der Seite Sammlung, Reiter „Hinzufügen und korrigieren“, liest sie.\n\nDanach startet das Programm neu.",
+    "This deletes every part, item, relic, mod and arcane you own, all mastery, the import history and the dismissed readings.\n\nSettings, the downloaded game data, prices and the riven history stay.\n\nA backup of what is deleted goes to the trash first; \"Restore from a backup...\" on the Collection page, tab \"Add and correct\", reads it.\n\nThe tracker then starts again.":
+        "Damit werden alle deine Teile, Gegenstände, Relikte, Mods und Arkana, die ganze Meisterschaft, der Importverlauf und die verworfenen Lesungen gelöscht.\n\nEinstellungen, heruntergeladene Spieldaten, Preise und der Riven-Verlauf bleiben.\n\nZuerst geht eine Sicherung des Gelöschten in den Papierkorb; „Aus Sicherung wiederherstellen...“ auf der Seite Sammlung, Reiter „Hinzufügen und korrigieren“, liest sie.\n\nDanach startet das Programm neu.",
     "This deletes your inventory and mastery, the import history, all settings (hotkey, reward regions, theme), the downloaded game data, the saved profile, the log files, the diagnostic reports, the prices and the riven history. The riven history cannot be downloaded again: the source only offers the current week.\n\nThe files go to the trash. Recordings and screenshots in your own folders stay, and so does the program itself.\n\nThe tracker then starts again as on its first launch.":
         "Damit werden dein Inventar und deine Meisterschaft, der Importverlauf, alle Einstellungen (Hotkey, Belohnungsbereiche, Design), die heruntergeladenen Spieldaten, das gespeicherte Profil, die Logdateien, die Diagnoseberichte, die Preise und der Riven-Verlauf gelöscht. Der Riven-Verlauf lässt sich nicht erneut herunterladen: Die Quelle liefert nur die aktuelle Woche.\n\nDie Dateien gehen in den Papierkorb. Aufnahmen und Bildschirmfotos in deinen eigenen Ordnern bleiben, ebenso das Programm selbst.\n\nDanach startet das Programm wie beim ersten Mal.",
     "Warframes": "Warframes",
@@ -1417,6 +1419,8 @@ TEXTS: dict = {
     "Name, e.g. {part} or {relic}": "Name, z. B. {part} oder {relic}",
     "How many you hold in total, not how many to add":
         "Wie viele du insgesamt hast, nicht wie viele dazukommen",
+    "How many you hold at this rank, not how many to add":
+        "Wie viele du auf diesem Rang hast, nicht wie viele dazukommen",
     "Save as:":
         "Speichern als:",
     "Choose...":
@@ -1443,8 +1447,8 @@ TEXTS: dict = {
         "Sicherung speichern...",
     "Restore from a backup...":
         "Aus Sicherung wiederherstellen...",
-    "Parts, built items, mastery, relics and the readings you have dismissed — everything you put in, and nothing that can be rebuilt from the manifests. Restoring replaces what is recorded.":
-        "Teile, gebaute Gegenstände, Meisterschaft, Relikte und die verworfenen Lesungen — alles, was du eingetragen hast, und nichts, was sich aus den Spieldaten neu erzeugen lässt. Beim Wiederherstellen wird das Erfasste ersetzt.",
+    "Parts, built items, mastery, relics, mods, arcanes and the readings you have dismissed — everything you put in, and nothing that can be rebuilt from the manifests. Restoring replaces what is recorded.":
+        "Teile, gebaute Gegenstände, Meisterschaft, Relikte, Mods, Arkana und die verworfenen Lesungen — alles, was du eingetragen hast, und nichts, was sich aus den Spieldaten neu erzeugen lässt. Beim Wiederherstellen wird das Erfasste ersetzt.",
     "Save the inventory":
         "Inventar speichern",
     "Backup (*.json);;All files (*)":
@@ -1459,6 +1463,8 @@ TEXTS: dict = {
         "zu unbekannter Zeit",
     'Recorded now: {holdings}.':
         'Jetzt erfasst: {holdings}.',
+    "This backup is from before mods and arcanes were kept; yours stay as they are.":
+        "Diese Sicherung stammt aus der Zeit vor Mods und Arkana; deine bleiben, wie sie sind.",
     'In the backup: {holdings}, written {time}.':
         'In der Sicherung: {holdings}, geschrieben: {time}.',
     "Nothing was restored. {reason}":
@@ -1475,12 +1481,18 @@ TEXTS: dict = {
         "{name} ist jetzt nicht gemeistert.",
     "{done} of {total} tracked items.":
         "Gemeistert: {done} von {total} erfassten Gegenständen.",
+    "From {source}.":
+        "Aus {source}.",
     ("kind", "part"):
         "Teil",
     ("kind", "built item"):
         "gebauter Gegenstand",
     ("kind", "relic"):
         "Relikt",
+    ("kind", "mod"):
+        "Mod",
+    ("kind", "arcane"):
+        "Arkanum",
     "{name} is not counted: Forma, Kuva and the like are not inventory.":
         "{name} wird nicht gezählt: Forma, Kuva und Ähnliches gehören nicht zum Inventar.",
     "Did you mean: {names}?":
@@ -1511,6 +1523,8 @@ TEXTS: dict = {
         "nach einem Relikt-Lauf festgehalten",
     "entered by hand":
         "von Hand eingetragen",
+    "read from a file":
+        "aus einer Datei gelesen",
     "restored by an undo":
         "durch Zurücknehmen wiederhergestellt",
     "written by the self-test":
@@ -1521,6 +1535,8 @@ TEXTS: dict = {
         "Teile: {total}, verschiedene: {rows} — {where}",
     "{total} built item(s) across {rows} kind(s) — {where}":
         "Gebaute Gegenstände: {total}, verschiedene: {rows} — {where}",
+    "{total} mod(s) and arcane(s) across {rows} kind(s) — {where}":
+        "Mods und Arkana: {total}, verschiedene: {rows} — {where}",
     "{rows} item(s) marked as mastered, none held — {where}":
         "Als gemeistert markierte Gegenstände ohne Exemplar: {rows} — {where}",
     "Unticked readings are not written":
@@ -2039,6 +2055,8 @@ TEXTS: dict = {
         "warframe.market antwortete mit {code}",
     "warframe.market sent something that is not JSON":
         "warframe.market schickte etwas, das kein JSON ist",
+    "warframe.market sent no list of orders":
+        "warframe.market schickte keine Liste von Angeboten",
     "the item list came back empty":
         "die Gegenstandsliste kam leer zurück",
     "nothing in warframe.market's item list matches the stored game data":
@@ -2080,6 +2098,8 @@ TEXTS: dict = {
         'Teile: {total}, verschiedene: {rows}',
     '{total} built item(s) across {rows} kind(s)':
         'Gebaute Gegenstände: {total}, verschiedene: {rows}',
+    '{total} mod(s) and arcane(s) across {rows} kind(s)':
+        'Mods und Arkana: {total}, verschiedene: {rows}',
     '{total} relic(s) across {rows} kind(s)':
         'Relikte: {total}, verschiedene: {rows}',
     '{rows} item(s) marked as mastered':
@@ -2309,6 +2329,156 @@ TEXTS: dict = {
         'Gefangennahme',
     ('mission', 'Extermination'):
         'Auslöschung',
+    "Rank 0":
+        "Rang 0",
+    "Max rank":
+        "Rang max",
+    # -- the rotation through the prices of mods and arcanes --
+    "Prices of mods and arcanes":
+        "Preise von Mods und Arkana",
+    "Fetch the prices of mods and arcanes by itself":
+        "Preise von Mods und Arkana von selbst holen",
+    "While the tracker is open it asks warframe.market by itself, one request for each mod or arcane, what you hold first. Prices of Prime parts still come only when you press a button or the reward hotkey.":
+        "Solange der Tracker offen ist, fragt er warframe.market von selbst, eine Anfrage je Mod oder Arkanum, zuerst für das, was du hast. Preise der Prime-Teile kommen weiter nur, wenn du einen Knopf oder die Belohnungstaste drückst.",
+    "Requests a minute, at most":
+        "Höchstens so viele Anfragen je Minute",
+    "Ask for a price again after":
+        "Einen Preis neu holen nach",
+    "{current} of {total} prices are current.":
+        "{current} von {total} Preisen sind aktuell.",
+    "warframe.market's item list has no mods or arcanes stored yet.":
+        "In der Gegenstandsliste von warframe.market sind noch keine Mods und Arkana gespeichert.",
+    "Switched off.":
+        "Ausgeschaltet.",
+    "Asking warframe.market now.":
+        "Fragt gerade warframe.market.",
+    "Paused: warframe.market refused a request less than {age} ago.":
+        "Pause: warframe.market hat vor weniger als {age} eine Anfrage abgelehnt.",
+    "Waiting until {time}: the last request got no answer or failed.":
+        "Wartet bis {time} Uhr: Die letzte Anfrage blieb ohne Antwort oder schlug fehl.",
+    "Waiting while a page looks up prices.":
+        "Wartet, solange eine Seite Preise holt.",
+    "Asking for them one after the other.":
+        "Holt sie einen nach dem anderen.",
+    "Waiting: the requests for the rest failed; they are asked again after {age}.":
+        "Wartet: Die Anfragen für den Rest schlugen fehl; sie werden nach {age} wiederholt.",
+    "Resting: no price is old enough to ask for again.":
+        "Ruht: Kein Preis ist alt genug, um ihn neu zu holen.",
+    "Last fetched: {name}, {when}.":
+        "Zuletzt geholt: {name}, {when}.",
+    # -- the pages Mods and Arcanes under Collection ------------------------
+    "Mods": "Mods",
+    "Arcanes": "Arkana",
+    "Mod": "Mod",
+    "Arcane": "Arkanum",
+    # -- the pages Mods and Arcanes under Trading --
+    'Copies you can give away: of each mod, everything but one at its highest rank.':
+        'Exemplare, die du abgeben kannst: von jedem Mod alles außer 1 auf dem höchsten Rang.',
+    'Arcanes you can give away: what goes beyond a full stack of the highest rank.':
+        'Arkana, die du abgeben kannst: was über einen vollen Stapel des höchsten Rangs hinausgeht.',
+    'Mods you do not have and warframe.market trades.':
+        'Mods, die du nicht hast und die auf warframe.market gehandelt werden.',
+    'Arcanes below a full stack of the highest rank, and how many unranked copies are still needed.':
+        'Arkana unter einem vollen Stapel des höchsten Rangs, und wie viele Exemplare ohne Rang noch fehlen.',
+    'warframe.market’s list of mods and arcanes is not here yet. It comes by itself while the tracker is open, or press the button above.':
+        'Die Liste der Mods und Arkana von warframe.market ist noch nicht da. Sie kommt von selbst, solange der Tracker offen ist, oder du drückst den Knopf oben.',
+    'No mod is missing.':
+        'Es fehlt kein Mod.',
+    'Every arcane is at a full stack.':
+        'Jedes Arkanum hat einen vollen Stapel.',
+    'Nothing is recorded yet. Enter what you hold on the {page} page under Collection, or read a file in with the command “wf upgrades import FILE”.':
+        'Noch nichts eingetragen. Trag deinen Bestand unter Sammlung auf der Seite {page} ein, oder lies eine Datei mit dem Befehl „wf upgrades import FILE“ ein.',
+    'Everything spare is under {price}p.':
+        'Alles Übrige liegt unter {price}p.',
+    'No spare mod: of what warframe.market trades, you hold no copy you could give away.':
+        'Kein Mod übrig: Von dem, was auf warframe.market gehandelt wird, hast du kein Exemplar zum Abgeben.',
+    'No spare arcane: nothing goes beyond a full stack.':
+        'Kein Arkanum übrig: Nichts geht über einen vollen Stapel hinaus.',
+    'No price for these rows yet. Prices come by themselves while the tracker is open, or press the button below.':
+        'Für diese Zeilen gibt es noch keinen Preis. Preise kommen von selbst, solange der Tracker offen ist, oder du drückst den Knopf darunter.',
+    'No price for these rows yet. Press the button below to ask for them.':
+        'Für diese Zeilen gibt es noch keinen Preis. Drück den Knopf darunter, um sie abzufragen.',
+    'Together: {platinum}p. Rows with too few offers are not counted.':
+        'Zusammen: {platinum}p. Zeilen mit zu wenigen Angeboten zählen nicht mit.',
+    'Which card is gone?':
+        'Welche Karte ist weg?',
+    'Hide them':
+        'Ausblenden',
+    'Show them':
+        'Einblenden',
+    'Fetch the market’s item list':
+        'Gegenstandsliste des Markts holen',
+    'Prices fetched in the last {age} are not asked again.':
+        'Preise, die in den letzten {age} geholt wurden, werden nicht erneut abgefragt.',
+    'Worth':
+        'Wert',
+    'Not counted in the total: too few offers for a market price.':
+        'Zählt nicht in die Summe: zu wenige Angebote für einen Marktpreis.',
+    'The message is written in English, because other players read it.':
+        'Die Nachricht ist auf Englisch, weil andere Spieler sie lesen.',
+    'Save as a text file...':
+        'Als Textdatei speichern...',
+    'Save the message as a text file':
+        'Nachricht als Textdatei speichern',
+    'Markdown (*.md);;All files (*)':
+        'Markdown (*.md);;Alle Dateien (*)',
+    'Saved the message to {path}.':
+        'Nachricht nach {path} gespeichert.',
+    "Double-click a row to correct what you hold of it.":
+        "Doppelklick auf eine Zeile, um deinen Bestand davon zu korrigieren.",
+    "A ranked arcane counts as the unranked copies it holds.":
+        "Ein Arkanum mit Rang zählt als die Stücke ohne Rang, die in ihm stecken.",
+    ("special of a mod", "Requiem"): "Requiem",
+    ("special of a mod", "Riven"): "Riven",
+    ("special of a mod", "Operator"): "Operator",
+    ("special of a mod", "Conclave"): "Conclave",
+    ("special of a mod", "flawed"): "fehlerhaft",
+    ("special of a mod", "hidden"): "versteckt",
+    ("special of a mod", "variant"): "Variante",
+    "{owned} of {total} owned": "{owned} von {total} im Besitz",
+    "{owned} of {total} collected": "{owned} von {total} gesammelt",
+    "read {date}": "gelesen am {date}",
+    "Nothing is recorded yet. Double-click a row to enter what you hold, or read a file in with the command “wf upgrades import FILE”.":
+        "Noch ist nichts erfasst. Trag mit Doppelklick auf eine Zeile ein, was du hast, oder lies eine Datei mit dem Befehl „wf upgrades import FILE“ ein.",
+    "Owned": "Im Besitz",
+    "Missing": "Fehlt",
+    "Search mods...": "Mods suchen...",
+    "Search arcanes...": "Arkana suchen...",
+    "Max": "Max",
+    "Have": "Bestand",
+    "Copies": "Stück",
+    "To max rank": "Bis Rang max",
+    "rank not known": "Rang unbekannt",
+    "×{count} (charges)": "×{count} (Ladungen)",
+    "charges": "Ladungen",
+    "Rank {rank}": "Rang {rank}",
+    "{count} more": "noch {count}",
+    "done": "fertig",
+    "done, {count} spare": "fertig, {count} übrig",
+    "checked {date}": "geprüft am {date}",
+    "{count} mod(s) and arcane(s)": "{count} Mod(s) und Arkana",
+    ("mod type", "Warframe"): "Warframe",
+    ("mod type", "Primary"): "Primär",
+    ("mod type", "Secondary"): "Sekundär",
+    ("mod type", "Melee"): "Nahkampf",
+    ("mod type", "Stance"): "Haltung",
+    ("mod type", "Aura"): "Aura",
+    ("mod type", "Sentinel"): "Wächter",
+    ("mod type", "Kavat"): "Kavat",
+    ("mod type", "Kubrow"): "Kubrow",
+    ("mod type", "Helminth Charger"): "Helminth Charger",
+    ("mod type", "Archwing"): "Archwing",
+    ("mod type", "Arch-Gun"): "Archgewehr",
+    ("mod type", "Arch-Melee"): "Arch-Nahkampf",
+    ("mod type", "Railjack"): "Railjack",
+    ("mod type", "Parazon"): "Parazon",
+    ("mod type", "Requiem"): "Requiem",
+    ("mod type", "Riven"): "Riven",
+    ("mod type", "Operator"): "Operator",
+    ("mod type", "Conclave"): "Konklave",
+    ("mod type", "Flawed"): "Fehlerhaft",
+    ("mod type", "Hidden"): "Versteckt",
+    ("mod type", "Variant"): "Variante",
 }
 
 PLURALS: dict = {
@@ -2429,4 +2599,20 @@ PLURALS: dict = {
         ('{n} Lesung wurde nie geöffnet und wird übersprungen, statt geraten zu werden.', '{n} Lesungen wurden nie geöffnet und werden übersprungen, statt geraten zu werden.'),
     ('It is your only spare copy. What its set still needs stays on the shelf.', '1 of your {n} spare copies goes. What its set still needs stays on the shelf.'):
         ('Es ist dein einziges übriges Stück. Was sein Set noch braucht, bleibt im Regal.', '1 deiner {n} übrigen Stücke geht. Was das Set noch braucht, bleibt im Regal.'),
+    ("{n} copy", "{n} copies"): ("{n} Stück", "{n} Stück"),
+    ("{price}p (only {n} offer)", "{price}p (only {n} offers)"):
+        ("{price}p (nur {n} Angebot)", "{price}p (nur {n} Angebote)"),
+    ("only {n} offer", "only {n} offers"):
+        ("nur {n} Angebot", "nur {n} Angebote"),
+    # -- the pages Mods and Arcanes under Trading --
+    ('Old prices: {n} row here was checked more than {age} ago, the oldest on {date}. Do not take it for today’s price.', 'Old prices: {n} rows here were checked more than {age} ago, the oldest on {date}. Do not take them for today’s prices.'):
+        ('Alte Preise: {n} Zeile hier wurde vor mehr als {age} geprüft, die älteste am {date}. Das ist kein heutiger Preis.', 'Alte Preise: {n} Zeilen hier wurden vor mehr als {age} geprüft, die älteste am {date}. Das sind keine heutigen Preise.'),
+    ('{n} row here shows a price that came with the program, checked {dates}.', '{n} rows here show a price that came with the program, checked {dates}.'):
+        ('{n} Zeile hier zeigt einen Preis, der mit dem Programm kam, geprüft {dates}.', '{n} Zeilen hier zeigen einen Preis, der mit dem Programm kam, geprüft {dates}.'),
+    ('{n} copy under {price}p is listed as well.', '{n} copies under {price}p are listed as well.'):
+        ('{n} Exemplar unter {price}p steht mit in der Liste.', '{n} Exemplare unter {price}p stehen mit in der Liste.'),
+    ('{n} more copy under {price}p', '{n} more copies under {price}p'):
+        ('{n} weiteres Exemplar unter {price}p', '{n} weitere Exemplare unter {price}p'),
+    ('{n} full stack {price}p', '{n} full stacks {price}p each'):
+        ('{n} voller Stapel {price}p', '{n} volle Stapel je {price}p'),
 }

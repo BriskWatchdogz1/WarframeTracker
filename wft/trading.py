@@ -277,7 +277,8 @@ def parts_to_price(conn: sqlite3.Connection, rows: list[Row]) -> list[str]:
 def data_age(conn: sqlite3.Connection) -> DataAge:
     """When the stock last changed and when mastery was last imported."""
     stock = conn.execute(
-        "SELECT MAX(written_at) FROM imports WHERE undone_at IS NULL").fetchone()[0]
+        "SELECT MAX(written_at) FROM imports "
+        "WHERE undone_at IS NULL AND kind <> 'upgrades'").fetchone()[0]
     mastery = conn.execute(
         "SELECT value FROM meta WHERE key = 'mastery_imported_at'").fetchone()
     return DataAge(stock, mastery[0] if mastery else None)

@@ -20,6 +20,7 @@ from wft.config import Config
 from wft.i18n import N_, msg
 from wft import gamelang
 from wft.data import localnames, publicexport as pe
+from wft.upgrades import catalogue
 
 CURATED = Path(__file__).resolve().parent / "curated"
 
@@ -36,6 +37,7 @@ COUNT_NAMES = {
     "set_pieces": N_("set pieces"),
     "unresolved_rewards": N_("rewards not matched"), "textures": N_("textures"),
     "decoys": N_("look-alike names"), "local_names": N_("names in the game's language"),
+    "mods": N_("mods"), "arcanes": N_("arcanes"),
 }
 
 
@@ -249,10 +251,16 @@ def build(cfg: Config, report: list[str] | None = None) -> dict[str, int]:
     # Manifests loaded only to be recognised and dismissed. See the decoy pass
     # near the end of this function.
     decoy_sources = []
+    #: ExportUpgrades, which is also what the mod catalogue is made of.
+    mods: list[dict] = []
     for filename in ("ExportGear_en.json", "ExportUpgrades_en.json",
                      "ExportKeys_en.json", "ExportFusionBundles_en.json"):
         try:
             decoy_sources.append(pe.read_manifest(cfg, filename))
+            if filename == "ExportUpgrades_en.json":
+                mods = decoy_sources[-1]
+                if not mods:  # a file that is not there reads as empty
+                    raise ValueError(filename)
         except Exception:  # noqa: BLE001 - a manifest that is absent is not fatal
             notes.append(msg("{filename} not available — its names cannot be dismissed",
                              filename=filename))
@@ -590,6 +598,22 @@ def build(cfg: Config, report: list[str] | None = None) -> dict[str, int]:
     cursor.executemany("INSERT OR REPLACE INTO ignored_names(name, kind) VALUES(?,?)",
                        ignored)
 
+    # --- mods and arcanes ---------------------------------------------------
+    # `relics` is the whole of ExportRelicArcane; the arcanes are the entries in
+    # it that the relic pass above had no use for.
+    # Asked for by name: `read_manifest` falls back to the longest list of the
+    # file where the one asked for is missing.
+    avionics = (pe.manifest_sections(cfg, "ExportUpgrades_en.json")
+                .get("ExportAvionics", []) if mods else [])
+    # Without the mod list, storing would empty the catalogue of its mods: the
+    # stored one stays, and the note above says the file was not available.
+    if mods:
+        catalogue.store(connection,
+                        catalogue.rows_from_export(mods, relics, avionics)
+                        + catalogue.curated_rows())
+    upgrades = dict(connection.execute(
+        "SELECT kind, COUNT(*) FROM upgrades GROUP BY kind").fetchall())
+
     # Where each thing's official icon lives. Not the pictures themselves -
     # nineteen thousand of them exist and a few hundred are of any use - just
     # the addresses, so the ones the user actually holds can be fetched once
@@ -621,6 +645,8 @@ def build(cfg: Config, report: list[str] | None = None) -> dict[str, int]:
         "unresolved_rewards": len(unresolved),
         "textures": textures,
         "decoys": len(ignored),
+        "mods": upgrades.get("mod", 0),
+        "arcanes": upgrades.get("arcane", 0),
     }
     if local:
         counts["local_names"] = local

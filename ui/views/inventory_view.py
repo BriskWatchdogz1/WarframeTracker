@@ -771,8 +771,8 @@ class InventoryView(QWidget):
         backup_layout.addWidget(backup_row)
 
         self._backup_help = t(
-            "Parts, built items, mastery, relics and the readings you have "
-            "dismissed — everything you put in, and nothing that can be "
+            "Parts, built items, mastery, relics, mods, arcanes and the "
+            "readings you have dismissed — everything you put in, and nothing that can be "
             "rebuilt from the manifests. Restoring replaces what is recorded.")
         self.backup_feedback = QLabel(self._backup_help)
         self.backup_feedback.setTextFormat(Qt.PlainText)
@@ -850,6 +850,10 @@ class InventoryView(QWidget):
         moment = local_time(str(data.get("written_at")))
         written_at = (dated(moment, time=True) if moment
                       else t("at an unknown time"))
+        untouched = ""
+        if "upgrades" not in incoming and current["upgrades"][0]:
+            untouched = t("This backup is from before mods and arcanes were "
+                          "kept; yours stay as they are.") + "\n\n"
         if not ask(
                 self, t("Restore this backup?"),
                 t("Recorded now: {holdings}.",
@@ -857,6 +861,7 @@ class InventoryView(QWidget):
                 + t("In the backup: {holdings}, written {time}.",
                     holdings=holdings_phrase(incoming, mastery=True),
                     time=written_at) + "\n\n"
+                + untouched
                 + t("Mastery cannot be re-scanned, so save a backup first if "
                     "you are unsure."),
                 t("Replace what is recorded with the backup?"),
@@ -1083,6 +1088,7 @@ class InventoryView(QWidget):
                 "profile": t("from your Warframe profile"),
                 "pick": t("recorded after a relic run"),
                 "manual": t("entered by hand"),
+                "upgrade-file": t("read from a file"),
                 "undo": t("restored by an undo"),
                 "test": t("written by the self-test")}.get(source, source)
 
@@ -1127,11 +1133,17 @@ class InventoryView(QWidget):
             if rows:
                 lines.append(t("{total} relic(s) across {rows} kind(s) — {where}",
                                total=total, rows=rows, where=where))
+            rows, total = counts["upgrades"]
+            if rows:
+                lines.append(t("{total} mod(s) and arcane(s) across {rows} "
+                               "kind(s) — {where}", total=total, rows=rows,
+                               where=where))
             if counts["mastery_only"]:
                 lines.append(t("{rows} item(s) marked as mastered, none held "
                                "— {where}", rows=counts["mastery_only"],
                                where=where))
-            if any(counts[key][0] for key in ("parts", "items", "relics")):
+            if any(counts[key][0]
+                   for key in ("parts", "items", "relics", "upgrades")):
                 held.append(source)
         self.sources_label.setText("\n".join(lines) or t("Nothing recorded yet."))
 
